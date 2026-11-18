@@ -12,7 +12,7 @@ Stages and what closes each (rule 12): 1 the user's answer on where to work; 2 t
    - **The task's id**, when the input carries none: a ticket key in the text, the link or the branch is the id; otherwise propose a slug of 2-4 lowercase ASCII words from the title. The id names the task's folder and, by default, its branch.
 
    With "here" and a repo on its default branch: say that the flow's wip commits refuse the default branch, and ask which branch to create there (`git -C <repo> switch -c <branch>`, on the user's yes) or whether to take the worktree after all.
-2. **The worktrees**, when the user chose them. Per repo, nothing is created yet:
+2. **The worktrees**, when the user chose them. Only `<scripts>/worktree.sh` creates them: another worktree skill or tool would lay the task's folder out differently. Per repo, nothing is created yet:
 
    ```bash
    <scripts>/worktree.sh plan launch="<the session's folder>" repo="<the repo>" task="<id>" dest="<worktrees>" [branch="<a branch name other than the id>"] [base="<a base the user named>"] [root="<the project folder the user named>"]

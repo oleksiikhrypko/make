@@ -1,6 +1,8 @@
 # description
 
-Part of the record step. A description a reviewer reads in a minute: what was wrong or missing, what this PR changes, what it leaves open, which tests show it. Theses, one idea per line, plus a Before/After diagram pair. It is written for the reviewers of the PR, in English; talk to the user in their language.
+Part of the record step. A description a reviewer reads in a minute: what was wrong or missing, what this PR changes, what it leaves open, which tests show it. It is a short story a reviewer can follow, from what the user did to what the code does now, in plain words and short sentences: theses, one idea per line, plus a Before/After diagram pair. It is not a list of links and numbers. It is written for the reviewers of the PR, in English; talk to the user in their language.
+
+This file is the whole shape of the description, and it needs no other document. Write no section it does not name: what proves the chain stands inside the chain.
 
 ## Material
 
@@ -61,6 +63,8 @@ Take bug or feature from the material's `kind:` line. Ask only when the commits 
 
 Limits:
 - 2-4 chain steps, 1-4 Fix bullets, 0-3 open items, one sentence each. The text fits in about 20 lines, the diagrams not counted.
+- The chain runs from the user's action to the failure and ends with what the user saw; when it matters, also with why the failure was silent or missed.
+- Evidence stands inside the chain, as the one log fact or number that proves a step (`in 9 of 11 runs`): no section of its own, and not every number.
 - Tests: one line per test or per group of related tests (`TestA`, `TestB`: ...). Use the test names and subtest names in the material. Do not claim results ("passes").
 - No `file:line` lists, tables or measurement dumps. Use a number only when it carries the point. Keep a ref only when a reviewer needs it: the base commit that caused the bug, the other repo's PR. Never this branch's hashes, because a rebase changes them.
 - `previous:` description: keep its points that are still true, in this short shape, then replace the file.
