@@ -1,0 +1,71 @@
+# make
+
+A plugin for Claude Code. Its first command, `/make:task`, takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description.
+
+You type no step name. Each call runs the next step, and you start each step in a session of its own, with the model you want for it. Every step works from files and ends in files, so a step that died goes on in a new session.
+
+## Install
+
+```
+/plugin install make --marketplace oleksiikhrypko/make
+```
+
+This one-step form needs Claude Code 2.1.275 or later.
+
+To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
+
+It needs `git` and `bash`. The `pr` and `comments` steps need `gh` (GitHub) or `glab` (GitLab), and `comments` needs `jq`.
+
+## The flow
+
+| Step | What it does | Where it waits for you |
+|---|---|---|
+| `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work |
+| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |
+| `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | — |
+| `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
+| `review` | Reviewers find and judge; no code changes | — |
+| `fix` | One finding per session: your decision, a failing test, the fix | Your decision |
+| `record` | The outcome and the PR description | Squashing the wip commits |
+| `pr` | Offers to push the branch and open the PR or MR with the description | Always asks |
+| `comments` | Fetches the review threads, checks each comment at the code, writes a report with options | — |
+
+`review` and `fix` alternate while findings are open or commits are not reviewed.
+
+What you write after the command is input for the step (`/make:task 1: A, 2: defaults`) or a change of course (`/make:task skip the review`, `/make:task the decision changes to B`).
+
+## A task's files
+
+Everything is in one folder, `context/<task>/`, next to the task's repos:
+
+| File | Holds |
+|---|---|
+| `task.md` | The task as given, its kind and branch |
+| `facts.md` | The facts the decision rests on, each checked at its lines |
+| `spec.md` | The problem, the options, your answers, the decision, the requirements, the tests to write first |
+| `plan.md`, `tasks.md` | What changes where; the phases and their tasks |
+| `review/`, `reports/` | Review rounds and their findings; the evidence of test runs and checks |
+| `record.md`, `description.md` | The outcome; the PR description |
+| `state.md`, `log.md` | The state as a table; one line per step start and end |
+
+`state.md` is for you to read. The plugin computes the state from the other files and git on every call.
+
+## What is in the repository
+
+- `plugins/make/`: the plugin. `skills/task/` is the command and its step files, `skills/apply_coding_rules/` the coding rules every code change follows, `agents/` the nine agents the steps launch, `scripts/` the shell scripts behind them.
+- `tests/scripts.sh`: runs the scripts against a throwaway git project.
+
+## Status
+
+The scripts pass `tests/scripts.sh`. The flow as a whole has not been run on a real task yet.
+
+## Sources
+
+The plugin builds on these projects; [plugins/make/NOTICE.md](plugins/make/NOTICE.md) says which file comes from where.
+
+| Source | Version | License | What comes from it |
+|---|---|---|---|
+| [GitHub Spec Kit](https://github.com/github/spec-kit) | specify-cli 1.1.3 | MIT, Copyright GitHub, Inc. | The plan and tasks templates are adapted from its templates. The flow used to run its `speckit-*` skills and no longer does. |
+| [feature-dev](https://github.com/anthropics/claude-plugins-official) plugin | 1.0.1 | Apache-2.0, Anthropic | The `code-explorer` and `code-reviewer` agents, copied unchanged. |
+| [BMAD-METHOD](https://github.com/bmad-code-org/BMAD-METHOD) | commit 022be93 | MIT, Copyright (c) 2025 BMad Code, LLC | The `edge-case-hunter` and `verification-gap` agents are adapted from its review prompts. |
+| [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | main | MIT | Guidelines 1, 2, 4 and 6 of `apply_coding_rules`. |

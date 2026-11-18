@@ -1,0 +1,461 @@
+#!/bin/bash
+# A review round's material in <ctx>/review/, and the rows of its triage.md:
+#   review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>...   diffs, the commits to review, known findings, symbols
+#   review.sh pending <workspace> <ctx> <base|-> <repo>...             what no finished round has reviewed (the State block)
+#   review.sh refresh <workspace> <ctx> <base|-> <repo>...             only <repo>.diff and .untracked, as the code is now
+#   review.sh done <ctx>                                               the round's triage is written
+#   review.sh rows <ctx>                                               triage.md's open rows, one line each
+#   review.sh rows <ctx> r<round> <#>... [r<round> <#>...]             those rows whole
+#   review.sh decide <ctx> <decision> r<round> <#>... [...]            sets the decision cell of those rows
+#   review.sh fixcell <ctx> <fix> r<round> <#>... [...]                sets their fix cell (another option was chosen)
+# <ctx> is the task's folder, <workspace>/context/<task>. <repo> is a repo: line's path (. is the workspace itself);
+# <base> only when the task branched from another ref than origin/HEAD.
+#
+# A round after the first reviews the task's own commits one by one: those on the branch's first-parent line since
+# the base. What a merge brings in is not among them, only what the merge commit itself changed by hand
+# (git show --remerge-diff, git 2.36 or newer). <repo>.reviewed lists what the finished rounds reviewed, one line each,
+# "<kind> <id> <other id> r<round> <text>":
+#   c <commit> <patch id> r<round> <subject>   a commit; its patch id has no context lines, so it outlives a rebase
+#   w <patch id> <commit> r<round> ...         the whole change at the end of a round: a squash of it has this id
+#   u <blob> <committed blob> r<round> <path>  a file changed and not committed, as the round saw it, and the committed
+#                                              version it was a change of
+#   b <ref> - - -                              the base the user named
+# <repo>.reviewed.next is the started round's own list, so a round that dies before its triage reviews the same
+# commits again. A commit or file that changes only tests waits for the next round and does not make review stale.
+# Nothing here changes the index, HEAD or the working tree: a round reads uncommitted work through tree objects
+# written with a temporary index.
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+mode=$1
+[ "$#" -gt 0 ] && shift
+
+if [ "$mode" = done ]; then
+  for f in "${1%/}"/review/*.reviewed.next; do
+    [ -e "$f" ] || continue
+    mv -f "$f" "${f%.next}"
+  done
+  exit 0
+fi
+
+# a table row's cells into c[1..]: #, place, reviewer, claim, verdict, route, decision, evidence, fix; and a round's
+# heading into round (its own number, else its place in the file), kind (full, delta, pr <N>, mr <N>; empty for a
+# heading of the older format) and head
+rowlib='
+  function cells(line,    n, i, v) {
+    gsub(/\\\|/, "\001", line)
+    n = split(line, raw, "|")
+    for (i = 2; i < n; i++) { v = raw[i]; gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/\001/, "|", v); c[i - 1] = v }
+    return n - 2
+  }
+  function heading(line,    s) {
+    ord++; round = ord; kind = ""; head = substr(line, 4)
+    if (match(line, /\(round [0-9]+, [^)]*\)/)) { s = substr(line, RSTART + 7, RLENGTH - 8); round = s + 0; kind = s; sub(/^[0-9]+, /, "", kind) }
+  }
+  function cut(s, n) { return length(s) > n ? substr(s, 1, n) "..." : s }
+  function brief() {
+    return sprintf("r%d #%s [%s] %s, %s: %s: %s%s", round, c[1], (c[7] == "" ? "no decision" : c[7]), cut(c[5], 30), cut(c[6], 30), cut(c[2], 110), cut(c[4], 170), (c[8] ~ /^carried/ ? " (carried)" : ""))
+  }'
+
+if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ]; then
+  out="${1%/}/review"
+  [ "$#" -gt 0 ] && shift
+  [ -f "$out/triage.md" ] || { echo "$mode: no review/triage.md"; exit 0; }
+  if [ "$mode" != rows ]; then text=$1; [ "$#" -gt 0 ] && shift; fi
+  sel= cur=
+  for a in "$@"; do
+    case "$a" in
+      r[0-9]*) cur=${a#r} ;;
+      \#[0-9]*|[0-9]*) [ -n "$cur" ] || { echo "$mode: name the round before its rows: r<round> <#>..."; exit 0; }
+        sel="$sel $cur:${a#\#}" ;;
+      *) echo "$mode: neither a round (r<round>) nor a row number: $a"; exit 0 ;;
+    esac
+  done
+  if [ "$mode" != rows ]; then
+    [ -n "$sel" ] || { echo "usage: review.sh $mode <ctx> <text> r<round> <#>... [r<round> <#>...]"; exit 0; }
+    col=7; [ "$mode" = fixcell ] && col=9
+    new="$out/.triage.$$"
+    if VAL="$text" awk -v sel="$sel " -v new="$new" -v col="$col" -v mode="$mode" "$rowlib"'
+      function setcell(line, k, val,    i, ch, n, prev, from, to) {
+        n = 0; prev = ""; from = 0; to = 0
+        for (i = 1; i <= length(line); i++) {
+          ch = substr(line, i, 1)
+          if (ch == "|" && prev != "\\") { n++; if (n == k) from = i; if (n == k + 1) { to = i; break } }
+          prev = ch
+        }
+        return to ? substr(line, 1, from) " " val " " substr(line, to) : line
+      }
+      BEGIN { val = ENVIRON["VAL"]; gsub(/\|/, "\\|", val) }
+      /^## [0-9]/ { heading($0) }
+      /^\|[ ]*[0-9]+[ ]*\|/ {
+        if (cells($0) >= (col == 9 ? 9 : 8) && index(sel, " " round ":" c[1] " ")) {
+          $0 = setcell($0, col, val); cells($0); print brief(); if (col == 9) print "  fix: " c[9]
+          hit[round ":" c[1]] = 1; changed++
+        }
+      }
+      { print > new }
+      END {
+        n = split(sel, want, " ")
+        for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "%s: no row r%s #%s in review/triage.md\n", mode, w[1], w[2] }
+        exit !changed
+      }' "$out/triage.md"; then mv -f "$new" "$out/triage.md"
+    else rm -f "$new"
+    fi
+    exit 0
+  fi
+  awk -v sel="$sel " -v dir="$out" "$rowlib"'
+    # the lines of section k in a comments file: its heading starts with the numbers it covers
+    function section(file, k,    l, n, from, to, m, i, cnt, nums) {
+      n = 0; from = 0; to = 0
+      while ((getline l < file) > 0) {
+        n++
+        if (l !~ /^## /) continue
+        if (from) { to = n - 1; break }
+        m = l; sub(/^## /, "", m); sub(/\..*$/, "", m)
+        cnt = split(m, nums, /[^0-9]+/)
+        for (i = 1; i <= cnt; i++) if (nums[i] != "" && nums[i] + 0 == k + 0) from = n
+      }
+      close(file)
+      if (from && !to) to = n
+      return from ? from " " to : ""
+    }
+    /^## [0-9]/ { heading($0); next }
+    /^\|[ ]*[0-9]+[ ]*\|/ {
+      if (cells($0) < 8) next
+      if (sel == " ") {
+        if (kind != "" && (c[7] == "fix now" || (c[7] == "" && c[6] ~ /^(patch|plan|intent|defer)/))) print brief()
+        next
+      }
+      if (!index(sel, " " round ":" c[1] " ")) next
+      hit[round ":" c[1]] = 1
+      printf "r%d #%s, %s; review/triage.md:%d\n", round, c[1], head, NR
+      printf "  place: %s\n  reviewer: %s\n  verdict: %s | route: %s | decision: %s\n  claim: %s\n  evidence: %s\n  fix: %s\n", c[2], c[3], c[5], c[6], (c[7] == "" ? "none yet" : c[7]), c[4], c[8], c[9]
+      if (kind ~ /^(pr|mr) [0-9]+$/) {
+        f = kind; sub(/ /, "-", f); f = f "-comments.md"
+        s = section(dir "/" f, c[1])
+        if (s != "") printf "  section: review/%s %s (show.sh <file> <from> <to>)\n", f, s
+      }
+    }
+    END {
+      n = split(sel, want, " ")
+      for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "rows: no row r%s #%s in review/triage.md\n", w[1], w[2] }
+    }' "$out/triage.md"
+  exit 0
+fi
+
+feature=${1%/} work=${2%/}
+case "$mode" in
+  round) want=$3 base=$4; [ "$#" -ge 4 ] && shift 4 ;;
+  refresh|pending) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
+  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh <workspace> <ctx> <base|-> <repo>... | done <ctx> | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>..."; exit 0 ;;
+esac
+[ "$base" = - ] && base=
+[ -d "$feature" ] && [ -n "$work" ] && [ "$#" -gt 0 ] || { echo "review.sh: give the workspace, the task folder and the repos"; exit 0; }
+out="$work/review"
+[ "$mode" = pending ] || mkdir -p "$out"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/mw-review.XXXXXX") || exit 0
+trap 'rm -rf "$tmp"' EXIT
+tab=$(printf '\t')
+zero=0000000000000000000000000000000000000000
+# the same paths symbols.sh takes for tests
+tests='(_test\.go|_test\.py|\.test\.[jt]sx?|\.spec\.[jt]sx?)$|(^|/)(tests?|__tests__|testdata)/|(^|/)test_[^/]*\.py$'
+
+# sets repo, name, only and mb for $rel; in the workspace itself (.) the task files are not the task's code
+open_repo() {
+  repo="$feature/$rel"; repo=${repo%/.}
+  name=$(rname "$rel")
+  own_spec "$rel"; only=("${own[@]}")
+  local b
+  b=${base:-$(sed -n 's/^b \([^ ]*\) .*/\1/p' "$out/$name.reviewed" 2>/dev/null | tail -n 1)}
+  b=${b:-$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)}
+  mb=$(git -C "$repo" merge-base HEAD "$b" 2>/dev/null) || { [ "$mode" = pending ] || echo "$name: NO MERGE BASE with $b"; return 1; }
+}
+
+untracked() {
+  # a repo inside this one is listed as its folder (svc/), not as a file
+  git -C "$repo" -c core.quotePath=false ls-files --others --exclude-standard "${only[@]}" | grep -v '/$'
+}
+
+write_diff() {
+  git -C "$repo" -c core.quotePath=false -c diff.ignoreSubmodules=dirty diff "$mb" "${only[@]}" > "$out/$name.diff"
+  untracked | while IFS= read -r f; do printf '%s/%s\n' "$repo" "$f"; done > "$out/$name.untracked"
+  echo "$name: $(grep -c '^diff --git' "$out/$name.diff") changed, $(wc -l < "$out/$name.untracked" | tr -d ' ') untracked"
+}
+
+if [ "$mode" = refresh ]; then
+  for rel in "$@"; do open_repo && write_diff; done
+  exit 0
+fi
+
+snapshot() {
+  local idx tree
+  idx=$(mktemp "${TMPDIR:-/tmp}/mw-index.XXXXXX") || return 1
+  cp "$(git -C "$repo" rev-parse --absolute-git-dir)/index" "$idx" 2>/dev/null ||
+    GIT_INDEX_FILE="$idx" git -C "$repo" read-tree HEAD 2>/dev/null
+  GIT_INDEX_FILE="$idx" git -C "$repo" add -u "${only[@]}" 2>/dev/null
+  if [ -n "$(untracked | head -n 1)" ]; then
+    untracked | GIT_INDEX_FILE="$idx" git -C "$repo" --literal-pathspecs add --pathspec-from-file=- 2>/dev/null
+  fi
+  tree=$(GIT_INDEX_FILE="$idx" git -C "$repo" write-tree 2>/dev/null)
+  rm -f "$idx" "$idx.lock"
+  [ -n "$tree" ] && printf '%s\n' "$tree"
+}
+
+lines() { awk '{n += $1 + $2} END {print n + 0}'; }
+size() { git -C "$repo" diff --numstat "$1" "$2" "${only[@]}" 2>/dev/null | lines; }
+
+# the task's own commits, oldest first, as "<commit> <parent>...": what a merge brought in is not on this line
+chain() { git -C "$repo" rev-list --reverse --first-parent --parents "$mb..HEAD" 2>/dev/null; }
+
+# the same patch at another hash (a rebase, a cherry-pick, a squash of a reviewed state) has the same id
+patch_id() { git -C "$repo" diff-tree -p -U0 --binary --no-renames --no-ext-diff --no-textconv "$@" "${only[@]}" 2>/dev/null | git patch-id --stable | cut -d' ' -f1; }
+
+# the files that differ from HEAD and are not committed, new ones included, as "<blob><tab><blob in HEAD><tab><path>";
+# the zero blob is a file that is not there. Nothing is written into the repo; one run reads each repo once.
+dirty() {
+  local head p
+  if [ ! -f "$tmp/$name.dirty" ]; then
+    { git -C "$repo" -c core.quotePath=false diff --raw --no-abbrev --no-renames --ignore-submodules=dirty HEAD "${only[@]}" 2>/dev/null |
+        awk -F'\t' '{ split($1, m, " "); print m[3] "\t" $2 }'
+      untracked | sed "s/^/$zero$tab/"; } | sort -u > "$tmp/dirty.all"
+    : > "$tmp/dirty.have"; : > "$tmp/dirty.gone"
+    while IFS="$tab" read -r head p; do
+      if [ -f "$repo/$p" ]; then printf '%s\t%s\n' "$head" "$p" >> "$tmp/dirty.have"
+      elif [ ! -e "$repo/$p" ] && [ ! -L "$repo/$p" ]; then printf '%s\t%s\t%s\n' "$zero" "$head" "$p" >> "$tmp/dirty.gone"
+      fi
+    done < "$tmp/dirty.all"
+    { cat "$tmp/dirty.gone"
+      [ ! -s "$tmp/dirty.have" ] || cut -f2 "$tmp/dirty.have" | (cd "$repo" && git hash-object --stdin-paths) | paste - "$tmp/dirty.have"
+    } > "$tmp/$name.dirty"
+  fi
+  cat "$tmp/$name.dirty"
+}
+
+# $led: what the finished rounds reviewed in this repo; with "next", a started round's own list first.
+# Fails when no round has reviewed this repo.
+load_ledger() {
+  led="$tmp/$name.led"
+  if [ "$1" = next ] && [ -f "$out/$name.reviewed.next" ]; then cp "$out/$name.reviewed.next" "$led"
+  elif [ -f "$out/$name.reviewed" ]; then cp "$out/$name.reviewed" "$led"
+  else : > "$led"; return 1
+  fi
+}
+
+# every file the commit changes is as a finished round saw it uncommitted
+committed_as_reviewed() {
+  git -C "$repo" -c core.quotePath=false diff-tree -r --no-renames --no-abbrev --no-commit-id "$1" "${only[@]}" 2>/dev/null |
+    awk -F'\t' -v led="$led" '
+      BEGIN { while ((getline l < led) > 0) if (l ~ /^u [^ ]+ [^ ]+ r/) { split(l, a, " "); p = l; sub(/^u [^ ]+ [^ ]+ [^ ]+ /, "", p); seen[a[2] "\t" p] = 1 } }
+      { split($1, m, " "); n++; if (!((m[4] "\t" $2) in seen)) bad = 1 }
+      END { exit !(n > 0 && !bad) }'
+}
+
+# $tmp/$name.units: what no finished round has reviewed, as "<kind><tab><id><tab><other id><tab><what><tab><text>":
+# c a commit, m a merge commit that changed something by hand, u an uncommitted file; <what> is code, or tests when
+# only test files change. $tmp/$name.clean: the commits that need no review, as
+# "<commit><tab><patch id><tab><round><tab><subject>": reviewed at another hash in that round, or (round -) nothing
+# to review in them.
+find_units() {
+  local c n subj p was what
+  : > "$tmp/$name.clean"
+  chain | awk -v led="$led" '
+    BEGIN { while ((getline l < led) > 0) { split(l, a, " "); if (a[1] == "c" && a[4] ~ /^r/) seen[a[2]] = 1 } }
+    !($1 in seen) { print $1, NF - 1 }' |
+  while read -r c n; do
+    subj=$(git -C "$repo" log -1 --format=%s "$c")
+    if [ "$n" -gt 1 ]; then
+      if [ -n "$(git -C "$repo" show --remerge-diff --format= "$c" "${only[@]}" 2>/dev/null | head -c 1)" ]; then
+        printf 'm\t%s\t-\tcode\t%s\n' "$c" "$subj"
+      else printf '%s\t-\t-\t%s\n' "$c" "$subj" >> "$tmp/$name.clean"
+      fi
+      continue
+    fi
+    if git -C "$repo" diff --quiet "$c^" "$c" "${only[@]}" 2>/dev/null; then
+      printf '%s\t-\t-\t%s\n' "$c" "$subj" >> "$tmp/$name.clean"; continue
+    fi
+    p=$(patch_id "$c")
+    was=
+    [ -z "$p" ] || was=$(awk -v k="$p" '$4 ~ /^r/ && (($1 == "c" && $3 == k) || ($1 == "w" && $2 == k)) { print $4; exit }' "$led")
+    [ -n "$was" ] || { committed_as_reviewed "$c" && was=-; }
+    [ -z "$was" ] || { printf '%s\t%s\t%s\t%s\n' "$c" "${p:--}" "$was" "$subj" >> "$tmp/$name.clean"; continue; }
+    what=code
+    git -C "$repo" -c core.quotePath=false diff-tree -r --no-renames --name-only --no-commit-id "$c" "${only[@]}" 2>/dev/null | grep -qvE "$tests" || what=tests
+    printf 'c\t%s\t%s\t%s\t%s\n' "$c" "${p:--}" "$what" "$subj"
+  done > "$tmp/$name.units"
+  dirty | TESTS="$tests" awk -F'\t' -v led="$led" '
+    BEGIN { while ((getline l < led) > 0) if (l ~ /^u [^ ]+ [^ ]+ r/) { split(l, a, " "); p = l; sub(/^u [^ ]+ [^ ]+ [^ ]+ /, "", p); seen[a[2] "\t" p] = 1 } }
+    !(($1 "\t" $3) in seen) { printf "u\t%s\t%s\t%s\t%s\n", $1, $2, ($3 ~ ENVIRON["TESTS"] ? "tests" : "code"), $3 }' >> "$tmp/$name.units"
+}
+
+# "2 commits (<hash> <subject>, ...), 3 uncommitted files" for the units that are code, or tests, or any
+summary() {
+  awk -F'\t' -v what="$1" '
+    what != "any" && $4 != what { next }
+    $1 != "u" { n++; if (n <= 3) list = list (list == "" ? "" : ", ") substr($2, 1, 10) " " substr($5, 1, 70) }
+    $1 == "u" { u++ }
+    END {
+      if (n) s = n " commit" (n > 1 ? "s" : "") " (" list (n > 3 ? ", and " n - 3 " more" : "") ")"
+      if (u) s = s (s == "" ? "" : ", ") u " uncommitted file" (u > 1 ? "s" : "")
+      print s }' "$tmp/$name.units"
+}
+
+if [ "$mode" = pending ]; then
+  code=0 only_tests=0
+  for rel in "$@"; do
+    open_repo || continue
+    load_ledger next
+    find_units
+    n=$(awk -F'\t' '$4 == "code"' "$tmp/$name.units" | grep -c .)
+    only_tests=$((only_tests + $(awk -F'\t' '$4 == "tests"' "$tmp/$name.units" | grep -c .)))
+    [ "$n" = 0 ] || echo "$name: $(summary code)"
+    code=$((code + n))
+  done
+  echo "pending: $code $only_tests"
+  exit 0
+fi
+
+# a tree like $1 (a commit or a tree) to diff $2 against: each file that a finished round saw uncommitted, as a
+# change of the version $1 has, holds what that round saw, so that the diff shows only what came after it
+reviewed_base() {
+  local idx t mode blob path
+  git -C "$repo" -c core.quotePath=false diff-tree -r --no-renames --no-abbrev "$1" "$2" "${only[@]}" 2>/dev/null |
+    awk -F'\t' -v led="$led" '
+      BEGIN { while ((getline l < led) > 0) if (l ~ /^u [^ ]+ [^ ]+ r/) { split(l, a, " "); p = l; sub(/^u [^ ]+ [^ ]+ [^ ]+ /, "", p); saw[a[3] "\t" p] = a[2] } }
+      { split($1, m, " "); k = m[3] "\t" $2
+        if ((k in saw) && saw[k] != m[4]) printf "%s\t%s\t%s\n", (m[2] == "000000" ? substr(m[1], 2) : m[2]), saw[k], $2 }' > "$tmp/base.set"
+  [ -s "$tmp/base.set" ] && idx=$(mktemp "${TMPDIR:-/tmp}/mw-index.XXXXXX") || { printf '%s\n' "$1"; return; }
+  GIT_INDEX_FILE="$idx" git -C "$repo" read-tree "$1" 2>/dev/null
+  while IFS="$tab" read -r mode blob path; do
+    if [ "$blob" = "$zero" ]; then GIT_INDEX_FILE="$idx" git -C "$repo" update-index --force-remove -- "$path" 2>/dev/null
+    elif git -C "$repo" cat-file -e "$blob" 2>/dev/null; then
+      GIT_INDEX_FILE="$idx" git -C "$repo" update-index --add --cacheinfo "$mode" "$blob" "$path" 2>/dev/null
+    fi
+  done < "$tmp/base.set"
+  t=$(GIT_INDEX_FILE="$idx" git -C "$repo" write-tree 2>/dev/null)
+  rm -f "$idx" "$idx.lock"
+  printf '%s\n' "${t:-$1}"
+}
+
+# the round's sections into <repo>.delta.diff, one per commit, then the uncommitted files; sets dl, its changed lines
+write_delta() {
+  local kind id alt what text n from paths
+  dl=0 paths=()
+  : > "$tmp/sections"
+  { echo "# What no finished round has reviewed, oldest first, one section each. What a merge brought in is not here."
+    echo "# A file that a finished round saw uncommitted is compared with what that round saw."; } > "$tmp/index"
+  while IFS="$tab" read -r kind id alt what text; do
+    case "$kind" in
+      c) from=$(reviewed_base "$id^" "$id"); n=$(size "$from" "$id")
+        printf '=== commit %s %s\n' "${id:0:10}" "$text" >> "$tmp/sections"
+        git -C "$repo" -c core.quotePath=false diff "$from" "$id" "${only[@]}" >> "$tmp/sections" ;;
+      m) n=$(git -C "$repo" show --remerge-diff --format= --numstat "$id" "${only[@]}" 2>/dev/null | lines)
+        printf '=== merge %s %s: only what the merge commit itself changed, its conflict resolutions (the "-" lines hold the conflict)\n' "${id:0:10}" "$text" >> "$tmp/sections"
+        git -C "$repo" -c core.quotePath=false show --remerge-diff --format= "$id" "${only[@]}" >> "$tmp/sections" 2>/dev/null ;;
+      u) paths+=("$text"); continue ;;
+    esac
+    dl=$((dl + n))
+    printf '# %s %s: %s changed lines\n' "${id:0:10}" "$text" "$n" >> "$tmp/index"
+  done < "$tmp/$name.units"
+  if [ "${#paths[@]}" -gt 0 ]; then
+    from=$(reviewed_base HEAD "$tree")
+    n=$(git -C "$repo" --literal-pathspecs diff --numstat "$from" "$tree" -- "${paths[@]}" 2>/dev/null | lines)
+    printf '=== uncommitted: %s file(s) changed in the working tree and not committed\n' "${#paths[@]}" >> "$tmp/sections"
+    git -C "$repo" --literal-pathspecs -c core.quotePath=false diff "$from" "$tree" -- "${paths[@]}" >> "$tmp/sections"
+    dl=$((dl + n))
+    printf '# uncommitted, %s file(s): %s changed lines\n' "${#paths[@]}" "$n" >> "$tmp/index"
+  fi
+  cat "$tmp/index" "$tmp/sections" > "$out/$name.delta.diff"
+}
+
+# what this round's triage will have reviewed: the earlier rounds' lines, every commit on the line, the uncommitted
+# files, and the whole change, committed and as the working tree has it; a commit listed without its patch id (the
+# older format had none) gets it here
+write_next() {
+  local t w kind id alt st text
+  {
+    if [ -n "$base" ]; then echo "b $base - - -"; else grep '^b ' "$led"; fi
+    grep -E '^[cwu] [^ ]+ [^ ]+ r[0-9]+ ' "$led"
+    awk -F'\t' -v r="r$round" '{ print "c", $1, $2, ($3 == "-" ? r : $3), $4 }' "$tmp/$name.clean"
+    awk -F'\t' -v r="r$round" '{ print ($1 == "u" ? "u" : "c"), $2, $3, r, $5 }' "$tmp/$name.units"
+    for t in HEAD "$tree"; do
+      w=$(patch_id "$mb" "$t")
+      [ -z "$w" ] || echo "w $w $(git -C "$repo" rev-parse HEAD) r$round the whole change"
+    done | sort -u
+  } | while read -r kind id alt st text; do
+    if [ "$kind" = c ] && [ "$alt" = - ]; then alt=$(patch_id "$id"); fi
+    printf '%s %s %s %s %s\n' "$kind" "$id" "${alt:--}" "$st" "$text"
+  done > "$out/$name.reviewed.next"
+}
+
+round=$(( $(grep -cE '^## [0-9]{4}-' "$out/triage.md" 2>/dev/null) + 1 ))
+full=0 delta=0 units=0 known=0 failed=
+: > "$tmp/notes"
+for rel in "$@"; do
+  open_repo || { failed=1; continue; }
+  write_diff
+  rm -f "$out/$name.reviewed.next" "$out/$name.delta.diff"
+  tree=$(snapshot) || tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+  fl=$(size "$mb" "$tree")
+  [ "$fl" -gt 0 ] || { rm -f "$out/$name.symbols"; continue; }
+  full=$((full + fl))
+  printf '%s\n' "$tree" > "$tmp/$name.tree"
+  load_ledger && known=$((known + 1))
+  find_units
+  n=$(awk -F'\t' '$2 == "-"' "$tmp/$name.clean" | grep -c .)
+  [ "$n" = 0 ] || echo "$name: $n commit(s) left out: a merge with nothing changed by hand in it, or no code of the task" >> "$tmp/notes"
+  if [ -s "$tmp/$name.units" ]; then
+    write_delta
+    delta=$((delta + dl)) units=$((units + $(grep -c . "$tmp/$name.units")))
+    printf '%s: not reviewed yet: %s; %s changed lines\t%s\n' "$name" "$(summary any)" "$dl" "review/$name.delta.diff" >> "$tmp/notes"
+  fi
+  write_next
+done
+[ -z "$failed" ] || { echo "round: not started, a repo has no merge base: ask for its base and rerun"; rm -f "$out"/*.reviewed.next "$out"/*.delta.diff; exit 0; }
+
+kind=full why=
+if [ "$full" = 0 ]; then echo "round: nothing changed against the base"; rm -f "$out"/*.reviewed.next; exit 0
+elif [ "$want" = full ]; then why="asked for"
+elif [ "$known" = 0 ] && [ "$round" = 1 ]; then why="first round"
+elif [ "$known" = 0 ]; then why="no finished round has reviewed these repos"
+elif [ "$units" = 0 ]; then
+  cut -f1 "$tmp/notes"
+  echo "round: nothing to review since round $((round - 1)), every commit of the task is reviewed"
+  rm -f "$out"/*.reviewed.next "$out"/*.delta.diff; exit 0
+elif [ $((delta * 2)) -gt "$full" ]; then why="more than half of the change is not reviewed yet"
+else kind=delta why="$delta of $full changed lines"
+fi
+if [ "$kind" = delta ]; then awk -F'\t' '{ print $1 ($2 == "" ? "" : " -> " $2) }' "$tmp/notes"
+else cut -f1 "$tmp/notes"; rm -f "$out"/*.delta.diff
+fi
+
+# the map of changed names: from the commits to review in a delta round, else from the whole change, new files included
+repos=()
+for rel in "$@"; do r="$feature/$rel"; repos+=("${r%/.}"); done
+for rel in "$@"; do
+  open_repo > /dev/null || continue
+  tree=$(head -n 1 "$tmp/$name.tree" 2>/dev/null)
+  [ -n "$tree" ] || continue
+  src="$tmp/$name.symdiff"
+  if [ "$kind" = delta ]; then
+    [ -f "$out/$name.delta.diff" ] || { rm -f "$out/$name.symbols"; continue; }
+    cp "$out/$name.delta.diff" "$src"
+  else git -C "$repo" -c core.quotePath=false diff "$mb" "$tree" "${only[@]}" > "$src"
+  fi
+  others=()
+  for r in "${repos[@]}"; do [ "$r" = "$repo" ] || others+=("$r"); done
+  "$here/symbols.sh" "$src" "$feature" "$repo" "${others[@]}" > "$out/$name.symbols"
+  echo "$name: $(grep -c '^## ' "$out/$name.symbols") changed names -> review/$name.symbols"
+done
+
+# the earlier rounds' findings, one line each, a carried copy left out; a line ends with what triage needs to carry
+# the row: its verdict and route, its round and number, its decision
+if [ -f "$out/triage.md" ]; then
+  awk "$rowlib"'
+    /^## [0-9]/ { heading($0); next }
+    /^\|[ ]*[0-9]+[ ]*\|/ {
+      if (cells($0) < 7 || c[8] ~ /^carried/) next
+      printf "- %s — %s [%s %s, r%d #%s, %s]\n", c[2], cut(c[4], 180), c[5], c[6], round, c[1], (c[7] == "" ? "no decision" : c[7])
+    }' "$out/triage.md" > "$out/known.md"
+  echo "known findings: $(wc -l < "$out/known.md" | tr -d ' ') -> review/known.md"
+fi
+echo "round $round: $kind ($why)"
+exit 0

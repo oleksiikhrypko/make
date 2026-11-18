@@ -1,0 +1,328 @@
+#!/bin/bash
+# The state of a task, for /make:task:
+#   resolve.sh <session folder> [task]
+# A task is <workspace>/context/<task>/ with its task.md; the workspace is the folder its repos' paths start from.
+# The state comes from the task's files and git, never from state.md. The skill injects this output when it loads,
+# so it always exits 0.
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+start=${1:-$PWD}
+start=${start%/}
+case "$start" in /*) ;; *) start="$PWD/$start" ;; esac
+want=$2
+tab=$(printf '\t')
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# the workspace: the nearest folder at or above the session's that holds a task; with none, the top of the repo the
+# session is in, or the session's folder itself
+ws=
+d=$start
+while [ -n "$d" ] && [ "$d" != / ] && [ "$d" != "$HOME" ]; do
+  if ls "$d/$ctxname"/*/task.md >/dev/null 2>&1; then ws=$d; break; fi
+  d=${d%/*}
+done
+if [ -z "$ws" ]; then
+  ws=$(git -C "$start" rev-parse --show-toplevel 2>/dev/null)
+  [ -n "$ws" ] || ws=$start
+fi
+echo "workspace=$ws"
+
+pairs=
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  r="$ws/$rel"; r=${r%/.}
+  pairs="$pairs$rel$tab$(branch_of "$r")
+"
+done <<EOF
+$(scan_repos "$ws")
+EOF
+changed_files() {
+  local r="$ws/$1"; r=${r%/.}
+  own_spec "$1"
+  # in the workspace itself the repos inside it show as untracked folders (`svc/`) and submodules as dirty
+  if [ "$1" = . ]; then git -C "$r" status --porcelain -uall --ignore-submodules=dirty "${own[@]}" 2>/dev/null | grep -cvE '/"?$'
+  else git -C "$r" status --porcelain 2>/dev/null | wc -l | tr -d ' '
+  fi
+}
+
+tasks=
+for t in "$ws/$ctxname"/*/task.md; do
+  [ -f "$t" ] || continue
+  n=${t%/task.md}
+  tasks="$tasks${n##*/}$tab$(field Branch "$t" | awk '{print $1}')
+"
+done
+if [ -z "$tasks" ]; then
+  echo "NO TASK: $ws has no $ctxname/<task>/task.md"
+  if [ -z "$pairs" ]; then echo "repos: none at or below $ws"; fi
+  printf '%s' "$pairs" | while IFS="$tab" read -r rel br; do
+    r="$ws/$rel"; r=${r%/.}
+    b=$(default_base "$r")
+    echo "repo: $rel (branch ${br:-detached}, default ${b#origin/}, $(changed_files "$rel") changed files)"
+  done
+  for f in .claude CLAUDE.md AGENTS.md; do [ -e "$ws/$f" ] && echo "setup: $f"; done
+  exit 0
+fi
+
+on_branch() { [ -n "$1" ] && printf '%s' "$pairs" | awk -F'\t' -v b="$1" '$2 == b {f = 1} END {exit !f}'; }
+task_list() {
+  printf '%s' "$tasks" | while IFS="$tab" read -r n b; do
+    if on_branch "$b"; then s="branch $b, checked out"; elif [ -n "$b" ]; then s="branch $b, not checked out"; else s="no branch"; fi
+    printf '%s (%s)\n' "$n" "$s"
+  done | paste -sd';' - | sed 's/;/; /g'
+}
+task=
+if [ -n "$want" ]; then
+  w=$(lower "$want")
+  task=$(printf '%s' "$tasks" | awk -F'\t' -v w="$w" 'tolower($1) == w {print $1; exit}')
+  [ -n "$task" ] || task=$(printf '%s' "$tasks" | awk -F'\t' -v w="$w" '{n = tolower($1); if (length(n) > length(w) && substr(n, length(n) - length(w)) == "-" w) {c++; t = $1}} END {if (c == 1) print t}')
+  if [ -z "$task" ]; then echo "NO SUCH TASK: $want; tasks in $ws/$ctxname: $(task_list)"; exit 0; fi
+elif [ "$(printf '%s' "$tasks" | grep -c .)" = 1 ]; then task=$(printf '%s' "$tasks" | head -n 1 | cut -f1)
+else
+  live=$(printf '%s' "$tasks" | while IFS="$tab" read -r n b; do on_branch "$b" && echo "$n"; done)
+  if [ "$(printf '%s' "$live" | grep -c .)" = 1 ]; then task=$live
+  else echo "SEVERAL TASKS in $ws/$ctxname: $(task_list)"; exit 0
+  fi
+fi
+
+ctx="$ws/$ctxname/$task"
+rel_ctx="$ctxname/$task"
+tf="$ctx/task.md"
+branch=$(field Branch "$tf" | awk '{print $1}')
+kind=$(lower "$(field Kind "$tf" | awk '{print $1}')")
+case "$kind" in bug|feature) ;; *) kind=feature ;; esac
+base=$(field Base "$tf" | awk '{print $1}')
+project=$(field Project "$tf")
+echo "task=$task"
+echo "ctx=$rel_ctx"
+echo "kind: $kind"
+echo "task file: $rel_ctx/task.md"
+[ -z "$branch" ] || echo "branch: $branch"
+[ -z "$base" ] || echo "base: $base"
+[ -z "$project" ] || echo "project folder: $project"
+others=$(printf '%s' "$tasks" | awk -F'\t' -v t="$task" '$1 != t {print $1}' | paste -sd, - | sed 's/,/, /g')
+[ -z "$others" ] || echo "other tasks: $others"
+
+if [ -n "$branch" ]; then repos=$(printf '%s' "$pairs" | awk -F'\t' -v b="$branch" '$2 == b {print $1}')
+else repos=$(printf '%s' "$pairs" | awk -F'\t' '$1 !~ /\// {print $1}')
+fi
+if [ -z "$repos" ]; then
+  if [ -n "$branch" ]; then
+    echo "NO REPO ON BRANCH $branch: $(printf '%s' "$pairs" | awk -F'\t' 'NR > 1 {printf ", "} {printf "%s: %s", $1, ($2 == "" ? "detached" : $2)} END {if (!NR) printf "no repo at or below the workspace"}')"
+  else echo "NO REPOS at or below $ws"
+  fi
+fi
+
+has() { [ -f "$ctx/$1" ]; }
+for f in facts.md spec.md plan.md tasks.md record.md; do
+  if has "$f"; then echo "has: $rel_ctx/$f"; fi
+done
+for f in "$ctx"/description*.md; do
+  [ -f "$f" ] && echo "has: $rel_ctx/${f##*/}"
+done
+# spec's stage: facts.md, then spec.md, whose Status line says how far the decision is; a spec.md without that line
+# was written by hand and counts as finished
+stage=
+if has spec.md; then
+  case "$(sed -n 's/^\*\*Status\*\*:[[:space:]]*//p' "$ctx/spec.md" | head -n 1)" in
+    options*) stage=options ;;
+    decided*) stage=decided ;;
+    *) stage=checked ;;
+  esac
+elif has facts.md; then stage=facts
+fi
+case "$stage" in
+  facts) echo "spec: stage 2 is done (facts.md); stage 3 is next, the options" ;;
+  options) echo "spec: stage 3 is done (options and questions); stage 4 needs the user's answers" ;;
+  decided) echo "spec: stage 4 is done (the decision); stage 5 is next, the check" ;;
+esac
+if has tasks.md; then
+  awk '/^## Phase [0-9]+/ {c++; t[c] = substr($0, 4)}
+       /^- \[[ xX]\] T[0-9]/ {if (c) {n[c]++; if ($0 !~ /^- \[ \]/) d[c]++}}
+       END {for (i = 1; i <= c; i++) if (n[i]) printf "  %s: %d of %d done\n", t[i], d[i], n[i]}' "$ctx/tasks.md"
+fi
+
+gomod= wips=0 rels=()
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  rels+=("$rel")
+  r="$ws/$rel"; r=${r%/.}
+  echo "repo: $rel (branch $(branch_of "$r"), $(changed_files "$rel") changed files)"
+  # the save points build and fix commit; a squash removes them before the PR
+  w=$(git -C "$r" log --format=%s "${base:-$(default_base "$r")}..HEAD" 2>/dev/null | grep -c "^$task: wip ")
+  if [ "${w:-0}" -gt 0 ]; then echo "  wip commits: $w"; wips=$((wips + w)); fi
+  { find "$r/.claude/skills" -mindepth 2 -maxdepth 2 -name SKILL.md; find "$r/.claude/commands" -name '*.md'; } 2>/dev/null |
+    sed 's/^/  repo skill: /'
+  [ -f "$r/go.mod" ] && gomod=1
+done <<EOF
+$repos
+EOF
+if [ -n "$gomod" ] && command -v go >/dev/null 2>&1; then
+  echo "Go module cache: $(go env GOMODCACHE 2>/dev/null)"
+fi
+
+# log.md: "- <date> <time> <key>: <text>"; a step writes "started" first and "done — <outcome>" last, so a step whose
+# newest line is "started" died (or still runs in another session); "next" and "skip" lines are the user's redirections
+log="$ctx/log.md"
+logfacts=$(awk '
+  { k = $0; sub(/^- /, "", k)
+    if (k !~ /^[0-9-]+ [0-9:]+ /) next
+    ts = substr(k, 1, 16); k = substr(k, 18)
+    i = index(k, ": "); if (!i) next
+    key = substr(k, 1, i - 1); text = substr(k, i + 2)
+    if (key == "next" || key == "skip") {
+      # the separator is cut with sub(), which works the same in a byte-wise and a UTF-8 awk
+      step = text; sub(/ — .*$/, "", step)
+      why = ""; j = index(text, " — ")
+      if (j) { why = substr(text, j); sub(/^ — /, "", why) }
+      if (key == "next") { nstep = step; nwhy = why; nts = ts } else { skip[step] = why " (" ts ")" }
+      next
+    }
+    if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|record|pr|comments)$/) next
+    started = (text ~ /^started/)
+    last = key "|" ts "|" started
+    if (started) next
+    if (key == nstep || (key == "review" && nstep == "review full")) nstep = ""
+    if (key in skip) delete skip[key]
+    if (key == "review" && text ~ /full/) delete skip["review full"]
+    # an outcome that names no PR ("not created: ...") leaves the PR unknown, so the offer comes again
+    if (key == "pr" && text ~ /[#!][0-9]+|https?:\/\//) pr = text
+  }
+  END {
+    split(last, a, "|"); if (a[3] == 1) print "halted\t" a[1] "\t" a[2]
+    if (nstep != "") print "next\t" nstep "\t" nwhy " (" nts ")"
+    for (s in skip) print "skip\t" s "\t" skip[s]
+    if (pr != "") print "pr\t" pr
+  }' "$log" 2>/dev/null)
+logfact() { printf '%s\n' "$logfacts" | awk -F'\t' -v k="$1" -v n="$2" '$1 == k {print $n; exit}'; }
+halted=$(logfact halted 2) halted_at=$(logfact halted 3)
+rnext=$(logfact next 2) rwhy=$(logfact next 3)
+skips="|$(printf '%s\n' "$logfacts" | awk -F'\t' '$1 == "skip" {printf "%s|", $2}')"
+skipped() { case "$skips" in *"|$1|"*) return 0 ;; esac; return 1; }
+prline=$(logfact pr 2)
+if [ -f "$log" ]; then echo "last: $(tail -n 1 "$log" | sed 's/^- //')"; fi
+[ -z "$halted" ] || echo "interrupted: $halted was started at $halted_at and logged no outcome (or still runs in another session)"
+printf '%s\n' "$logfacts" | awk -F'\t' '$1 == "skip" {print "skip: " $2 " — " $3}'
+
+# sets stale to what no finished round has reviewed: the task's commits and uncommitted files that review.sh's lists
+# do not hold (a started round's own list first); a merge of the base is not among them
+review_stale() {
+  local pend
+  [ "${#rels[@]}" -gt 0 ] || return 1
+  pend=$("$here/review.sh" pending "$ws" "$ctx" "${base:--}" "${rels[@]}" 2>/dev/null)
+  case "$(printf '%s\n' "$pend" | sed -n 's/^pending: \([0-9]*\) .*/\1/p')" in ''|0) return 1 ;; esac
+  stale="not reviewed yet: $(printf '%s\n' "$pend" | grep -v '^pending: ' | paste -sd';' - | sed 's/;/; /g')"
+}
+
+# a comments round: pr.sh fetch writes review/<pr|mr>-<N>.seen.next, and pr.sh done moves it away once the round's
+# rows are in triage.md; the round's files are those written after its threads file
+cround=
+for s in "$ctx"/review/*.seen.next; do
+  [ -e "$s" ] || continue
+  n=${s##*/}; n=${n%.seen.next}
+  t=$(mtime "$ctx/review/$n.threads.md") ready=
+  [ "$(mtime "$ctx/review/$n.facts.md")" -ge "$t" ] && ready="$ready $n.facts.md"
+  if [ "$(mtime "$ctx/review/$n-comments.md")" -ge "$t" ]; then
+    ready="$ready $n-comments.md (Status: $(sed -n 's/^\*\*Status\*\*:[[:space:]]*//p' "$ctx/review/$n-comments.md" | head -n 1))"
+  fi
+  if [ "$(mtime "$ctx/reports/$n-check.md")" -ge "$t" ]; then
+    ready="$ready reports/$n-check.md$(grep -q '^## Outcome' "$ctx/reports/$n-check.md" || echo ' (no Outcome)')"
+  fi
+  echo "comments: a round on $n is started and its triage is not written; this round's files:${ready:- none}"
+  cround=1
+done
+
+# the PR: what the pr step logged, or the threads a comments round fetched
+prstate=
+case "$prline" in
+  "") if ls "$ctx"/review/*.threads.md >/dev/null 2>&1; then
+      prstate=open
+      prline="$(ls "$ctx"/review/*.threads.md | sed 's|.*/||; s|\.threads\.md$||' | paste -sd, -) (from the fetched threads)"
+    fi ;;
+  *merged*) prstate=merged ;;
+  *closed*) prstate=closed ;;
+  *) prstate=open ;;
+esac
+[ -z "$prline" ] || echo "pr: $prline"
+
+# record.md and description.md describe the change as step.sh mark saw it
+recstale=
+if has record.md && [ -f "$ctx/reports/record.at" ]; then
+  for rel in "${rels[@]}"; do
+    r="$ws/$rel"; r=${r%/.}
+    now=$(change_id "$r" "$rel" "$base")
+    was=$(awk -v r="$rel" '$1 == r {print $2; exit}' "$ctx/reports/record.at")
+    [ "${now:--}" = "${was:--}" ] || recstale="$recstale $rel"
+  done
+fi
+
+if [ "$stage" != checked ]; then next=spec
+elif ! has plan.md || ! has tasks.md || [ "$halted" = plan ]; then next=plan
+else
+  open=$(awk '/^## Phase [0-9]+/ {split($0, w, /[ :]+/); p = w[3]} /^- \[ \] T[0-9]/ {if (p != "") {print p; exit}}' "$ctx/tasks.md")
+  # review rounds from triage.md's headings ("(round 3, delta)"); a comments round ("(round 4, pr 12)") is the
+  # reviewers' pass, not one over the code
+  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, (pr|mr) [0-9]+\)/) next
+                              if ($0 ~ /delta\)/) { d++; last = "delta" } else { f++; last = "full" } }
+                END { printf "%d %d %s", f, d, last }' "$ctx/review/triage.md" 2>/dev/null)
+  set -- $rounds
+  # rows decided "fix now" and not marked fixed yet, and kept rows the user has not decided
+  todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|(pr|mr) [0-9]+)\)/); next }
+              cur && /^\|[ ]*[0-9]+[ ]*\|/ {
+                line = $0; gsub(/\\\|/, "\001", line); n = split(line, c, "|")
+                if (n < 9) next
+                gsub(/^[ \t]+|[ \t]+$/, "", c[7]); gsub(/^[ \t]+|[ \t]+$/, "", c[8])
+                if (c[8] == "fix now") f++
+                else if (c[8] == "" && c[7] ~ /^(patch|plan|intent|defer)/) u++ }
+              END { printf "%d %d", f, u }' "$ctx/review/triage.md" 2>/dev/null)
+  tofix=${todo%% *} undecided=${todo##* }
+  if [ -n "$open" ]; then next="build $open"
+  elif case "$halted" in "build "*) true ;; *) false ;; esac; then next=$halted
+  elif [ -n "$cround" ]; then next=comments
+  elif ! skipped review && ! ls "$ctx"/review/*.diff >/dev/null 2>&1; then next=review
+  elif ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1; then
+    newest=0 ready=
+    for f in "$ctx"/review/*.diff; do t=$(mtime "$f"); [ "$t" -gt "$newest" ] && newest=$t; done
+    for r in edge-cases verification-gaps; do
+      [ "$(mtime "$ctx/review/$r.md")" -ge "$newest" ] && ready="$ready $r.md"
+    done
+    if review_stale; then echo "review: a round was started and the code changed after it: the round starts again"
+    else echo "review: a round is started and its triage is not written; this round's reports:${ready:- none}"
+    fi
+    next=review
+  elif [ "${tofix:-0}" -gt 0 ] || [ "${undecided:-0}" -gt 0 ]; then
+    echo "review: $tofix finding(s) decided fix now and not fixed yet, $undecided kept finding(s) without a decision"
+    # the rows themselves, so that fix does not read triage.md to find them
+    "$here/review.sh" rows "$ctx" 2>/dev/null | awk 'NR <= 12 { print "  " $0 } END { if (NR > 12) print "  and " NR - 12 " more: review.sh rows" }'
+    next=fix
+  elif ! skipped review && review_stale; then echo "review: stale, $stale"; next=review
+  elif ! skipped review && ! skipped "review full" && [ "$3" = delta ] && [ "$1" = 1 ]; then
+    echo "review: $2 delta round(s) since the only full one: a closing full pass is next"
+    next="review full"
+  elif ! has record.md && ! skipped record; then next=record
+  elif [ -n "$recstale" ]; then echo "record: stale, the change in$recstale is not the one record.md describes"; next=record
+  elif [ -z "$prstate" ] && ! skipped pr; then next=pr
+  elif [ "$prstate" = open ] && ! skipped comments; then next=comments
+  else
+    case "$prstate" in
+      merged) next="none: the PR is merged" ;;
+      closed) next="none: the PR is closed" ;;
+      open) next="none: the PR is open" ;;
+      *) next="none: the PR is the user's to open (pr was skipped)" ;;
+    esac
+  fi
+fi
+if [ -n "$rnext" ]; then
+  echo "redirect: next is $rnext, not $next: $rwhy"
+  next=$rnext
+fi
+echo "next: $next"
+
+if [ "$next" = spec ] && [ -z "$stage" ]; then
+  echo
+  echo "--- $rel_ctx/task.md ---"
+  head -c 6000 "$tf"
+  echo
+  echo "--- end of task.md ---"
+fi
+exit 0

@@ -1,0 +1,17 @@
+{
+  "name": "make",
+  "description": "A task flow for Claude Code: /make:task takes a feature or a bug from its text to a reviewed change with its record and PR description, one step per session.",
+  "author": {
+    "name": "oleksiikhrypko"
+  },
+  "repository": "https://github.com/oleksiikhrypko/make",
+  "keywords": ["workflow", "tdd", "code-review", "worktree"],
+  "userConfig": {
+    "worktree_root": {
+      "type": "string",
+      "title": "Worktree root",
+      "description": "Folder that holds task worktrees, as <root>/<project>/<task>/<repo>. \"auto\" uses a \"worktree\" folder next to the project folder.",
+      "default": "auto"
+    }
+  }
+}

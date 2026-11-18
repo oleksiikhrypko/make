@@ -1,0 +1,116 @@
+# spec
+
+Changes no code. Agents gather the facts and check them at the code; this session reasons on them; the user answers before the decision is worked out. Writes `<ctx>/facts.md` and `<ctx>/spec.md`: the specification the plan is built from.
+
+Five stages, each closed by a file (rule 12). The State block's `spec:` line names the last closed stage; with no such line and no `has:` line for facts.md, start at stage 1.
+
+| Stage | Who | Closed by |
+|---|---|---|
+| 1 task | this session | the questions for the facts agent |
+| 2 facts | one facts agent (opus) with two explorers (sonnet) | `facts.md` |
+| 3 options | this session | spec.md with `**Status**: options` |
+| 4 decision | this session, with the user's answers | `**Status**: decided, not checked` |
+| 5 check | one check agent (opus) | `**Status**: checked <date>` |
+
+From stage 3 on the note of the call is the user's answers. A session that starts at stage 3 or later reads the task, facts.md and spec.md first: it has nothing but the files.
+
+1. **Task.** The State block shows the task's text when spec has not started; otherwise read the `task file:`. Read the images and files it links; a linked page you read that no file holds: save its text in `<ctx>/links/`. No real example of what the user sees (bug: the wrong result and the expected one; feature: what cannot be done today): ask for it before anything else; any other gap becomes a question in stage 3. Kind: the State block's `kind:`.
+
+   Checkouts can be stale. Run `<scripts>/staleness.sh "<workspace>" "<the project folder: line, if there is one>"` once (no fetch): per repo, its HEAD, how far it is behind origin/HEAD, the newest commit its remote view holds and the last fetch attempt (a `LOCAL` origin means another checkout provides that view). Keep the lines for the facts agent. A changed repo whose remote view is old, or a sibling far behind: a question in the report (fetching needs the user's OK, rule 4).
+2. **Facts.** Write the questions the decision will need answered: two groups of 3-6 concrete questions drawn from the task, one group per explorer.
+
+   Feature:
+   - **Change site and tests**: the path the task changes, from its entry point to its output; where the change hooks in; where the change alters what is stored or sent, today's code that reads it back (after a rollback, that code meets the new shape); every call site of a constructor or function whose signature would change; the library behavior the design relies on (how a value is parsed, what invalid input does), read in the library's source; how this code is tested: the test file and style, its fakes (and their fields no test uses yet), what a new test must set up, the single-test command.
+   - **Boundaries**, in the project folder's other repos and deploy config: follow the changed output to every consumer and the input back to its producer; at each hop the size limits, dedup keys, rate limits, timeouts and redelivery the change can hit, quoted. Where the change alters a shape another deployed reader decodes (field, type or tag, enum value, subject, column): how that reader's code treats the new shape today, and what old-shape data stays after the deploy (stored rows, messages in the stream and their retention); a rolling deploy and a rollback mix both. When the change adds state, a cache, a timer or a subscription: how many instances run the changed code and whether each gets every message or shares a queue group or durable, quoted from deploy config. No repo-wide pattern or convention searches; do not re-read the changed repo.
+
+   Bug:
+   - **Failing path**: from the entry point the bug names to where the wrong result appears; where and why it leaves the expected path; root-cause candidates.
+   - **Around the path**: the inputs and config that reach it (who writes them, what checks them), its callers and error handling, other consumers of the same input or output in the project folder's repos and deploy config that a fix would affect (when a fix would change a shape they decode, or add state, a cache, a timer or a subscription: the two questions Boundaries asks about that), and the tests on the path: the closest existing test to put a repro next to, its pattern, the single-test command.
+
+   Both kinds, in the group it fits: the rule the code already states about the behavior in question (a test that asserts it, a validation and its message, a doc or a comment), quoted. Where the task does not say what the product means to do, this is the evidence.
+
+   Launch one `make:facts` agent in the foreground (`run_in_background: false`) with this brief, each `<...>` filled in, paths absolute:
+
+   > Task file: <path>; it links: <images, files, saved pages, or nothing>. Kind: <feature or bug>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Staleness: <the staleness.sh lines>. Scripts: <scripts>. Write the facts to <ctx>/facts.md. Questions, group A: <...>. Questions, group B: <...>.
+
+   It returns the path, the counts and what it could not settle. Do not read the explorers' material and do not check the facts yourself: that is the agent's work, and keeping it out of this session is what leaves the session's context for the reasoning.
+3. **Options.** Read the task and facts.md whole. The facts are the ground: an `unverified` fact is a guess, and nothing may rest on one without saying so.
+
+   A fact you still miss, to tell two options apart or to settle the root cause:
+   - at most five line ranges: read them yourself in one `<scripts>/show.sh` call, and add each one you rely on to facts.md as the next `F` item, marked `verified (session)`;
+   - anything bigger: new questions for the facts agent. Continue it with SendMessage; if it is gone, launch it again with the brief above, the new questions in place of the groups, and "round 2: add to the existing facts.md and keep its numbers". At most two more rounds.
+
+   Write `<ctx>/spec.md`, at most about 11 KB when finished. Stage 3 writes the header, the Overview without its After diagram, Problem, Findings and Open questions; stage 4 adds the rest.
+
+   ````markdown
+   # Spec: <title>
+   **Task**: <task file> | **Kind**: feature or bug | **Date**: <date> | **Facts**: [facts.md](facts.md)
+   **Status**: options: waiting for the user's answers
+   ## Overview
+   - **What the user sees**: the task's real example; bug: the wrong result, feature: what cannot be done today.
+   - **Why**: bug: the root cause; feature: where the change hooks in. One sentence.
+   - **What we change**: stage 3: `not decided: A or B, see Open questions`. Stage 4: the decision, one sentence.
+   - **Still open**: the open questions that could change the decision.
+   ### Before
+   ```mermaid
+   sequenceDiagram
+   ```
+   ### After: option <letter>
+   ```mermaid
+   sequenceDiagram
+   ```
+   ### Options
+   | | What changes, where | Assumes | Cost | Risk |
+   |---|---|---|---|---|
+   | A | | | | |
+   | **B ✔** | the chosen one | | | |
+   ## Problem
+   Feature: the behavior the task asks for, with its edge cases (zero, empty, invalid and boundary inputs). Bug: expected vs actual, with the task's evidence.
+   ## Findings
+   The facts are in facts.md, cited as `[F3]`; no path:line stands here that facts.md does not hold. Bug: the root-cause chain hop by hop, each hop with its facts; then the other callers of the root-cause function and whether each gets the wrong value too; then regression or not, with the fact that shows it. Feature: the path the change touches, from its entry point to its output, each hop with its facts.
+   ## Decision
+   The chosen option of the Overview's table and why; why not the others; what it assumes, each assumption with the fact or the user's answer that backs it.
+   ## Requirements
+   Numbered, `R1`, `R2`, ...: what must hold once the change is in, seen from outside the code, one behavior each, with its acceptance: given what, when what, then what, with real values. Bug: `R1` is the expected behavior for the task's real example; then what must stay as it is today. Feature: one requirement per behavior the task asks for, the edge cases of Problem among them, in the order of their value to the user.
+
+   **Out of scope**: what this change does not deliver: the parts of the task the decision leaves out, and what the defaults of the open questions exclude.
+   ## Risks
+   Downstream and operational effects with their facts and numbers (sizes, timeouts, retries, and the instance count when the change adds state), and what the plan does about each.
+   ## Tests to write first
+   Each test: file, the existing test or fake it extends, what it asserts, the requirement it proves (`R2`), the failure it must show before the code exists, the command. Each requirement, each edge case in Problem and each limit in Risks that the change must handle gets a test input that hits it (a row in the existing table where there is one), so code that handles only the happy path fails. Bug: when another caller of the root-cause function gets the wrong value too, one more failing test through that caller, so a fix in the named caller alone stays red.
+   ## Open questions
+   Numbered; each with the evidence that bears on it and the default. First the questions whose answer changes the option. An answered one says `Decided on <date> by the user: <answer>`.
+   ````
+
+   **Options**: 2-3 ways to do it, one row each. `Assumes` is what must hold for the option to be right and what the code alone cannot tell: who owns a value, which behavior must not change, what the user expects to see, what other teams or systems rely on. Each assumption ends with the fact that states it (`[F7]`: a test, a validation, a doc) or with `not backed`.
+
+   **Questions that change the option**: every `not backed` assumption of an option you would take, and every point where the facts leave two options standing. Write each as a choice the user can make without reading the code: `If <what holds in the product>: A. If <the other>: B.`, then the evidence, the default, and what the default assumes. The other open questions follow, with their defaults.
+
+   **Diagrams** are mermaid `sequenceDiagram`s, which VS Code's markdown preview draws:
+   - Participants: the 3-7 components on the path (service, package, queue, external system, store), the same ones in the same order in both diagrams; each id one ASCII word that is not a mermaid keyword (`end`, `opt`, `alt`, `loop`, `par`, `rect`, `box`, `link`, `note`), its `as` label a short name.
+   - Messages: the task's real example (the actual value, line or request), only the hops that matter to the change, at most about 12, in the order the code runs, labels under about 60 characters. Each ends with the facts it rests on, `[F3]`, or `(unverified)`.
+   - Before: today's path. Bug: a `Note` with ✗ at the hop where it goes wrong and what the user then sees. Feature: a `Note` where the asked-for behavior is missing.
+   - After: the decision's path, new and changed hops inside `rect rgba(46, 160, 67, 0.15)` … `end` (readable in light and dark themes). A second After diagram only for an option the user may still pick that changes other hops.
+   - No `;` (breaks the diagram) or `#` (silently cuts the text) in any text; `<br/>` breaks a line in a Note.
+
+   The Overview is for a reader who has not read the rest: plain words, nothing the sections below do not say.
+
+   No question changes the option (one option fits the facts, and every assumption it makes is backed): say so and go straight on to stage 4 in this call. Otherwise the outcome is `options <letters>, <n> questions, waiting for answers` (rule 3), and the report, in at most 25 lines:
+   - what the user sees, and why, with the root cause or the change site as file:line;
+   - the options, one line each: what changes, what it assumes;
+   - the questions that change the option, as the choices written above, each with its default;
+   - which option you would take on the defaults and why, in two lines; what stays `unverified` under it;
+   - that spec.md's markdown preview (⇧⌘V) shows the Before diagram.
+
+   Then `Next: answer here, or in a new session: /make:task <answers>`; stop. The decision is not written before the user answers.
+4. **Decision**, once the user has answered: the note of this call, or their reply in this session; `defaults` takes every default. With no answer, show the questions again; stop. A note that changes an answer or picks another option after the stage is closed (even after the check): do this stage again with it, then stage 5.
+   - Write each answer into Open questions: `Decided on <date> by the user: <answer>`. An answer that contradicts a fact: quote the fact with its path:line and ask before going on. An answer that needs a fact facts.md lacks: stage 3's rule for a missing fact. An answer that names an option the table lacks: add its row, with what it assumes.
+   - Finish spec.md with Edit on its lines, not a rewrite: the ✔ in the Options table, the Overview's What we change and Still open, the After diagram, Decision, Requirements, Risks, Tests to write first. Set `**Status**: decided, not checked`.
+   - Requirements say what, never how: no file, function or type names (those are the plan's). Nothing in them goes past the task, the user's answers and the Decision; the task's explicit names, values and formats are binding and stand in them as written.
+   - The State block has a `has:` line for plan.md and this stage changed the decision, a requirement or a test: `<scripts>/step.sh next "<ctx>" plan "redo: spec.md changed on <date>: <what, in a few words>"`. The plan step then reworks plan.md and tasks.md.
+5. **Check.** Launch one `make:spec-check` agent in the foreground (`run_in_background: false`) with this brief, each `<...>` filled in, paths absolute:
+
+   > spec.md: <...>. facts.md: <...>. Task file: <...>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Scripts: <scripts>. Report: <ctx>/reports/spec-check.md.
+
+   Read the report. Check its problems yourself, all of them in one `<scripts>/show.sh` call, then fix spec.md with Edit on the affected lines only: correct what is wrong, mark unsupported claims "unverified" or remove them, and correct a wrong fact in facts.md too. Recheck Decision, Requirements, Risks and the Overview against the corrections. A correction that overturns the decision: put it first in the report and ask; never switch options silently. Append `## Outcome` to the report file: the date, how many fixed, how many marked unverified, and each problem you did not confirm with the path:line or output that refutes it. Set `**Status**: checked <date>`.
+6. The outcome names the decision and the check's counts. Report in at most 25 lines: the Overview's four lines, the change site or the root cause with file:line, the decision with what it assumes and who backed each assumption, the requirements in a line each, the main risks, the questions still open with their defaults, and the check's result (fixed, marked unverified, not confirmed); then that spec.md's markdown preview (⇧⌘V) shows the Before and After diagrams.

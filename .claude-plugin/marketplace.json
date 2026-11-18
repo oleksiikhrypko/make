@@ -1,0 +1,14 @@
+{
+  "name": "make",
+  "owner": {
+    "name": "oleksiikhrypko"
+  },
+  "description": "The make plugin: a task flow for Claude Code.",
+  "plugins": [
+    {
+      "name": "make",
+      "source": "./plugins/make",
+      "description": "/make:task takes a feature or a bug from its text to a reviewed change with its record and PR description, one step per session."
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+# start
+
+No task in this workspace yet. Settle where the work happens, set that place up, and write `task.md`. This step reads no code and changes none, and it ends here: the spec step runs in a new session, in the folder this step names, so that it has that folder's `.env` files and the user can run several tasks side by side.
+
+Stages and what closes each (rule 12): 1 the user's answer on where to work; 2 the worktrees, when asked for; 3 `task.md`. This step has no `started` line (there is no task folder to log into yet): it logs once, at the end.
+
+1. **Where to work.** This is the first question, before anything about the task's content. The State block's `repo:` lines list the repos at or below the session's folder, each with its branch, its default branch and its changed files; the `setup:` lines say which of `.claude`, `CLAUDE.md` and `AGENTS.md` the folder has.
+
+   Ask in one message (AskUserQuestion when the session has it), and only what the input and the State block do not already answer:
+   - **Where**: a new worktree, or here, in this folder on the repos' current branches. Recommend the worktree when a repo is on its default branch or has changed files, and whenever the user may run another task beside this one. `repos: none`: there is nothing to make a worktree of; ask which folder holds the repo, or go on here.
+   - **Which repos**, when the folder has several: the ones the task will change. Another one can be added later with this step's commands.
+   - **The task's id**, when the input carries none: a ticket key in the text, the link or the branch is the id; otherwise propose a slug of 2-4 lowercase ASCII words from the title. The id names the task's folder and, by default, its branch.
+
+   With "here" and a repo on its default branch: say that the flow's wip commits refuse the default branch, and ask which branch to create there (`git -C <repo> switch -c <branch>`, on the user's yes) or whether to take the worktree after all.
+2. **The worktrees**, when the user chose them. Per repo, nothing is created yet:
+
+   ```bash
+   <scripts>/worktree.sh plan launch="<the session's folder>" repo="<the repo>" task="<id>" dest="<worktrees>" [branch="<a branch name other than the id>"] [base="<a base the user named>"] [root="<the project folder the user named>"]
+   ```
+
+   It prints `main=`, `root=` (the project folder, whose setup is copied), `feature=` (the task's folder), `worktree=`, `branch=`, `base=` and what the project folder has. Act on its other lines:
+   - `STOP`: tell the user and stop; never force or overwrite.
+   - `ASK: ROOT CANDIDATE` or `ASK: NO PROJECT FOLDER`: ask which folder is the project folder, then run plan again with `root=`; or, on the user's word, go on without the setup (skip `setup` below).
+
+   Then create, per repo, and copy what git does not bring:
+
+   ```bash
+   mkdir -p "<feature>" && <scripts>/worktree.sh create main="<main>" worktree="<worktree>" branch="<branch>" base="<base>"
+   <scripts>/worktree.sh setup root="<root>" feature="<feature>" main="<main>"
+   <scripts>/worktree.sh env main="<main>" worktree="<worktree>" root="<root>"
+   ```
+
+   - `FETCH FAILED`: ask whether to branch from that local copy of the base; on yes, `git -C "<main>" worktree add -b "<branch>" "<worktree>" "<base>"`.
+   - `WORKTREE FAILED`: show git's message; stop.
+   - `SUBMODULES`: the new worktree has empty folders where the submodules go. Ask whether to fetch them (`git -C "<worktree>" submodule update --init --recursive`); on no, say the user can run it later.
+   - `UNIGNORED`: the `.env` file is copied, but this branch's `.gitignore` does not hide it: tell the user, and never stage it.
+
+   `setup` copies the project folder's `.claude/`, `CLAUDE.md`, `AGENTS.md` and its own `.env` files into the feature folder, and `env` the main checkout's `.env` files into the worktree; both copy only what is missing, so a second repo added to the same task keeps what is there.
+3. **The task.** Its folder is `<the feature folder, or with "here" the State block's workspace>/context/<id>/`. Take the input as it is:
+   - text in the arguments: verbatim;
+   - a file: its content verbatim; copy the file, and the images and files it links, into `links/`;
+   - a link: read it with what the session has (`gh issue view <url>` for a GitHub issue, the tracker's MCP tool when it is connected, otherwise a fetch); save the page's text in `links/`. A page you cannot read: ask the user to paste it;
+   - nothing: ask what the task is.
+
+   Kind: `bug` when the input describes wrong behavior (what happens against what should), else `feature`. Do not judge or complete the task here: what it leaves open is the spec step's to ask.
+
+   ```markdown
+   # <id>: <the task's title, one line>
+
+   - **Kind**: bug | feature
+   - **Source**: <the link, the file's path, or "the user's message">
+   - **Branch**: <the branch the task's repos are on>
+   - **Base**: <a base the user named; leave the line out for the remote's default branch>
+   - **Project**: <the project folder, absolute; with "here" the workspace>
+   - **Created**: <date>
+
+   ## Task
+
+   <the input, verbatim>
+   ```
+4. Log and report: `<scripts>/step.sh done "<the task's folder>" start "<worktree or here; the repos; the branch>"`. Report the task's folder, the branch and the base, per repo what was created, the files copied in one line per kind (`.claude/`: N copied, M kept; `CLAUDE.md`; `AGENTS.md`; `.env` files by name; each `UNIGNORED` file), and the kind you took the task for. With a worktree: ask whether to open the feature folder in the editor (`code "<feature>"`), never open it unasked, and never the repo subfolder: a task can span several repos, and they should show in one window. `Not checked:` as rule 3 says. Then `Next: in a new session started in <the feature folder, or this folder>, /make:task`: it runs spec.
