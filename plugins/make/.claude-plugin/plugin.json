@@ -1,6 +1,6 @@
 {
   "name": "make",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A task flow for Claude Code: /make:task takes a feature or a bug from its text to a reviewed change with its record and PR description, one step per session.",
   "author": {
     "name": "oleksiikhrypko"
