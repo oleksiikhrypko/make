@@ -59,6 +59,10 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 
 The scripts pass `tests/scripts.sh`. The flow as a whole has not been run on a real task yet.
 
+## License
+
+MIT, see [LICENSE](LICENSE). The parts taken from other projects keep their own licenses: [plugins/make/NOTICE.md](plugins/make/NOTICE.md).
+
 ## Sources
 
 The plugin builds on these projects; [plugins/make/NOTICE.md](plugins/make/NOTICE.md) says which file comes from where.

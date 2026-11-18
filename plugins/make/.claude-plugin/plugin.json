@@ -1,11 +1,18 @@
 {
   "name": "make",
+  "version": "0.1.0",
   "description": "A task flow for Claude Code: /make:task takes a feature or a bug from its text to a reviewed change with its record and PR description, one step per session.",
   "author": {
     "name": "oleksiikhrypko"
   },
   "repository": "https://github.com/oleksiikhrypko/make",
-  "keywords": ["workflow", "tdd", "code-review", "worktree"],
+  "license": "MIT",
+  "keywords": [
+    "workflow",
+    "tdd",
+    "code-review",
+    "worktree"
+  ],
   "userConfig": {
     "worktree_root": {
       "type": "string",

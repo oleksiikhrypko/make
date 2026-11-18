@@ -1,6 +1,6 @@
 # Third-party notices
 
-The make plugin includes or builds on the work below. The license texts are in `licenses/`.
+The make plugin's own work is under the MIT license (`LICENSE`). It includes or builds on the work below, which keeps its own licenses; their texts are in `licenses/`.
 
 | Part of this plugin | Source | License |
 |---|---|---|
