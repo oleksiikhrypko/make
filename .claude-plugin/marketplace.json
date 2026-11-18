@@ -1,9 +1,9 @@
 {
-  "name": "make",
+  "name": "oleksiikhrypko",
   "owner": {
     "name": "oleksiikhrypko"
   },
-  "description": "The make plugin: a task flow for Claude Code.",
+  "description": "Plugins by oleksiikhrypko for Claude Code.",
   "plugins": [
     {
       "name": "make",
