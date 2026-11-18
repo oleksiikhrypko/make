@@ -10,7 +10,16 @@ You type no step name. Each call runs the next step, and you start each step in 
 /plugin install make --marketplace oleksiikhrypko/make
 ```
 
-This one-step form needs Claude Code 2.1.275 or later.
+This one-step form needs Claude Code 2.1.275 or later. Or in two steps:
+
+```
+/plugin marketplace add oleksiikhrypko/make
+/plugin install make@ai
+```
+
+The plugin installs as `make@ai`: `make` is the plugin, `ai` is the name of the marketplace this repository declares, and `oleksiikhrypko/make` is the repository on GitHub. Use that id afterwards, for example `claude plugin update make@ai`. The version is pinned in the plugin's manifest, so an installed copy changes only when that version does.
+
+One option, set with `/plugin configure make@ai`: `worktree_root`, the folder that holds task worktrees as `<root>/<project>/<task>/<repo>`. Left unset, it is a `worktree` folder next to the project folder.
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
