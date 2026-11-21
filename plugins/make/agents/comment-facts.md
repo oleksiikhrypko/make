@@ -32,7 +32,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 ## Steps
 
-1. **Explore.** Launch up to three `make:code-explorer` agents in one message, in the foreground (`run_in_background: false`), one per group of your brief (`general-purpose` with `model: sonnet` if that type is missing). Give each the threads file and the numbers of its threads, the task's files, the PR body file, the repo folders, the project folder and the Go module cache (all absolute), the list above from 1 to 5 word for word (they have no Bash and read the checkouts as they are), and this contract word for word:
+1. **Explore.** Launch up to three `make:code-explorer` agents in one message and wait for all of them, one per group of your brief (`general-purpose` with `model: sonnet` if that type is missing). Give each the threads file and the numbers of its threads, the task's files, the PR body file, the repo folders, the project folder and the Go module cache (all absolute), the list above from 1 to 5 word for word (they have no Bash and read the checkouts as they are), and this contract word for word:
 
    > Read-only. For each thread of your group, find what the list asks, and nothing else. At most 350 words per thread: numbered `path:line (function or type) — fact` items under the thread's number, each marked [read] (you read those lines) or [inferred]; quote 1-2 lines for each fact that confirms or refutes what the reviewer says; an 'only', 'every' or 'none found' answer names the search behind it (the pattern and the folders); then what you could not settle. No overview, no opinion on the comment or on a fix. Stop when the list is answered.
 

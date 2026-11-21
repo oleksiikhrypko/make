@@ -20,7 +20,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 ## Steps
 
-1. **Explore.** Launch two `make:code-explorer` agents in one message, in the foreground (`run_in_background: false`), one per group of questions (`general-purpose` with `model: sonnet` if that type is missing). Give each the task file path and the linked images, files and saved pages its questions depend on, the repo folders, the project folder and the Go module cache (all absolute), the staleness lines, its questions (they have no Bash and read the checkouts as they are), and this contract word for word:
+1. **Explore.** Launch two `make:code-explorer` agents in one message and wait for both, one per group of questions (`general-purpose` with `model: sonnet` if that type is missing). Give each the task file path and the linked images, files and saved pages its questions depend on, the repo folders, the project folder and the Go module cache (all absolute), the staleness lines, its questions (they have no Bash and read the checkouts as they are), and this contract word for word:
 
    > Read-only. Answer only these questions. At most 900 words: numbered `path:line (function or type) — fact` items, each marked [read] (you read those lines) or [inferred]; quote 1-2 lines for each fact a design or root-cause decision depends on; an 'only', 'every' or 'none found' answer names the search behind it (the pattern and the folders); then the 5-8 key files; then what you could not settle. No overview, no code beyond those quotes. Stop when the questions are answered.
 

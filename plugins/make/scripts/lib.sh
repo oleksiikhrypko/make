@@ -1,6 +1,9 @@
 #!/bin/bash
 # Shared by the task scripts; sourced, not run.
 ctxname=context
+# a diff that a script writes or parses keeps git's own format, whatever the user's config sets for color, an
+# external diff tool, textconv or the a/ and b/ prefixes
+plain_diff=(--no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/)
 
 # the name a repo's files get in review/: ROOT for the workspace itself, else its path with / as _
 rname() { if [ "$1" = . ]; then echo ROOT; else printf '%s' "$1" | tr / _; fi; }
@@ -9,6 +12,16 @@ rname() { if [ "$1" = . ]; then echo ROOT; else printf '%s' "$1" | tr / _; fi; }
 own_spec() { if [ "$1" = . ]; then own=(-- . ":!$ctxname"); else own=(); fi; }
 
 default_base() { git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main; }
+
+# brings a base that is a remote's branch (<remote>/<branch>) up to that remote, this one branch alone: what the task
+# merged or was rebased onto is then known as the base's, and not taken for the task's own commits. Never prompts,
+# and gives up within seconds without a network. Fails only when the fetch itself fails.
+fetch_base() {
+  local remote=${2%%/*}
+  [ "$remote" != "$2" ] && git -C "$1" remote get-url "$remote" >/dev/null 2>&1 || return 0
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" \
+    git -C "$1" fetch -q --no-recurse-submodules "$remote" "${2#*/}" 2>/dev/null
+}
 
 # mid-rebase or mid-bisect HEAD is detached, and the rebase or bisect state names the branch
 branch_of() {

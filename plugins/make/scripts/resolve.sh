@@ -41,7 +41,7 @@ changed_files() {
   own_spec "$1"
   # in the workspace itself the repos inside it show as untracked folders (`svc/`) and submodules as dirty
   if [ "$1" = . ]; then git -C "$r" status --porcelain -uall --ignore-submodules=dirty "${own[@]}" 2>/dev/null | grep -cvE '/"?$'
-  else git -C "$r" status --porcelain 2>/dev/null | wc -l | tr -d ' '
+  else git -C "$r" status --porcelain -unormal 2>/dev/null | wc -l | tr -d ' '
   fi
 }
 
@@ -283,11 +283,11 @@ else
   elif ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1; then
     newest=0 ready=
     for f in "$ctx"/review/*.diff; do t=$(mtime "$f"); [ "$t" -gt "$newest" ] && newest=$t; done
-    for r in edge-cases verification-gaps; do
+    for r in simplicity conventions edge-cases verification-gaps; do
       [ "$(mtime "$ctx/review/$r.md")" -ge "$newest" ] && ready="$ready $r.md"
     done
     if review_stale; then echo "review: a round was started and the code changed after it: the round starts again"
-    else echo "review: a round is started and its triage is not written; this round's reports:${ready:- none}"
+    else echo "review: round $(( $(grep -cE '^## [0-9]{4}-' "$ctx/review/triage.md" 2>/dev/null) + 1 )) is started and its triage is not written; this round's reports:${ready:- none}"
     fi
     next=review
   elif [ "${tofix:-0}" -gt 0 ] || [ "${undecided:-0}" -gt 0 ]; then

@@ -60,9 +60,9 @@ paths_diff() {
   [ -n "$list" ] || return 0
   added=$(printf '%s\n' "$list" | grep -xF -f <(printf '%s\n' "$untracked"))
   tracked=$(printf '%s\n' "$list" | grep -vxF -f <(printf '%s\n' "$untracked"))
-  [ -z "$tracked" ] || printf '%s\n' "$tracked" | tr '\n' '\0' | xargs -0 git -C "$r" diff --no-color -U2 "$from" -- 2>/dev/null
+  [ -z "$tracked" ] || printf '%s\n' "$tracked" | tr '\n' '\0' | xargs -0 git -C "$r" diff "${plain_diff[@]}" -U2 "$from" -- 2>/dev/null
   printf '%s\n' "$added" | grep . | while IFS= read -r p; do
-    (cd "$r" && git diff --no-color --no-index -U2 -- /dev/null "$p" 2>/dev/null)
+    (cd "$r" && git diff "${plain_diff[@]}" --no-index -U2 -- /dev/null "$p" 2>/dev/null)
   done
 }
 
@@ -76,8 +76,7 @@ for rel in "$@"; do
   [ "$rel" != . ] || ign=(--ignore-submodules=dirty)
   b=${base:-$(default_base "$r")}
   echo "=== repo: $n ($r), branch $(git -C "$r" branch --show-current), head $(git -C "$r" rev-parse --short HEAD), base $b ==="
-  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" \
-    git -C "$r" fetch -q origin "${b#origin/}" 2>/dev/null || echo "FETCH FAILED: $b may be stale"
+  fetch_base "$r" "$b" || echo "FETCH FAILED: $b may be stale"
   fork=$(git -C "$r" merge-base HEAD "$b" 2>/dev/null) || { echo "NO MERGE BASE with $b"; continue; }
 
   # A squash merge of an earlier round shows up as a base commit with the same patch as the branch up to some commit.
@@ -86,10 +85,10 @@ for rel in "$@"; do
   files=$(git -C "$r" diff --name-only "$fork" HEAD "${ex[@]}")
   if [ -n "$files" ]; then
     ids=$(printf '%s\n' "$files" | tr '\n' '\0' |
-      xargs -0 git -C "$r" log -p --no-merges "$fork..$b" -- 2>/dev/null | git patch-id --stable | cut -d' ' -f1)
+      xargs -0 git -C "$r" log -p "${plain_diff[@]}" --no-merges "$fork..$b" -- 2>/dev/null | git patch-id --stable | cut -d' ' -f1)
     if [ -n "$ids" ]; then
       merged=$(git -C "$r" rev-list --reverse --no-merges "$fork..HEAD" | while IFS= read -r c; do
-        pid=$(git -C "$r" diff "$fork" "$c" "${ex[@]}" | git patch-id --stable | cut -d' ' -f1)
+        pid=$(git -C "$r" diff "${plain_diff[@]}" "$fork" "$c" "${ex[@]}" | git patch-id --stable | cut -d' ' -f1)
         [ -n "$pid" ] && printf '%s\n' "$ids" | grep -qx "$pid" && echo "$c"
       done | tail -n 1)
     fi
@@ -107,7 +106,7 @@ for rel in "$@"; do
     [ -z "$m" ] || echo "merged: the branch up to $m is already on $b; earlier rounds are context only"
   fi
 
-  commits=$(git -C "$r" log --cherry-pick --right-only --no-merges --format='%h %s' "$b...HEAD" ${merged:+"^$merged"} "${ex[@]}")
+  commits=$(git -C "$r" log --no-show-signature --cherry-pick --right-only --no-merges --format='%h %s' "$b...HEAD" ${merged:+"^$merged"} "${ex[@]}")
   uncommitted=$(git -C "$r" --no-optional-locks status --porcelain "${ign[@]}" "${ex[@]}" | grep -v '^??')
   untracked=$(git -C "$r" ls-files --others --exclude-standard "${ex[@]}")
   [ "$rel" != . ] || untracked=$(printf '%s\n' "$untracked" | grep -v '/$')

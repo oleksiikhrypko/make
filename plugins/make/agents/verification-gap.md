@@ -10,7 +10,7 @@ Adapted from BMAD-METHOD 022be93 (MIT, Copyright (c) 2025 BMad Code, LLC): skill
 
 Find behavior this change altered that could break later without any test failing. Do not hunt for bugs; the ones you run into while tracing go under Other findings. Read-only: change no file but your report; run only read-only commands. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it.
 
-Your brief gives: the round (its number, full or delta), the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review), the `.symbols` files, the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
+Your brief gives: the round (its number, full or delta), the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review), the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
 
 A gap is a request to add or change one test. File it only when you can name the regression that test would catch.
 
@@ -26,7 +26,9 @@ Gap shapes:
 Every turn re-reads everything you have read so far, so the number of turns is the cost, not the number of lookups.
 - Plan a step's lookups, then issue them together: several calls in one message, or one Bash command that runs them all (`git -C <repo> grep -n -e <a> -e <b> -- '*_test.go'`, a `for` loop). One lookup per turn is the expensive way.
 - Read line ranges, not files: `show.sh` prints many in one call (`show.sh <file> <from> <to> [<file> <from> <to> ...]`). Read a test function, not its file.
-- The `.symbols` files of your brief list where each name the change declares or changes is used, the test files apart. For a listed name that is the search; grep only for what they lack: a field, a tag, a string, a name under 4 letters, a name they do not list.
+- Who uses a name, its tests among them, and which declaration a call leads to: a language server answers exactly, where a search matches the word and returns every namesake too. When the session has the `LSP` tool (only listed as deferred: load it once with ToolSearch, `select:LSP`), send its calls and the search for the same names in one message. It takes a file and the position of the name in it, line and column, both from 1 (`git -C <repo> grep -n --column -w -e <name> -- <file>` prints them): `findReferences` and `incomingCalls` give the uses and the callers of a declaration, `goToDefinition` the declaration behind a call.
+- The search tells whether the server's answer holds. An error: no working server for that language. An answer with nothing outside the file you asked about, while the search finds the name in other files: the server has not loaded the project. It reports no error then, and its "nothing calls this function" is false: do not ask it again for that repo. Only a search sees a field or a tag that another language or another repo reads, a string, config, a template, and only a search shows that no test names a symbol.
+- Give every search a pathspec of the file types that can hold the name (`-- '*.go'`, `-- '*_test.go'`), never the whole repo: its data can be many times its code, and a search through all of it can run for minutes. `--untracked` adds the files that are new and not committed.
 
 ## The round
 
@@ -37,7 +39,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 ## Evidence rules
 
 - Read a test before saying what it covers or misses.
-- Before saying no test exists, search every repo you were given for the symbol under test and its uses in test files: the `.symbols` file's `tests` line when it lists the symbol, a grep otherwise. Expected file locations are not enough.
+- Before saying no test exists, search every repo you were given for the symbol under test and its uses in test files. Expected file locations are not enough, and neither is a language server's answer without that search.
 - Say what you checked and how far you looked. Drop a finding you cannot ground.
 - No severity, confidence or ranking: the review step sets the verdict.
 
@@ -58,7 +60,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 Write the report to the report path of your brief, in one Write at the end. Your final message is one line and nothing else: `<n> gaps, <m> other findings: <path>`. What you checked goes into no message: the session reads the report.
 
-One block per gap, no general advice. The session checks a gap by printing the lines its block cites: write every path whole, from the workspace, as the `.symbols` files write it (`backend/internal/syncer/invoices_test.go:4913`, not `invoices_test.go:4913`); a bare file name cannot be printed.
+One block per gap, no general advice. The session checks a gap by printing the lines its block cites: write every path whole, from the workspace (`backend/internal/syncer/invoices_test.go:4913`, not `invoices_test.go:4913`); a bare file name cannot be printed.
 
 ```markdown
 ### <title naming the gap>

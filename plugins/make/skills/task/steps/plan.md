@@ -23,7 +23,7 @@ A `redirect:` line that names plan with `redo`: spec.md changed after the plan w
    - every test task must fail before its implementation task. A test that would already pass is a guard test: keep it only if it protects behavior the change could break, and mark it "guard (passes before the change)" with the reason;
    - one phase per increment that can be tested on its own, in the order of spec.md's requirements; a Foundational phase only for prerequisites several increments need. Every requirement of spec.md is proven by at least one test task.
 3. When plan.md builds another option than spec.md's Decision, or changes a hop of its After diagram: the decision was the user's in spec, so put the switch first in the report, quoting spec.md's Decision and plan.md, and ask which one build uses. On the user's choice of plan.md's, redraw the diagram for what plan.md builds (spec's diagram rules), move the ✔ in the Options table and update spec.md's Decision and Requirements to match. A detail inside the chosen option stays a plan's choice.
-4. **Check.** Launch one `make:plan-check` agent in the foreground (`run_in_background: false`) with this brief, each `<...>` filled in, paths absolute:
+4. **Check.** Launch one `make:plan-check` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
 
    > plan.md: <...>. tasks.md: <...>. spec.md: <...>. facts.md: <...>. Workspace: <...>. Repo folders: <...>. Scripts: <scripts>. Report: <ctx>/reports/plan-check.md.
 

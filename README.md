@@ -25,6 +25,8 @@ To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
 It needs `git` and `bash`. The `pr` and `comments` steps need `gh` (GitHub) or `glab` (GitLab), and `comments` needs `jq`.
 
+Optional: a language server for the repo's language. Two reviewers of the `review` step ask Claude Code's `LSP` tool who uses a changed name and where a call leads; it answers when a language-server plugin (`gopls-lsp`, `pyright-lsp`, `typescript-lsp` and others in the official marketplace) is enabled and its server is on `PATH`. Without one they search the code.
+
 ## The flow
 
 | Step | What it does | Where it waits for you |
@@ -33,7 +35,7 @@ It needs `git` and `bash`. The `pr` and `comments` steps need `gh` (GitHub) or `
 | `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |
 | `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | — |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
-| `review` | Reviewers find and judge; no code changes | — |
+| `review` | Fetches the base branch; reviewers find and judge; no code changes | The base moved on: merge it in, rebase onto it, or neither |
 | `fix` | One finding per session: your decision, a failing test, the fix | Your decision |
 | `record` | The outcome and the PR description | Squashing the wip commits |
 | `pr` | Offers to push the branch and open the PR or MR with the description | Always asks |
@@ -79,6 +81,6 @@ The plugin builds on these projects; [plugins/make/NOTICE.md](plugins/make/NOTIC
 | Source | Version | License | What comes from it |
 |---|---|---|---|
 | [GitHub Spec Kit](https://github.com/github/spec-kit) | specify-cli 1.1.3 | MIT, Copyright GitHub, Inc. | The plan and tasks templates are adapted from its templates. The flow used to run its `speckit-*` skills and no longer does. |
-| [feature-dev](https://github.com/anthropics/claude-plugins-official) plugin | 1.0.1 | Apache-2.0, Anthropic | The `code-explorer` and `code-reviewer` agents, copied unchanged. |
+| [feature-dev](https://github.com/anthropics/claude-plugins-official) plugin | 1.0.1 | Apache-2.0, Anthropic | The `code-explorer` agent, copied unchanged. |
 | [BMAD-METHOD](https://github.com/bmad-code-org/BMAD-METHOD) | commit 022be93 | MIT, Copyright (c) 2025 BMad Code, LLC | The `edge-case-hunter` and `verification-gap` agents are adapted from its review prompts. |
 | [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | main | MIT | Guidelines 1, 2, 4 and 6 of `apply_coding_rules`. |

@@ -1,6 +1,6 @@
 #!/bin/bash
 # A review round's material in <ctx>/review/, and the rows of its triage.md:
-#   review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>...   diffs, the commits to review, known findings, symbols
+#   review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>...   diffs, the commits to review, known findings
 #   review.sh pending <workspace> <ctx> <base|-> <repo>...             what no finished round has reviewed (the State block)
 #   review.sh refresh <workspace> <ctx> <base|-> <repo>...             only <repo>.diff and .untracked, as the code is now
 #   review.sh done <ctx>                                               the round's triage is written
@@ -11,9 +11,14 @@
 # <ctx> is the task's folder, <workspace>/context/<task>. <repo> is a repo: line's path (. is the workspace itself);
 # <base> only when the task branched from another ref than origin/HEAD.
 #
+# round and refresh fetch each repo's base branch first, that branch alone: a branch that took the base in on the
+# remote (a merge or a rebase there, pulled without the base) would else show the base's commits as its own. A round
+# also says when the base is ahead of the branch, so that the step can ask whether to merge or rebase before it reviews.
+#
 # A round after the first reviews the task's own commits one by one: those on the branch's first-parent line since
 # the base. What a merge brings in is not among them, only what the merge commit itself changed by hand
-# (git show --remerge-diff, git 2.36 or newer). <repo>.reviewed lists what the finished rounds reviewed, one line each,
+# (git show --remerge-diff, git 2.36 or newer; a merge that git cannot show that way is not known to be clean and
+# stays to review). <repo>.reviewed lists what the finished rounds reviewed, one line each,
 # "<kind> <id> <other id> r<round> <text>":
 #   c <commit> <patch id> r<round> <subject>   a commit; its patch id has no context lines, so it outlives a rebase
 #   w <patch id> <commit> r<round> ...         the whole change at the end of a round: a squash of it has this id
@@ -23,7 +28,7 @@
 # <repo>.reviewed.next is the started round's own list, so a round that dies before its triage reviews the same
 # commits again. A commit or file that changes only tests waits for the next round and does not make review stale.
 # Nothing here changes the index, HEAD or the working tree: a round reads uncommitted work through tree objects
-# written with a temporary index.
+# written with a temporary index. The fetch moves only the base's remote-tracking ref.
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 mode=$1
@@ -34,6 +39,13 @@ if [ "$mode" = done ]; then
     [ -e "$f" ] || continue
     mv -f "$f" "${f%.next}"
   done
+  # a finding that got no row is lost to fix: the newest round's reviewers: line against the rows of its table
+  awk '
+    /^## [0-9]/ { said = -1; rows = 0; next }
+    /^reviewers:/ { said = 0; n = split($0, part, ","); for (i = 1; i <= n; i++) if (match(part[i], /[0-9]+[ \t]*$/)) said += substr(part[i], RSTART) }
+    /^\|[ ]*[0-9]+[ ]*\|/ { rows++ }
+    END { if (said >= 0 && said != rows) printf "done: the reviewers: line counts %d finding(s) and the round\047s table has %d row(s): every finding gets a row, dropped ones included\n", said, rows }
+  ' "${1%/}/review/triage.md" 2>/dev/null
   exit 0
 fi
 
@@ -156,18 +168,32 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/mw-review.XXXXXX") || exit 0
 trap 'rm -rf "$tmp"' EXIT
 tab=$(printf '\t')
 zero=0000000000000000000000000000000000000000
-# the same paths symbols.sh takes for tests
 tests='(_test\.go|_test\.py|\.test\.[jt]sx?|\.spec\.[jt]sx?)$|(^|/)(tests?|__tests__|testdata)/|(^|/)test_[^/]*\.py$'
 
-# sets repo, name, only and mb for $rel; in the workspace itself (.) the task files are not the task's code
+# sets repo, name, only, baseref and mb for $rel; in the workspace itself (.) the task files are not the task's code.
+# A round and a refresh fetch the base first; pending runs on every call of the skill and does not
 open_repo() {
   repo="$feature/$rel"; repo=${repo%/.}
   name=$(rname "$rel")
   own_spec "$rel"; only=("${own[@]}")
-  local b
-  b=${base:-$(sed -n 's/^b \([^ ]*\) .*/\1/p' "$out/$name.reviewed" 2>/dev/null | tail -n 1)}
-  b=${b:-$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)}
-  mb=$(git -C "$repo" merge-base HEAD "$b" 2>/dev/null) || { [ "$mode" = pending ] || echo "$name: NO MERGE BASE with $b"; return 1; }
+  baseref=${base:-$(sed -n 's/^b \([^ ]*\) .*/\1/p' "$out/$name.reviewed" 2>/dev/null | tail -n 1)}
+  baseref=${baseref:-$(default_base "$repo")}
+  [ "$mode" = pending ] || fetch_base "$repo" "$baseref" || echo "$name: FETCH FAILED: $baseref may be stale"
+  mb=$(git -C "$repo" merge-base HEAD "$baseref" 2>/dev/null) || { [ "$mode" = pending ] || echo "$name: NO MERGE BASE with $baseref"; return 1; }
+}
+
+# the line the step asks its merge-or-rebase question from: how far the base is ahead, and what a rebase would meet
+ahead_note() {
+  local behind up pushed=0 open
+  behind=$(git -C "$repo" rev-list --count "HEAD..$baseref" 2>/dev/null)
+  [ "${behind:-0}" -gt 0 ] || return 0
+  up=$(git -C "$repo" rev-parse -q --verify '@{u}' 2>/dev/null) && pushed=$(git -C "$repo" rev-list --count "$baseref..$up" 2>/dev/null)
+  open=$(git -C "$repo" status --porcelain -uno --ignore-submodules=dirty "${only[@]}" 2>/dev/null | grep -c .)
+  printf '%s: %s is %s commit(s) ahead of the branch, newest %s' "$name" "$baseref" "$behind" \
+    "$(git -C "$repo" log -1 --no-show-signature --format='%h %cs %s' "$baseref" 2>/dev/null | cut -c1-90)"
+  [ "${pushed:-0}" = 0 ] || printf '; %s of the branch'\''s commits are on its upstream' "$pushed"
+  [ "$open" = 0 ] || printf '; %s tracked file(s) changed and not committed' "$open"
+  echo
 }
 
 untracked() {
@@ -176,7 +202,7 @@ untracked() {
 }
 
 write_diff() {
-  git -C "$repo" -c core.quotePath=false -c diff.ignoreSubmodules=dirty diff "$mb" "${only[@]}" > "$out/$name.diff"
+  git -C "$repo" -c core.quotePath=false -c diff.ignoreSubmodules=dirty diff "${plain_diff[@]}" "$mb" "${only[@]}" > "$out/$name.diff"
   untracked | while IFS= read -r f; do printf '%s/%s\n' "$repo" "$f"; done > "$out/$name.untracked"
   echo "$name: $(grep -c '^diff --git' "$out/$name.diff") changed, $(wc -l < "$out/$name.untracked" | tr -d ' ') untracked"
 }
@@ -261,11 +287,11 @@ find_units() {
     BEGIN { while ((getline l < led) > 0) { split(l, a, " "); if (a[1] == "c" && a[4] ~ /^r/) seen[a[2]] = 1 } }
     !($1 in seen) { print $1, NF - 1 }' |
   while read -r c n; do
-    subj=$(git -C "$repo" log -1 --format=%s "$c")
+    subj=$(git -C "$repo" log -1 --no-show-signature --format=%s "$c")
     if [ "$n" -gt 1 ]; then
-      if [ -n "$(git -C "$repo" show --remerge-diff --format= "$c" "${only[@]}" 2>/dev/null | head -c 1)" ]; then
-        printf 'm\t%s\t-\tcode\t%s\n' "$c" "$subj"
-      else printf '%s\t-\t-\t%s\n' "$c" "$subj" >> "$tmp/$name.clean"
+      if git -C "$repo" show "${plain_diff[@]}" --no-show-signature --remerge-diff --format= "$c" "${only[@]}" > "$tmp/remerge" 2>/dev/null && [ ! -s "$tmp/remerge" ]; then
+        printf '%s\t-\t-\t%s\n' "$c" "$subj" >> "$tmp/$name.clean"
+      else printf 'm\t%s\t-\tcode\t%s\n' "$c" "$subj"
       fi
       continue
     fi
@@ -346,10 +372,16 @@ write_delta() {
     case "$kind" in
       c) from=$(reviewed_base "$id^" "$id"); n=$(size "$from" "$id")
         printf '=== commit %s %s\n' "${id:0:10}" "$text" >> "$tmp/sections"
-        git -C "$repo" -c core.quotePath=false diff "$from" "$id" "${only[@]}" >> "$tmp/sections" ;;
-      m) n=$(git -C "$repo" show --remerge-diff --format= --numstat "$id" "${only[@]}" 2>/dev/null | lines)
-        printf '=== merge %s %s: only what the merge commit itself changed, its conflict resolutions (the "-" lines hold the conflict)\n' "${id:0:10}" "$text" >> "$tmp/sections"
-        git -C "$repo" -c core.quotePath=false show --remerge-diff --format= "$id" "${only[@]}" >> "$tmp/sections" 2>/dev/null ;;
+        git -C "$repo" -c core.quotePath=false diff "${plain_diff[@]}" "$from" "$id" "${only[@]}" >> "$tmp/sections" ;;
+      m) if git -C "$repo" -c core.quotePath=false show "${plain_diff[@]}" --no-show-signature --remerge-diff --format= "$id" "${only[@]}" > "$tmp/remerge" 2>/dev/null; then
+          n=$(git -C "$repo" show --remerge-diff --format= --numstat "$id" "${only[@]}" 2>/dev/null | lines)
+          printf '=== merge %s %s: only what the merge commit itself changed, its conflict resolutions (the "-" lines hold the conflict)\n' "${id:0:10}" "$text" >> "$tmp/sections"
+          cat "$tmp/remerge" >> "$tmp/sections"
+        else
+          n=0
+          printf '=== merge %s %s: git show --remerge-diff failed (it needs git 2.36 or newer), so what this merge commit changed by hand is not shown here; read it with: git -C %s show --cc %s\n' "${id:0:10}" "$text" "$repo" "${id:0:10}" >> "$tmp/sections"
+          printf '%s: merge %s %s: git show --remerge-diff failed (it needs git 2.36 or newer), so a delta round cannot show what it changed by hand\n' "$name" "${id:0:10}" "$text" >> "$tmp/notes"
+        fi ;;
       u) paths+=("$text"); continue ;;
     esac
     dl=$((dl + n))
@@ -359,7 +391,7 @@ write_delta() {
     from=$(reviewed_base HEAD "$tree")
     n=$(git -C "$repo" --literal-pathspecs diff --numstat "$from" "$tree" -- "${paths[@]}" 2>/dev/null | lines)
     printf '=== uncommitted: %s file(s) changed in the working tree and not committed\n' "${#paths[@]}" >> "$tmp/sections"
-    git -C "$repo" --literal-pathspecs -c core.quotePath=false diff "$from" "$tree" -- "${paths[@]}" >> "$tmp/sections"
+    git -C "$repo" --literal-pathspecs -c core.quotePath=false diff "${plain_diff[@]}" "$from" "$tree" -- "${paths[@]}" >> "$tmp/sections"
     dl=$((dl + n))
     printf '# uncommitted, %s file(s): %s changed lines\n' "${#paths[@]}" "$n" >> "$tmp/index"
   fi
@@ -392,12 +424,13 @@ full=0 delta=0 units=0 known=0 failed=
 for rel in "$@"; do
   open_repo || { failed=1; continue; }
   write_diff
-  rm -f "$out/$name.reviewed.next" "$out/$name.delta.diff"
+  # <repo>.symbols: a round of an earlier version left a map of changed names there, and a stale one would mislead
+  rm -f "$out/$name.reviewed.next" "$out/$name.delta.diff" "$out/$name.symbols"
   tree=$(snapshot) || tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')
   fl=$(size "$mb" "$tree")
-  [ "$fl" -gt 0 ] || { rm -f "$out/$name.symbols"; continue; }
+  [ "$fl" -gt 0 ] || continue
   full=$((full + fl))
-  printf '%s\n' "$tree" > "$tmp/$name.tree"
+  ahead_note >> "$tmp/notes"
   load_ledger && known=$((known + 1))
   find_units
   n=$(awk -F'\t' '$2 == "-"' "$tmp/$name.clean" | grep -c .)
@@ -426,25 +459,6 @@ fi
 if [ "$kind" = delta ]; then awk -F'\t' '{ print $1 ($2 == "" ? "" : " -> " $2) }' "$tmp/notes"
 else cut -f1 "$tmp/notes"; rm -f "$out"/*.delta.diff
 fi
-
-# the map of changed names: from the commits to review in a delta round, else from the whole change, new files included
-repos=()
-for rel in "$@"; do r="$feature/$rel"; repos+=("${r%/.}"); done
-for rel in "$@"; do
-  open_repo > /dev/null || continue
-  tree=$(head -n 1 "$tmp/$name.tree" 2>/dev/null)
-  [ -n "$tree" ] || continue
-  src="$tmp/$name.symdiff"
-  if [ "$kind" = delta ]; then
-    [ -f "$out/$name.delta.diff" ] || { rm -f "$out/$name.symbols"; continue; }
-    cp "$out/$name.delta.diff" "$src"
-  else git -C "$repo" -c core.quotePath=false diff "$mb" "$tree" "${only[@]}" > "$src"
-  fi
-  others=()
-  for r in "${repos[@]}"; do [ "$r" = "$repo" ] || others+=("$r"); done
-  "$here/symbols.sh" "$src" "$feature" "$repo" "${others[@]}" > "$out/$name.symbols"
-  echo "$name: $(grep -c '^## ' "$out/$name.symbols") changed names -> review/$name.symbols"
-done
 
 # the earlier rounds' findings, one line each, a carried copy left out; a line ends with what triage needs to carry
 # the row: its verdict and route, its round and number, its decision

@@ -17,12 +17,35 @@ check_not() {
   fi
 }
 g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+# git settings a user's config may hold, set in a fixture repo: no script may depend on any of them. Signing needs
+# ssh-keygen; older git than 2.45 ignores the two prefixes.
+printf '#!/bin/sh\necho "external diff of $1"\n' > "$T/difft" && chmod +x "$T/difft"
+printf '*.go diff=upper\n*.py diff=upper\n' > "$T/attributes"
+ssh-keygen -q -t ed25519 -N '' -C t@t -f "$T/key" && printf 't@t %s\n' "$(cut -d' ' -f1,2 "$T/key.pub")" > "$T/signers"
+user_settings() {
+  while read -r key value; do git config "$key" "$value"; done <<EOF
+color.ui always
+diff.external $T/difft
+core.attributesFile $T/attributes
+diff.upper.textconv tr a-z A-Z <
+gpg.format ssh
+user.signingKey $T/key
+gpg.ssh.allowedSignersFile $T/signers
+commit.gpgSign true
+log.showSignature true
+status.showUntrackedFiles no
+submodule.recurse true
+diff.srcPrefix old/
+diff.dstPrefix new/
+EOF
+}
 
 # a project folder with one repo, its remote and its setup
 git init -q --bare -b main "$T/origin.git"
 mkdir -p "$T/proj/.claude"
 git clone -q "$T/origin.git" "$T/proj/app" 2>/dev/null
 cd "$T/proj/app" || exit 99
+user_settings
 printf 'package calc\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n' > calc.go
 printf 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal("add")\n\t}\n}\n' > calc_test.go
 printf '.env\n' > .gitignore
@@ -102,15 +125,23 @@ out=$("$S/resolve.sh" "$F"); check "halted build stays" "next: build 2"
 "$S/step.sh" done "$C" "build 2" "1 task, green" >/dev/null
 
 printf 'package calc\n\nfunc Add(a, b int) int {\n\tif a == 0 {\n\t\treturn b\n\t}\n\treturn a + b\n}\n' > "$F/app/calc.go"
+printf 'package calc\n' > "$F/app/notes.go"
 out=$(cd "$F" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" wip "$F" T-1 "build 1" app app/calc.go)
 check "wip commit" "T-1: wip build 1"
+check "wip: a new file it was not given is named" "?? notes.go"
+check_not "wip: no signature line" "signature"
 out=$("$S/resolve.sh" "$F"); check "wip count" "wip commits: 1"; check "next review" "next: review"
+check "a new file counts as changed" "repo: app (branch T-1, 1 changed files)"
+rm -f "$F/app/notes.go"
 
+mkdir -p "$C/review" && echo '## Add' > "$C/review/app.symbols"
 out=$("$S/review.sh" round "$F" "$C" auto - app)
 check "round 1" "round 1: full (first round)"
-check "symbols" "changed names -> review/app.symbols"
+[ ! -e "$C/review/app.symbols" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: a map of changed names that an earlier version left is still in review/"; }
 [ -s "$C/review/app.diff" ] && [ -f "$C/review/app.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: round files"; }
-out=$("$S/resolve.sh" "$F"); check "round started" "review: a round is started and its triage is not written"
+out=$("$S/resolve.sh" "$F"); check "round started" "review: round 1 is started and its triage is not written; this round's reports: none"
+for r in simplicity conventions edge-cases verification-gaps; do echo 'No findings.' > "$C/review/$r.md"; done
+out=$("$S/resolve.sh" "$F"); check "round's reports" "this round's reports: simplicity.md conventions.md edge-cases.md verification-gaps.md"
 printf '# Review triage\n\n## 2026-11-19 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 1, verification gaps 0\ncommits: the whole change\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | app/calc.go:4 (Add) | edge cases | zero is special-cased \\| odd | medium | patch |  | app/calc.go:4 | drop the branch |\n' > "$C/review/triage.md"
 "$S/review.sh" done "$C"
 out=$("$S/resolve.sh" "$F"); check "next fix" "next: fix"; check "row listed" "r1 #1 [no decision] medium, patch: app/calc.go:4 (Add)"
@@ -123,6 +154,7 @@ out=$("$S/resolve.sh" "$F"); check "next record" "next: record"
 printf 'package calc\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n\nfunc Sub(a, b int) int {\n\treturn a - b\n}\n' > "$F/app/calc.go"
 (cd "$F" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" wip "$F" T-1 "fix r1 #1" app app/calc.go >/dev/null)
 out=$("$S/resolve.sh" "$F"); check "review stale" "review: stale, not reviewed yet: app: 1 commit"; check "next review again" "next: review"
+check "review stale: the commit's subject" "T-1: wip fix r1 #1)"
 out=$("$S/review.sh" round "$F" "$C" auto - app); check "delta or full round" "round 2:"
 printf '\n## 2026-11-19 11:00 (round 2, delta)\nreviewers: simplicity not in this round, conventions not in this round, edge cases 0, verification gaps 0\ncommits: app x\n' >> "$C/review/triage.md"
 "$S/review.sh" done "$C"
@@ -140,6 +172,7 @@ out=$("$S/resolve.sh" "$F"); check "record stale" "record: stale, the change in 
 "$S/step.sh" mark "$C" app >/dev/null
 # a squash keeps the change id, so the record stays current
 out=$(cd "$F" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" squash "$F" app "T-1: fix the sum"); check "squash" "T-1: fix the sum"
+check_not "squash: no signature line" "signature"
 out=$("$S/resolve.sh" "$F"); check "record current after squash" "next: pr"; check_not "no wip after squash" "wip commits"
 
 "$S/step.sh" done "$C" pr "not created: the user said not now" >/dev/null
@@ -164,12 +197,13 @@ out=$(cat "$C/log.md"); check "log line" "spec: done — option B, checked"
 out=$("$S/describe.sh" "$F" "$C" - app)
 check "describe task" "=== task ==="
 check "describe commit" "commit: "
+check_not "describe: no signature line" "signature"
 check "describe diff" "+func Sub(a, b int) int {"
 check "describe from" "from="
 out=$("$S/show.sh" "$F/app/calc.go" 3 4); check "show" "3: func Add(a, b int) int {"
 printf 'See `app/calc.go:3` and calc.go:7-8.\n' > "$C/x.md"
 out=$("$S/refs.sh" "$F" "$C/x.md"); check "refs" ">3: func Add(a, b int) int {"; check "refs total" "2 citations in 1 files, 0 paths not resolved"
-out=$("$S/staleness.sh" "$F"); check "staleness" "behind origin/HEAD"
+out=$("$S/staleness.sh" "$F"); check "staleness" "behind origin/HEAD"; check_not "staleness: no signature line" "signature"
 
 # the workspace is the repo itself: context/ is inside it and is never the task's code
 W="$T/single"
@@ -192,6 +226,175 @@ out=$("$S/resolve.sh" "$W" t-3); check "named task" "task=T-3"; check "named tas
 out=$("$S/resolve.sh" "$W" 3); check "short name" "task=T-3"
 git -C "$W" stash -q 2>/dev/null; git -C "$W" switch -q main
 out=$("$S/resolve.sh" "$W"); check "several tasks" "SEVERAL TASKS in $W/context: T-2 (branch T-2, not checked out); T-3 (branch T-3, not checked out)"
+
+# a repo with the git settings of user_settings: the round's files keep git's own format, and describe.sh finds a
+# squash of the branch on the base
+M="$T/settings"
+git init -q -b main "$M"
+cd "$M" || exit 99
+user_settings
+mkdir -p svc tests context/T-9
+awk 'BEGIN { for (i = 1; i <= 20; i++) printf "def plan_step_%02d(day):\n    return day + %d\n\n\n", i, i }' > svc/plan.py
+g add -A && g commit -q -m init
+git switch -q -c T-9
+printf '# T-9: steps\n\n- **Kind**: feature\n- **Branch**: T-9\n' > context/T-9/task.md
+sed -i.bak 's/return day + \([0-9]*\)$/return day - \1/' svc/plan.py && rm -f svc/plan.py.bak
+printf 'def run(day):\n    return plan_step_01(day)\n' > svc/commands.py
+printf 'def test_plan_step():\n    assert plan_step_01(1) == 0\n' > tests/test_plan.py
+g add svc tests && g commit -q -m "T-9: steps"
+out=$("$S/review.sh" round "$M" "$M/context/T-9" auto main . 2>&1)
+check "settings: round" "round 1: full (first round)"
+check "settings: the round counts the changed files" "ROOT: 3 changed, 0 untracked"
+out=$(cat "$M/context/T-9/review/ROOT.diff"); check_not "settings: no color codes in the round's diff" $'\x1b'
+check "settings: the diff is git's own, not a textconv or an external tool's" "+    return day - 1"
+mkdir -p "$M/web"
+printf 'export const $scope = {};\nexport const user$ = load();\n' > "$M/web/store.js"
+git switch -q main && git checkout -q T-9 -- svc tests && g commit -q -m "T-9: steps, squashed" && git switch -q T-9
+out=$("$S/describe.sh" "$M" "$M/context/T-9" main . 2>&1)
+check "describe: a squash of the branch on the base is found" "merged: the branch up to $(git rev-parse --short T-9) is already on main"
+check "describe: a new file's diff" '+export const $scope = {};'
+
+# a merge on the task's branch: what it changed by hand is a section of the delta; when git cannot show that, the
+# merge stays to review
+G="$T/merge"
+git init -q -b main "$G"
+cd "$G" || exit 99
+user_settings
+mkdir -p context/T-8
+printf 'package conf\n\nconst Mode = "a"\n' > conf.go
+awk 'BEGIN { print "package conf\n"; for (i = 1; i <= 12; i++) printf "func Step%02d() int {\n\treturn %d\n}\n\n", i, i }' > steps.go
+g add conf.go steps.go && g commit -q -m init
+git switch -q -c T-8
+printf '# T-8: merge\n\n- **Kind**: feature\n- **Branch**: T-8\n' > context/T-8/task.md
+sed -i.bak 's/return \([0-9]*\)$/return \1 + 1/' steps.go && rm -f steps.go.bak
+printf 'package conf\n\nconst Mode = "task"\n' > conf.go
+g commit -q -am "T-8: steps"
+"$S/review.sh" round "$G" "$G/context/T-8" auto main . >/dev/null 2>&1
+printf '# Review triage\n\n## 2026-11-21 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' > "$G/context/T-8/review/triage.md"
+out=$("$S/review.sh" done "$G/context/T-8"); check_not "done: counts agree" "done:"
+git switch -q main
+printf 'package conf\n\nconst Mode = "main"\n' > conf.go
+g commit -q -am "main: mode"
+git switch -q T-8
+g merge -q main >/dev/null 2>&1
+printf 'package conf\n\nconst Mode = "both"\n' > conf.go
+g add conf.go && g commit -S -q --no-edit
+out=$("$S/review.sh" round "$G" "$G/context/T-8" auto main . 2>&1)
+check "merge round" "round 2: delta"
+out=$(cat "$G/context/T-8/review/ROOT.delta.diff")
+check "merge section" "=== merge"
+check_not "merge section: no signature line" "signature"
+# git older than 2.36 cannot show what a merge changed by hand: the section then names the command that shows the merge
+if git -C "$G" show --remerge-diff --format= HEAD > /dev/null 2>&1; then check "merge resolution" '+const Mode = "both"'
+else check "merge resolution: this git cannot show it" "show --cc"
+fi
+# a git that fails one of its options, first on PATH
+mkdir -p "$T/shim"
+real_git=$(command -v git)
+shim() { printf '#!/bin/bash\nfor a in "$@"; do [ "$a" = %s ] && %s; done\nexec "%s" "$@"\n' "$1" "$2" "$real_git" > "$T/shim/git"; chmod +x "$T/shim/git"; }
+shim --remerge-diff 'exit 128'
+out=$(PATH="$T/shim:$PATH" "$S/review.sh" round "$G" "$G/context/T-8" auto main . 2>&1)
+check "failed remerge: the merge stays to review" "ROOT: not reviewed yet: 1 commit"
+check "failed remerge: said" "git show --remerge-diff failed"
+check_not "failed remerge: not left out" "left out"
+out=$(cat "$G/context/T-8/review/ROOT.delta.diff" 2>/dev/null)
+check "failed remerge: the section says how to read it" "show --cc"
+
+# done warns when the round's table has fewer rows than its reviewers returned findings
+printf '\n## 2026-11-21 11:00 (round 2, delta)\nreviewers: simplicity not in this round, conventions not run, edge cases 2, verification gaps 1\ncommits: ROOT x\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | conf.go:3 (Mode) | edge cases | both is not a mode | medium | patch |  | conf.go:3 | pick one |\n' >> "$G/context/T-8/review/triage.md"
+out=$("$S/review.sh" done "$G/context/T-8")
+check "done: rows missing" "done: the reviewers: line counts 3 finding(s) and the round's table has 1 row(s)"
+[ -f "$G/context/T-8/review/ROOT.reviewed" ] && [ ! -e "$G/context/T-8/review/ROOT.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: done with a warning did not finish the round"; }
+
+# a delta round's commit and uncommitted sections, after a signed merge that changed nothing by hand
+git switch -q main && printf 'package conf\n\nconst Other = 1\n' > other.go && g add other.go && g commit -q -m "main: other"
+git switch -q T-8 && g merge -S -q --no-edit main
+sed -i.bak 's/return 1 + 1$/return 1 + 2/' steps.go && rm -f steps.go.bak
+g commit -S -q -am "T-8: step one"
+printf 'package conf\n\nconst Mode = "both"\n\nconst Level = 2\n' > conf.go
+out=$("$S/review.sh" round "$G" "$G/context/T-8" auto main . 2>&1)
+check "round 3" "round 3: delta"
+check "round 3: a signed commit's subject" "T-8: step one), 1 uncommitted file"
+if git -C "$G" show --remerge-diff --format= HEAD > /dev/null 2>&1; then check "round 3: the signed clean merge is left out" "ROOT: 1 commit(s) left out"; fi
+out=$(cat "$G/context/T-8/review/ROOT.delta.diff")
+check "delta: the commit's section" $'+\treturn 1 + 2'
+check "delta: the uncommitted section" "+const Level = 2"
+check_not "delta: no color codes" $'\x1b'
+
+# the base moves on the remote: a round fetches it and says when it is ahead of the branch; what the branch took from
+# it is not the task's change, also when the remote rebased the branch and this clone pulled the branch alone
+git init -q --bare -b main "$T/base.git"
+B="$T/based"
+git clone -q "$T/base.git" "$B" 2>/dev/null
+cd "$B" || exit 99
+user_settings
+mkdir -p context/T-7
+awk 'BEGIN { print "package conf\n"; for (i = 1; i <= 12; i++) printf "func Step%02d() int {\n\treturn %d\n}\n\n", i, i }' > steps.go
+g add steps.go && g commit -q -m init && g push -q origin main 2>/dev/null && git remote set-head origin main >/dev/null
+git switch -q -c T-7
+printf '# T-7: base\n\n- **Kind**: feature\n- **Branch**: T-7\n' > context/T-7/task.md
+sed -i.bak 's/return \([0-9]*\)$/return \1 + 1/' steps.go && rm -f steps.go.bak
+g commit -q -am "T-7: steps" && g push -q -u origin T-7 2>/dev/null
+"$S/review.sh" round "$B" "$B/context/T-7" auto - . >/dev/null 2>&1
+printf '# Review triage\n\n## 2026-11-21 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' > "$B/context/T-7/review/triage.md"
+"$S/review.sh" done "$B/context/T-7"
+git clone -q "$T/base.git" "$T/mate" 2>/dev/null
+mate() { (cd "$T/mate" && "$@") >/dev/null 2>&1; }
+printf 'package conf\n\nconst FromMain = 1\n' > "$T/mate/main1.go"
+mate g add main1.go; mate g commit -q -m "main: one"; mate g push -q origin main
+printf 'package conf\n\nconst Level = 2\n' > level.go && g add level.go && g commit -q -m "T-7: level"
+echo '// note' >> steps.go
+out=$("$S/review.sh" round "$B" "$B/context/T-7" auto - . 2>&1)
+check "base ahead: said" "ROOT: origin/main is 1 commit(s) ahead of the branch, newest "
+check "base ahead: what a rebase would meet" "main: one; 1 of the branch's commits are on its upstream; 1 tracked file(s) changed and not committed"
+git checkout -q steps.go
+g merge -q --no-edit origin/main >/dev/null 2>&1
+out=$("$S/review.sh" round "$B" "$B/context/T-7" auto - . 2>&1)
+check_not "base merged: not ahead any more" "ahead of the branch"
+check "base merged: the round is the task's commit" "T-7: level); "
+g push -q origin T-7 2>/dev/null
+printf 'package conf\n\nconst FromMain = 2\n' > "$T/mate/main2.go"
+mate g add main2.go; mate g commit -q -m "main: two"; mate g push -q origin main
+mate git fetch -q origin; mate git switch -q T-7; mate g rebase -q origin/main; mate g push -q -f origin T-7
+g fetch -q origin T-7 2>/dev/null && git reset -q --hard FETCH_HEAD
+out=$("$S/review.sh" round "$B" "$B/context/T-7" auto - . 2>&1)
+check "rebased on the remote: the round is the task's commit" "ROOT: not reviewed yet: 1 commit ("
+check_not "rebased on the remote: the base's commit is not to review" "main: two"
+out=$(cat "$B/context/T-7/review/ROOT.diff"); check_not "rebased on the remote: the base's file is not in the change" "main2.go"
+git remote set-url origin "$T/gone.git"
+out=$("$S/review.sh" round "$B" "$B/context/T-7" auto - . 2>&1)
+check "no remote: said" "ROOT: FETCH FAILED: origin/main may be stale"
+
+# squash: a branch cut from origin/main tracks it until its first push with -u. The base's new commits are not the
+# branch's, and only the branch's own commits that the upstream has stop a squash
+Q="$T/sq"
+git clone -q "$T/base.git" "$Q" 2>/dev/null
+cd "$Q" || exit 99
+user_settings
+git switch -q -c T-6 --track origin/main
+echo '// one' >> steps.go && g commit -q -am "T-6: wip build 1"
+echo '// two' >> steps.go && g commit -q -am "T-6: wip build 2"
+printf 'package conf\n\nconst FromMain = 3\n' > "$T/mate/main3.go"
+mate git switch -q main; mate g add main3.go; mate g commit -q -m "main: three"; mate g push -q origin main
+g fetch -q origin main
+squash() { (cd "$T" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" squash "$T" sq "$@" 2>&1); }
+out=$(squash "T-6: steps")
+check "squash: the base moved on, and the branch tracks it" "sq: squashing 2 commit(s)"
+check_not "squash: the base's new commit is not the branch's" "NOT SQUASHED"
+[ "$(git rev-list --count origin/main..HEAD)" = 1 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the branch holds $(git rev-list --count origin/main..HEAD) commits after it"; }
+g push -q -u origin T-6 2>/dev/null
+echo '// three' >> steps.go && g commit -q -am "T-6: wip fix"
+out=$(squash "T-6: steps again")
+check "squash: refused for the branch's own pushed commit" "sq: NOT SQUASHED, 1 of this branch's commits are on its upstream"
+# a task branched from another ref names it: the squash stops there and leaves that ref's own commits alone
+git switch -q -c staging origin/main 2>/dev/null
+echo '// staging' >> steps.go && g commit -q -am "staging: one" && g push -q origin staging 2>/dev/null
+git switch -q -c T-5 --no-track staging
+echo '// five' >> steps.go && g commit -q -am "T-5: wip build 1"
+echo '// six' >> steps.go && g commit -q -am "T-5: wip build 2"
+out=$(squash "T-5: steps" origin/staging)
+check "squash: a named base" "sq: squashing 2 commit(s)"
+git merge-base --is-ancestor origin/staging HEAD && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the named base's own commit is no longer under the branch"; }
 
 echo "passed $pass, failed $fail"
 exit "$fail"

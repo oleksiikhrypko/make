@@ -29,7 +29,7 @@ From stage 3 on the note of the call is the user's answers. A session that start
 
    Both kinds, in the group it fits: the rule the code already states about the behavior in question (a test that asserts it, a validation and its message, a doc or a comment), quoted. Where the task does not say what the product means to do, this is the evidence.
 
-   Launch one `make:facts` agent in the foreground (`run_in_background: false`) with this brief, each `<...>` filled in, paths absolute:
+   Launch one `make:facts` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
 
    > Task file: <path>; it links: <images, files, saved pages, or nothing>. Kind: <feature or bug>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Staleness: <the staleness.sh lines>. Scripts: <scripts>. Write the facts to <ctx>/facts.md. Questions, group A: <...>. Questions, group B: <...>.
 
@@ -108,7 +108,7 @@ From stage 3 on the note of the call is the user's answers. A session that start
    - Finish spec.md with Edit on its lines, not a rewrite: the ✔ in the Options table, the Overview's What we change and Still open, the After diagram, Decision, Requirements, Risks, Tests to write first. Set `**Status**: decided, not checked`.
    - Requirements say what, never how: no file, function or type names (those are the plan's). Nothing in them goes past the task, the user's answers and the Decision; the task's explicit names, values and formats are binding and stand in them as written.
    - The State block has a `has:` line for plan.md and this stage changed the decision, a requirement or a test: `<scripts>/step.sh next "<ctx>" plan "redo: spec.md changed on <date>: <what, in a few words>"`. The plan step then reworks plan.md and tasks.md.
-5. **Check.** Launch one `make:spec-check` agent in the foreground (`run_in_background: false`) with this brief, each `<...>` filled in, paths absolute:
+5. **Check.** Launch one `make:spec-check` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
 
    > spec.md: <...>. facts.md: <...>. Task file: <...>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Scripts: <scripts>. Report: <ctx>/reports/spec-check.md.
 

@@ -32,7 +32,7 @@ A `comments:` line in the State block: a round is started. Its threads file is s
    - `resolved`, `seen` and the PR author's own: context, nothing to do.
 
    A comment that asks for nothing and states nothing to check (thanks, an approval, a bot's report on CI, coverage, a deploy preview or a linked issue) gets no section and no row: one line in the file's State paragraph. A bot's review finding is a comment like any other.
-2. **Facts.** Group the threads to analyze by the code they are about, up to three groups: threads on one function, one flow or one rule together, so that one explorer reads that code once. Launch one `make:comment-facts` agent in the foreground (`run_in_background: false`) with this brief, each `<...>` filled in, paths absolute:
+2. **Facts.** Group the threads to analyze by the code they are about, up to three groups: threads on one function, one flow or one rule together, so that one explorer reads that code once. Launch one `make:comment-facts` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
 
    > Threads file: <path>. Threads to cover, group A: <T numbers, and in a few words what they are about>; group B: <...>; group C: <...>. The task's files: <the task file, spec.md, facts.md, plan.md, tasks.md, record.md, deferred.md, review/triage.md: those that exist>. PR body: <review/<name>.body.md>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Scripts: <scripts>. Write the facts to <review/<name>.facts.md>.
 
@@ -88,7 +88,7 @@ A `comments:` line in the State block: a round is started. Its threads file is s
    - **How correct.** Judge the comment, not its author: a reviewer's certainty, role or tone does not count, and neither does a bot's. Judge each statement by itself: a true fact about the code does not make the conclusion drawn from it right, and a wrong detail does not make the point wrong. A comment that goes against spec.md, plan.md or an earlier round's decision questions that decision: cite it, and let the options say what reversing it costs. Taste is settled by a rule or a precedent: cite it, or say that there is none.
    - **Options.** One to three, the recommended one first, each concrete enough that the fix step can do it in a session that has not seen this one: the files and functions, the failing test first (rule 8), the lines of the task's files and of the PR description that then change. A reviewer's own suggestion is an option like any other, checked against the code before it is recommended. A sketch of code only where a name or a signature is the point. For a comment that is wrong, leaving the code is the only option.
    - **No ready answers.** The file gives the user the checked facts to answer with; a paste-ready reply only when the user asks for one.
-4. **Check.** Launch one `make:comments-check` agent in the foreground (`run_in_background: false`) with this brief, each `<...>` filled in, paths absolute (make `reports/` first):
+4. **Check.** Launch one `make:comments-check` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute (make `reports/` first):
 
    > Comments file: <...>. Threads file: <...>. Facts file: <..., or "no facts file">. Sections to check: <their numbers, or all>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Scripts: <scripts>. Report: <ctx>/reports/<name>-check.md.
 

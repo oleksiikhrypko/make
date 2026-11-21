@@ -67,11 +67,11 @@ create)
   [ -n "$main" ] && [ -n "$worktree" ] && [ -n "$branch" ] && [ -n "$base" ] || { echo "usage: worktree.sh create main=<dir> worktree=<dir> branch=<name> base=<ref>"; exit 1; }
   [ ! -e "$worktree" ] || { echo "STOP: $worktree exists"; exit 0; }
   case "$base" in origin/*) git -C "$main" fetch origin "${base#origin/}" ||
-    { echo "FETCH FAILED: local $base is from $(git -C "$main" log -1 --format=%cd --date=short "$base" 2>/dev/null)"; exit 0; } ;; esac
+    { echo "FETCH FAILED: local $base is from $(git -C "$main" log -1 --no-show-signature --format=%cd --date=short "$base" 2>/dev/null)"; exit 0; } ;; esac
   git -C "$main" worktree add -b "$branch" "$worktree" "$base" || { echo "WORKTREE FAILED"; exit 0; }
   subs=$(git -C "$worktree" config -f .gitmodules --get-regexp '\.path$' 2>/dev/null | sed 's/^submodule\..*\.path //' | paste -sd' ' -)
   [ -z "$subs" ] || echo "SUBMODULES: $subs"
-  git -C "$worktree" status -sb | head -n 3
+  git -C "$worktree" -c color.status=false status -sb | head -n 3
   ;;
 setup)
   [ -n "$root" ] && [ -n "$feature" ] || { echo "usage: worktree.sh setup root=<dir> feature=<dir> [main=<dir>]"; exit 1; }

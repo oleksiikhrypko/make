@@ -20,6 +20,6 @@ done | sort -u | while IFS= read -r r; do
   esac
   behind=$(git -C "$r" rev-list --count HEAD..origin/HEAD 2>/dev/null || echo '?')
   newest=$(git -C "$r" for-each-ref --sort=-committerdate --count=1 --format='%(committerdate:short)' refs/remotes/origin 2>/dev/null)
-  echo "${r#"$HOME"/}: HEAD $(git -C "$r" log -1 --format='%h %cs' 2>/dev/null), $behind behind origin/HEAD, newest origin commit ${newest:-none}, last fetch attempt $(fetched "$r"), origin $origin"
+  echo "${r#"$HOME"/}: HEAD $(git -C "$r" log -1 --no-show-signature --format='%h %cs' 2>/dev/null), $behind behind origin/HEAD, newest origin commit ${newest:-none}, last fetch attempt $(fetched "$r"), origin $origin"
 done
 exit 0
