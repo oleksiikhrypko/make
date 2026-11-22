@@ -1,6 +1,6 @@
 # make
 
-A plugin for Claude Code. Its first command, `/make:task`, takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description.
+A plugin for Claude Code with two commands. `/make:show` writes a web page that explains a task's problem and solution, its open questions, or what you ask for. `/make:task` takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description.
 
 You type no step name. Each call runs the next step, and you start each step in a session of its own, with the model you want for it. Every step works from files and ends in files, so a step that died goes on in a new session.
 
@@ -61,9 +61,15 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 
 `state.md` is for you to read. The plugin computes the state from the other files and git on every call.
 
+## /make:show
+
+It writes one web page that explains what you pick, visual and interactive where the content allows. With no input it asks what to show and offers what the task's files hold: the problem and its solution once spec has a decision, the problem and its open questions while spec waits for your answers, the plan's own choices, the PR's story from `description.md`, or something else you describe. Or say it after the command: `/make:show the open questions of <task>`.
+
+The page goes to `context/show/<name>/index.html`. `<name>` is the task's id for its problem and solution, otherwise a few words from your request. It asks before it replaces a page. Everything is in that one file, except the libraries a page may load from a CDN when you open it; those parts need the network. It prints the path and opens the page only when you ask. Only the typed command starts it.
+
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the command and its step files, `skills/apply_coding_rules/` the coding rules every code change follows, `agents/` the nine agents the steps launch, `scripts/` the shell scripts behind them.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `agents/` the nine agents the steps launch, `scripts/` the shell scripts behind them.
 - `tests/scripts.sh`: runs the scripts against a throwaway git project.
 
 ## Status
