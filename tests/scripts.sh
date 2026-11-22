@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the task scripts against a throwaway project: tests/scripts.sh
-# Each check greps a script's output for what it must say; the exit code is the number of failed checks.
+# Each check greps a script's output, or a skill's frontmatter, for what it must say; the exit code is the number of failed checks.
 S=$(cd "$(dirname "$0")/../plugins/make/scripts" && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/make-test.XXXXXX")
 T=$(cd "$T" && pwd -P)
@@ -9,6 +9,11 @@ pass=0 fail=0
 check() {
   if printf '%s\n' "$out" | grep -qF -- "$2"; then pass=$((pass + 1))
   else fail=$((fail + 1)); echo "FAIL: $1: expected: $2"; printf '%s\n' "$out" | sed 's/^/    | /' | head -n 40
+  fi
+}
+check_line() {
+  if printf '%s\n' "$out" | grep -qxF -- "$2"; then pass=$((pass + 1))
+  else fail=$((fail + 1)); echo "FAIL: $1: expected the line: $2"; printf '%s\n' "$out" | sed 's/^/    | /' | head -n 40
   fi
 }
 check_not() {
@@ -395,6 +400,11 @@ echo '// six' >> steps.go && g commit -q -am "T-5: wip build 2"
 out=$(squash "T-5: steps" origin/staging)
 check "squash: a named base" "sq: squashing 2 commit(s)"
 git merge-base --is-ancestor origin/staging HEAD && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the named base's own commit is no longer under the branch"; }
+
+# not a script: the show skill's frontmatter, which lets only a typed /make:show start it
+out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/show/SKILL.md" 2>&1)
+check_line "show skill: named show" "name: show"
+check_line "show skill: only a typed command starts it" "disable-model-invocation: true"
 
 echo "passed $pass, failed $fail"
 exit "$fail"
