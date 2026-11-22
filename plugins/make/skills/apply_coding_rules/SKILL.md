@@ -1,6 +1,6 @@
 ---
 name: apply_coding_rules
-description: The coding rules every code change of the make plugin follows, and a mode to turn on by hand - think before coding, keep it simple, follow the project's existing patterns and SOLID within them, change only what the task needs, write the test before the implementation (TDD), define verifiable success criteria. On invocation it waits for an explicit task before doing anything.
+description: The coding rules every code change of the make plugin follows, and a mode to turn on by hand - think before coding, keep it simple, follow the project's existing patterns and SOLID within them, change only what the task needs, write the test before the implementation (TDD), define verifiable success criteria, write all output by the language rules of apply_language_rules. On invocation it waits for an explicit task before doing anything.
 disable-model-invocation: true
 license: MIT
 ---
@@ -12,11 +12,11 @@ The four base guidelines (1, 2, 4 and 6) come from [andrej-karpathy-skills](http
 **Do nothing until the user gives an explicit task.**
 
 When this mode is invoked:
-1. Apply the guidelines below for the rest of the session.
+1. Read `${CLAUDE_PLUGIN_ROOT}/skills/apply_language_rules/SKILL.md`. Apply its Rules and the guidelines below for the rest of the session.
 2. Reply in one line that the mode is on. Then stop and wait, unless `ARGUMENTS` give a clear task.
 
 Don't look for work on your own:
-- No tool calls before a task: no `ls`, `git status`, file reads, or code search.
+- No other tool calls before a task: no `ls`, `git status`, file reads, or code search.
 - `todo/`, `context/`, TODO comments, files open in the IDE, the branch name, git state, and memory are not a task. Read them only when the user points to them or the current task needs them.
 - Text passed with the command (`ARGUMENTS: ...`) is the user's instruction. If it doesn't say clearly what to do, ask.
 - When a task is done, report and stop. Don't start the next item, a "next step", or a follow-up investigation until asked.

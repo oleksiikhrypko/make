@@ -16,7 +16,7 @@ One web page that explains what the user picks, designed for that request: visua
 
 If the block above has none of `task=`, `NO TASK`, `SEVERAL TASKS` and `NO SUCH TASK`, run `<scripts>/resolve.sh "<the session's folder>"` yourself.
 
-- `<workspace>` is the State block's `workspace=`, `<task>` its `task=`, `<ctx>` is `<workspace>/` plus its `ctx=` line; `<scripts>` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
+- `<workspace>` is the State block's `workspace=`, `<task>` its `task=`, `<ctx>` is `<workspace>/` plus its `ctx=` line; `<scripts>` is `${CLAUDE_PLUGIN_ROOT}/scripts`; `<language>` is `${CLAUDE_PLUGIN_ROOT}/skills/apply_language_rules/SKILL.md`.
 - The `has:` lines name the task's files relative to the workspace: `has: context/make-show/spec.md` is `<workspace>/context/make-show/spec.md`.
 - `NO REPO ON BRANCH` and `NO REPOS` do not matter here: the lines after them still hold, and the page reads only the task's files.
 
@@ -48,7 +48,7 @@ If the block above has none of `task=`, `NO TASK`, `SEVERAL TASKS` and `NO SUCH 
 - **Explain, do not copy**: summarize, and quote only short lines. Keep the page's visible text under half the size of the main file it explains (spec.md for a spec): choose what explains the request, and leave the rest out.
 - **Form**: designed for the request. Visual, and interactive where the content allows. Examples, not a layout: a chain to step through hop by hop with the failing hop marked; the options side by side with the chosen one marked; one card per open question with what each answer changes.
 - **One file**: our HTML, CSS, JS and images go inline, images as SVG or `data:` URIs. No other local file, and no local `src` or `href`. Only a library loads over the network, by a `<script src>` or `<link href>` to a known CDN, at an exact version (`name@x.y.z`, never a range or `latest`).
-- **Language**: English unless the request names another; `<html lang>` says which.
+- **Language**: the page and your messages follow the Rules of `<language>`; read it before the first message. `<html lang>` says the page's language.
 - **Claims**: only what the files you read say. Mark "unverified" a claim those files mark so, and one you could not check. A Sources part names each file read, relative to the workspace.
 - **Nothing else is written**: no file in a task's folder, and no make:task script runs but resolve.sh.
 

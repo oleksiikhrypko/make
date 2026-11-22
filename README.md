@@ -69,7 +69,7 @@ The page goes to `context/show/<name>/index.html`. `<name>` is the task's id for
 
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `agents/` the nine agents the steps launch, `scripts/` the shell scripts behind them.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the nine agents the steps launch, `scripts/` the shell scripts behind them.
 - `tests/scripts.sh`: runs the scripts against a throwaway git project.
 
 ## Status

@@ -1,6 +1,6 @@
 # description
 
-Part of the record step. A description a reviewer reads in a minute: what was wrong or missing, what this PR changes, what it leaves open, which tests show it. It is a short story a reviewer can follow, from what the user did to what the code does now, in plain words and short sentences: theses, one idea per line, plus a Before/After diagram pair. It is not a list of links and numbers. It is written for the reviewers of the PR, in English; talk to the user in their language.
+Part of the record step. A description a reviewer reads in a minute: what was wrong or missing, what this PR changes, what it leaves open, which tests show it. It is a short story a reviewer can follow, from what the user did to what the code does now, in plain words and short sentences: theses, one idea per line, plus a Before/After diagram pair. It is not a list of links and numbers. It is written for the reviewers of the PR, in English.
 
 This file is the whole shape of the description, and it needs no other document. Write no section it does not name: what proves the chain stands inside the chain.
 
@@ -93,7 +93,7 @@ A claim needs a raw source. The records, the log and the previous description ar
 
 ## Report
 
-In the record step's report, in the user's language:
+In the record step's report:
 1. `Written for: reviewers of the <repo> PR.`
 2. Each description in a block fenced with four backticks, then its path; its markdown preview (⇧⌘V) shows whether the diagrams draw (GitLab and GitHub use their own colours).
 3. Sources: one short line per Problem or Why claim, per number and per Before message the chain does not cover (claim → the original file's line, not the material's; a commit or a log line). For Fix, Tests and After's rect write only "the diff".
