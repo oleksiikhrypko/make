@@ -31,8 +31,8 @@ Optional: a language server for the repo's language. Two reviewers of the `revie
 
 | Step | What it does | Where it waits for you |
 |---|---|---|
-| `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work |
-| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers; then auto mode, yes or no |
+| `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work, or, with an earlier plan, redo or a new block |
+| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers; then auto mode and its set |
 | `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | — |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
 | `review` | Fetches the base branch; reviewers find and judge; no code changes | The base moved on: merge it in, rebase onto it, or neither |
@@ -47,20 +47,30 @@ What you write after the command is input for the step (`/make:task 1: A, 2: def
 
 ## Auto mode
 
-When spec ends, `/make:task` asks whether to go on in auto mode. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call.
+When spec ends, `/make:task` asks whether to go on in auto mode, yes or no, and the set of values. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call.
 
-The values go to `context/<task>/options`, a file that you can read and edit:
+| Set | plan | build | review | fix | record |
+|---|---|---|---|---|---|
+| Light | opus high | sonnet high | opus high | opus high | opus medium |
+| Normal | opus high | opus high | opus xhigh | opus high | opus medium |
+| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |
+
+With "Edit each value", it asks one question per step, with the current value first.
+
+The review line sets the model and the effort of the agent that runs the review step and its triage. `make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.
+
+The values go to `context/<task>/options`, a file that you can read and edit. Here it has the Normal values:
 
 ```text
 auto: true
 plan: opus high
-build: sonnet high
-review: opus high
+build: opus high
+review: opus xhigh
 fix: opus high
 record: opus medium
 ```
 
-These are the presets. The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. With a different value, the call stops before the step and names the value.
+The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. With a different value, the call stops before the step and names the value.
 
 The run stops:
 - after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;

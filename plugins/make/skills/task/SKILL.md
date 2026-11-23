@@ -42,16 +42,27 @@ The arguments are plain words, not a command. Decide in this order:
 
 1. `NO TASK`: the start step; the arguments are the task (its text, a file, a link) or empty.
 2. `SEVERAL TASKS`: ask which unless the arguments name one, then `<scripts>/resolve.sh "<the session's folder>" <task>` and go on with its output as the State block. That task stays this session's: on a later call rerun resolve.sh with it without asking, until the user names another one.
-3. No arguments: the step that `next:` names. `next: none`: show the state in a few lines and what the user can ask for (the PR's comments, a full review, an updated record); stop.
+3. No arguments: the step that `next:` names. At `next: comments`, ask first: "analyze the PR's comments" or "something else" (AskUserQuestion when the session has it). On something else, the user's words become the call's arguments, and the decision goes on from item 4. `next: none`: show the state in a few lines and what the user can ask for (the PR's comments, a full review, an updated record); stop.
 4. Arguments that are input for the `next:` step (answers to its questions, a note, row numbers, a PR number): that step, with them as its note.
 5. Arguments that ask for something else, in any wording. Say in one line which step you take them for and why, then:
    - **another step now** (`комментарии из PR 12`, `review the whole change again`, `обнови описание`): run it. Its input must exist (rule 2);
    - **going back** (`решение меняем на B`, `переделай план`): it redoes a step whose files exist, so ask first (rule 4) unless the words already say to redo it. Then run it. When the files alone will not show what must follow, record it: `<scripts>/step.sh next "<ctx>" "<step>" "<why, with the user's words>"` (after a changed decision the plan is redone: `next ... plan`);
    - **dropping a step** (`без ревью`, `PR создам сам`): `<scripts>/step.sh skip "<ctx>" "<step>" "<the user's words>"` for `review`, `review full`, `record`, `pr` or `comments`; no other step can be dropped: say so. Then run resolve.sh again and run what `next:` names now.
 6. A question about the state (`где мы`, `status`, `что дальше`): answer from the State block and say what the next call would run; run nothing.
-7. Words that describe another task than `task=` (another ticket, `новая задача`): ask whether to start a new task (the start step) or to take them as a note for this one.
+7. Words that describe another task than `task=` (another ticket, `новая задача`): ask whether to start a new task (the start step) or to take them as a note for this one. A new task from a task with a `has:` line for plan.md gets the `**Related**` line, with this task's plan.md and record.md (start.md, stage 3).
 8. A request to change code outside the steps (`поправь X`): rule 10.
 9. Still unclear: ask once, naming the two or three readings.
+
+This paragraph is for a call that selects spec on a task with a `has:` line for plan.md and no `spec:` line. Before the step, ask one question with two answers:
+- "redo the spec: a new spec and the process from the start";
+- "a new block of work".
+
+This question takes the place of rule 4's question for spec. These three cases need no question:
+- words that already say to redo the spec;
+- words that change an answer of spec.md's Open questions;
+- a `redirect:` line that names spec, because the earlier call asked.
+
+On a new block, run the start step in this call with the call's words. Its task.md gets the `**Related**` line with this task's plan.md and record.md (start.md, stage 3).
 
 An `auto: on` line in the State block changes items 3 to 5 (Auto mode):
 - the step that they select is spec, pr or comments: it runs as today, in this call; an `auto: stop: <step> runs by hand` line says the same for `next:`;
@@ -64,8 +75,8 @@ A `redirect:` line in the State block means an earlier call already changed the 
 
 | Step | Does | Stops for the user |
 |---|---|---|
-| `start` | asks where to work (here or a new worktree), sets it up, writes `task.md` | where to work |
-| `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers; then auto mode, yes or no |
+| `start` | asks where to work (here or a new worktree), sets it up, writes `task.md` | where to work; with an earlier plan, redo or a new block |
+| `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers; then auto mode: yes or no, and the set |
 | `plan` | `plan.md`: what changes where; `tasks.md`: phases of test-first tasks; a check agent verifies both at the code | a changed decision |
 | `build <N>` | one phase of `tasks.md` test first, its evidence in `reports/build.md`, then a wip commit | a deviation from the plan |
 | `review` | round 1: four reviewers on the whole change; later rounds: two on the commits no round has reviewed; one verdict per finding in `review/triage.md`; no code changes, no decisions on findings | a base that moved on: merge, rebase or neither |
@@ -77,22 +88,37 @@ A `redirect:` line in the State block means an earlier call already changed the 
 ## Auto mode
 
 1. **What it is.** After spec, this session runs plan, build, review, fix and record. Each step runs as one subagent, a step agent, with the model and effort of `<ctx>/options`. The session runs no step itself and stops only for the user's input. Auto mode turns off when record ends or when the user drops record: `step.sh` then writes `auto: false`. pr and comments run by hand, as today. This is not the `auto` permission mode of Claude Code.
-2. **The offer.** Offer auto mode at the end of spec, when spec.md says `**Status**: checked` and its check asked no question (spec.md, stage 6). Offer it also when plain words ask for auto mode and `next:` is plan, `build <N>`, review, `review full`, fix or record. At another `next:`, say that auto mode starts after spec and ends after record, and run nothing. Ask "auto mode?", yes or no (AskUserQuestion when the session has it).
-   - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. Then end as rule 3 says.
-   - On yes: show the five steps with their values: the presets, or the values of an existing options file. The presets are the step lines of the block below. Show the lists too: the models are sonnet, opus, haiku and fable; the efforts are low, medium, high, xhigh and max.
-   - Take the user's changes. For a value outside the lists, ask again.
-   - Write `<ctx>/options` in this form, one line each, with the values the user kept:
+2. **The offer.** Offer auto mode at the end of spec, when spec.md says `**Status**: checked` and its check asked no question (spec.md, stage 6). Offer it also when plain words ask for auto mode and `next:` is plan, `build <N>`, review, `review full`, fix or record. At another `next:`, say that auto mode starts after spec and ends after record, and run nothing. Ask in one AskUserQuestion call with two questions. The first is "auto mode?" (Yes, No). The second is the set (Light, Normal, Heavy, Edit each value). Each set option has a `preview` with its five step lines. The description of each set gives its use: a small task, a normal task or a hard task. Without AskUserQuestion, ask the same two questions in plain text, with the table of the sets.
+
+   | Set | plan | build | review | fix | record |
+   |---|---|---|---|---|---|
+   | Light | opus high | sonnet high | opus high | opus high | opus medium |
+   | Normal | opus high | opus high | opus xhigh | opus high | opus medium |
+   | Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |
+
+   The review line sets the model and the effort of the agent that runs the review step and its triage. `make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet. Say so in the offer.
+   - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. The set answer is not used. Then end as rule 3 says.
+   - On yes and a set: write the lines of that set to `<ctx>/options` in the form below. Then start the run (item 3) in this call.
+   - On yes and an "Other" answer to the set: go on as "Edit each value". When its text names a set, the values of that set are the current values. When its text names valid values, they replace the current values of their steps. A valid value that names no step changes no current value.
+   - On yes and "Edit each value": ask one question per step in two AskUserQuestion calls.
+     - The first call asks for plan, build, review and fix, and the second call asks for record.
+     - The current values are Normal, or the values of an existing `<ctx>/options`, unless an "Other" answer to the set gave them. A bad value in `<ctx>/options` as a current value gives the Normal value of that step.
+     - Each question has four options: the current value first, then three near values.
+     - The near values are the same model one effort up, the same model one effort down, and the same effort on a different model.
+     - The different model is opus, or sonnet when the current model is opus.
+     - At an end of the effort list, take the two efforts on the other side.
+     - "Other" takes any value. Without AskUserQuestion, ask the same in plain text.
+   - A value from "Other" is valid when it is exactly two lowercase words from the lists. The models are sonnet, opus, haiku and fable. The efforts are low, medium, high, xhigh and max. For a value that is not valid, ask that step again. No file is written before all five values are valid. Then write the five values to `<ctx>/options` in the form below, and start the run (item 3) in this call.
+   - The form of `<ctx>/options`, one line each, here with the Normal values:
 
      ```text
      auto: true
      plan: opus high
-     build: sonnet high
-     review: opus high
+     build: opus high
+     review: opus xhigh
      fix: opus high
      record: opus medium
      ```
-
-   - Then start the run (item 3) in this call.
 3. **The run.** Do these steps again and again, until one of them stops the run:
    1. Get the State block: `<scripts>/resolve.sh "<workspace>" <task>`.
    2. Stop and report when the State block has no `auto: on` line, an `auto: stop:` line (quote it), or `next: none`. After record, say that auto mode is off and pr runs by hand. End the report with `Next: in a new session, /make:task`.

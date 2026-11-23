@@ -1,15 +1,18 @@
 # start
 
-No task in this workspace yet. Settle where the work happens, set that place up, and write `task.md`. This step reads no code and changes none, and it ends here: the spec step runs in a new session, in the folder this step names, so that it has that folder's `.env` files and the user can run several tasks side by side.
+No task in this workspace yet. Start also runs on a task with a plan. It runs there for a new block from SKILL.md's question before spec, and for a new task from item 7 of SKILL.md. Then the State block's `task=` is the earlier work, and the new task.md gets the `**Related**` line (stage 3). Settle where the work happens, set that place up, and write `task.md`. This step reads no code and changes none, and it ends here: the spec step runs in a new session, in the folder this step names, so that it has that folder's `.env` files and the user can run several tasks side by side.
 
 Stages and what closes each (rule 12): 1 the user's answer on where to work; 2 the worktrees, when asked for; 3 `task.md`. This step has no `started` line (there is no task folder to log into yet): it logs once, at the end.
 
 1. **Where to work.** This is the first question, before anything about the task's content. The State block's `repo:` lines list the repos at or below the session's folder, each with its branch, its default branch and its changed files; the `setup:` lines say which of `.claude`, `CLAUDE.md` and `AGENTS.md` the folder has.
 
    Ask in one message (AskUserQuestion when the session has it), and only what the input and the State block do not already answer:
+   - **Earlier work**, the first question, only when the State block has `earlier plan:` lines. Show the plans of those lines, and offer these two answers:
+     - "redo: a new spec and the process from the start". Then start continues as for a folder with no earlier plan.
+     - "a new block of work: a new task folder with a reference to the earlier plan". Then the task's id has the form of a new block (below), and task.md gets the `**Related**` line (stage 3).
    - **Where**: a new worktree, or here, in this folder on the repos' current branches. Recommend the worktree when a repo is on its default branch or has changed files, and whenever the user may run another task beside this one. `repos: none`: there is nothing to make a worktree of; ask which folder holds the repo, or go on here.
    - **Which repos**, when the folder has several: the ones the task will change. Another one can be added later with this step's commands.
-   - **The task's id**, when the input carries none: a ticket key in the text, the link or the branch is the id; otherwise propose a slug of 2-4 lowercase ASCII words from the title. The id names the task's folder and, by default, its branch.
+   - **The task's id**, when the input carries none: a ticket key in the text, the link or the branch is the id; otherwise propose a slug of 2-4 lowercase ASCII words from the title. The id names the task's folder and, by default, its branch. The id of a new block is `<id>-<slug>`. The `<id>` is the id of the earlier work: a ticket key in the text, the link or the branch, or the State block's `task=`. The `<slug>` is 1-3 lowercase ASCII words from the task text. An example is `ABC-123-pr-comments`.
 
    With "here" and a repo on its default branch: say that the flow's wip commits refuse the default branch, and ask which branch to create there (`git -C <repo> switch -c <branch>`, on the user's yes) or whether to take the worktree after all.
 2. **The worktrees**, when the user chose them. Only `<scripts>/worktree.sh` creates them: another worktree skill or tool would lay the task's folder out differently. Per repo, nothing is created yet:
@@ -52,10 +55,13 @@ Stages and what closes each (rule 12): 1 the user's answer on where to work; 2 t
    - **Branch**: <the branch the task's repos are on>
    - **Base**: <a base the user named; leave the line out for the remote's default branch>
    - **Project**: <the project folder, absolute; with "here" the workspace>
+   - **Related**: <a new block or a new task from a task with a plan: the earlier plan.md and record.md that exist, absolute paths; else leave the line out>
    - **Created**: <date>
 
    ## Task
 
    <the input, verbatim>
    ```
-4. Log and report: `<scripts>/step.sh done "<the task's folder>" start "<worktree or here; the repos; the branch>"`. Report the task's folder, the branch and the base, per repo what was created, the files copied in one line per kind (`.claude/`: N copied, M kept; `CLAUDE.md`; `AGENTS.md`; `.env` files by name; each `UNIGNORED` file), and the kind you took the task for. With a worktree: ask whether to open the feature folder in the editor (`code "<feature>"`), never open it unasked, and never the repo subfolder: a task can span several repos, and they should show in one window. `Not checked:` as rule 3 says. Then `Next: in a new session started in <the feature folder, or this folder>, /make:task`: it runs spec.
+
+   With several `earlier plan:` lines, the `**Related**` line names each plan and the record.md beside each that exists.
+4. Log and report: `<scripts>/step.sh done "<the task's folder>" start "<worktree or here; the repos; the branch>"`. When a new block asks for the PR's comments and works here, run `<scripts>/step.sh next "<the task's folder>" comments "<the user's words>"`. A worktree has a new branch with no PR, so there the next step stays spec. Report the task's folder, the branch and the base, per repo what was created, the files copied in one line per kind (`.claude/`: N copied, M kept; `CLAUDE.md`; `AGENTS.md`; `.env` files by name; each `UNIGNORED` file), and the kind you took the task for. With a worktree: ask whether to open the feature folder in the editor (`code "<feature>"`), never open it unasked, and never the repo subfolder: a task can span several repos, and they should show in one window. `Not checked:` as rule 3 says. Then `Next: in a new session started in <the feature folder, or this folder>, /make:task`: it runs spec, or comments after the `next` line above.

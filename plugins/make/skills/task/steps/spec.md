@@ -14,7 +14,7 @@ Five stages, each closed by a file (rule 12). The State block's `spec:` line nam
 
 From stage 3 on the note of the call is the user's answers. A session that starts at stage 3 or later reads the task, facts.md and spec.md first: it has nothing but the files.
 
-1. **Task.** The State block shows the task's text when spec has not started; otherwise read the `task file:`. Read the images and files it links; a linked page you read that no file holds: save its text in `<ctx>/links/`. No real example of what the user sees (bug: the wrong result and the expected one; feature: what cannot be done today): ask for it before anything else; any other gap becomes a question in stage 3. Kind: the State block's `kind:`.
+1. **Task.** The State block shows the task's text when spec has not started; otherwise read the `task file:`. Read the images and files it links and the files of its `**Related**` line; a linked page you read that no file holds: save its text in `<ctx>/links/`. No real example of what the user sees (bug: the wrong result and the expected one; feature: what cannot be done today): ask for it before anything else; any other gap becomes a question in stage 3. Kind: the State block's `kind:`.
 
    Checkouts can be stale. Run `<scripts>/staleness.sh "<workspace>" "<the project folder: line, if there is one>"` once (no fetch): per repo, its HEAD, how far it is behind origin/HEAD, the newest commit its remote view holds and the last fetch attempt (a `LOCAL` origin means another checkout provides that view). Keep the lines for the facts agent. A changed repo whose remote view is old, or a sibling far behind: a question in the report (fetching needs the user's OK, rule 4).
 2. **Facts.** Write the questions the decision will need answered: two groups of 3-6 concrete questions drawn from the task, one group per explorer.
@@ -31,7 +31,7 @@ From stage 3 on the note of the call is the user's answers. A session that start
 
    Launch one `make:facts` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
 
-   > Task file: <path>; it links: <images, files, saved pages, or nothing>. Kind: <feature or bug>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Staleness: <the staleness.sh lines>. Scripts: <scripts>. Write the facts to <ctx>/facts.md. Questions, group A: <...>. Questions, group B: <...>.
+   > Task file: <path>; it links: <images, files, saved pages, the files of its Related line, or nothing>. Kind: <feature or bug>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Staleness: <the staleness.sh lines>. Scripts: <scripts>. Write the facts to <ctx>/facts.md. Questions, group A: <...>. Questions, group B: <...>.
 
    It returns the path, the counts and what it could not settle. Do not read the explorers' material and do not check the facts yourself: that is the agent's work, and keeping it out of this session is what leaves the session's context for the reasoning.
 3. **Options.** Read the task and facts.md whole. The facts are the ground: an `unverified` fact is a guess, and nothing may rest on one without saying so.

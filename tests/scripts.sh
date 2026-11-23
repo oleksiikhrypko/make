@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the task scripts against a throwaway project: tests/scripts.sh
-# Each check greps a script's output, or a skill's frontmatter, for what it must say; the exit code is the number of failed checks.
+# Each check greps a script's output, or a skill's frontmatter or text, for what it must say; the exit code is the number of failed checks.
 S=$(cd "$(dirname "$0")/../plugins/make/scripts" && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/make-test.XXXXXX")
 T=$(cd "$T" && pwd -P)
@@ -64,6 +64,15 @@ out=$("$S/resolve.sh" "$T/proj")
 check "no task" "NO TASK: $T/proj has no context/<task>/task.md"
 check "no task repo" "repo: app (branch main, default main, 0 changed files)"
 check "no task setup" "setup: CLAUDE.md"
+check_not "no task: no earlier plan" "earlier plan:"
+O="$T/older"
+mkdir -p "$O/specs/a" "$O/specs/b"
+: > "$O/specs/a/plan.md"
+: > "$O/specs/b/plan.md"
+out=$("$S/resolve.sh" "$O")
+check "older plans: no task" "NO TASK: $O has no context/<task>/task.md"
+check_line "older plans: a" "earlier plan: specs/a/plan.md"
+check_line "older plans: b" "earlier plan: specs/b/plan.md"
 
 out=$("$S/worktree.sh" plan launch="$T/proj" repo="$T/proj/app" task=T-1)
 check "plan feature" "feature=$T/worktree/proj/T-1"
@@ -428,6 +437,10 @@ printf 'auto: true\nplan: haiku low\nbuild: fable xhigh\nreview: opus max\nfix: 
 out=$("$S/resolve.sh" "$A")
 check_line "auto: each model and effort, the options" "auto: on (plan haiku low, build fable xhigh, review opus max, fix sonnet medium, record opus high)"
 check_not "auto: each model and effort is valid" "auto: stop:"
+printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus xhigh\nrecord: opus medium\n' > "$AC/options"
+out=$("$S/resolve.sh" "$A")
+check_line "auto: the Heavy set, the options" "auto: on (plan opus high, build opus high, review opus xhigh, fix opus xhigh, record opus medium)"
+check_not "auto: the Heavy set is valid" "auto: stop:"
 presets true
 mv "$AC/plan.md" "$T/plan.md"
 out=$("$S/resolve.sh" "$A"); check_line "auto: no plan, next" "next: plan"
@@ -506,10 +519,70 @@ out=$("$S/resolve.sh" "$A"); check "auto: pr runs by hand" "auto: stop: pr runs 
 out=$("$S/resolve.sh" "$A"); check "auto: a merged PR, next" "next: none: the PR is merged"
 check_not "auto: a merged PR does not stop" "auto: stop:"
 
+# a new block whose words ask for the PR's comments: start records comments as next; after comments, spec
+N="$T/block/context/T-6"
+mkdir -p "$N"
+printf '# T-6: block\n\n- **Kind**: feature\n- **Branch**: T-6\n' > "$N/task.md"
+"$S/step.sh" next "$N" comments "the user: the PR's comments" >/dev/null
+out=$("$S/resolve.sh" "$T/block")
+check "block: comments first" "redirect: next is comments, not spec"
+check_line "block: next comments" "next: comments"
+"$S/step.sh" started "$N" comments >/dev/null
+"$S/step.sh" done "$N" comments "2 comments analyzed" >/dev/null
+out=$("$S/resolve.sh" "$T/block")
+check_line "block: spec after comments" "next: spec"
+check_not "block: no redirect after comments" "redirect:"
+
 # not a script: the show skill's frontmatter, which lets only a typed /make:show start it
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/show/SKILL.md" 2>&1)
 check_line "show skill: named show" "name: show"
 check_line "show skill: only a typed command starts it" "disable-model-invocation: true"
+
+# not a script: the task skill's text, which no script runs
+out=$(cat "$S/../skills/task/SKILL.md")
+check "task skill: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
+check "task skill: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
+check "task skill: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
+check "task skill: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
+check "task skill: the reviewers' values" '`make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.'
+check "task skill: the offer asks two questions in one call" 'one AskUserQuestion call with two questions'
+check "task skill: the offer has Edit each value" 'Edit each value'
+check "task skill: each set has a preview" 'a `preview` with its five step lines'
+check "task skill: Other on the set question goes on as Edit each value" 'On yes and an "Other" answer to the set: go on as "Edit each value".'
+check "task skill: a set named in Other gives the current values" 'When its text names a set, the values of that set are the current values.'
+check "task skill: values named in Other replace only their steps" 'When its text names valid values, they replace the current values of their steps. A valid value that names no step changes no current value.'
+check "task skill: the form is two calls" 'two AskUserQuestion calls'
+check "task skill: the form starts at the current values" 'The current values are Normal, or the values of an existing'
+check "task skill: the form keeps the values that Other gave" 'the values of an existing `<ctx>/options`, unless an "Other" answer to the set gave them.'
+check "task skill: a bad current value gives Normal" 'A bad value in `<ctx>/options` as a current value gives the Normal value of that step.'
+check "task skill: no file before five valid values" 'No file is written before all five values are valid'
+check "task skill: on no the set is not used" 'The set answer is not used'
+check "task skill: on no auto: true becomes false" 'On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`'
+check "task skill: before spec on a task with a plan, redo" 'redo the spec: a new spec and the process from the start'
+check "task skill: no question for words that redo the spec" 'words that already say to redo the spec'
+check "task skill: no question for a changed answer" "words that change an answer of spec.md's Open questions"
+check "task skill: no question after a redirect to spec" 'a `redirect:` line that names spec'
+check "task skill: a new task from a task with a plan is related" 'from a task with a `has:` line for plan.md gets the `**Related**` line'
+check "task skill: at next comments, ask first" "analyze the PR's comments"
+check "task skill: on something else, the words are the arguments" "the user's words become the call's arguments"
+out=$(cat "$S/../../../README.md")
+check "README: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
+check "README: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
+check "README: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
+check "README: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
+check "README: the reviewers' values" '`make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.'
+out=$(cat "$S/../skills/task/steps/start.md")
+check "start: reads the earlier plan lines" 'earlier plan:'
+check "start: offers a new block" 'a new block of work'
+check "start: offers redo" 'redo: a new spec and the process from the start'
+check "start: the Related line" '- **Related**:'
+check "start: the id of a new block" '<id>-<slug>'
+check "start: Related names each record" 'the record.md beside each that exists'
+check "start: Related paths are absolute, so a new worktree finds them" 'record.md that exist, absolute paths'
+check "start: a new block for the PR's comments records comments as next" 'next "<the task'"'"'s folder>" comments'
+check "start: comments as next only for a new block here" 'the PR'"'"'s comments and works here'
+out=$(cat "$S/../skills/task/steps/spec.md")
+check "spec: reads the Related files" '**Related**'
 
 echo "passed $pass, failed $fail"
 exit "$fail"
