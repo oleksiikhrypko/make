@@ -173,6 +173,9 @@ out=$("$S/review.sh" round "$F" "$C" auto - app); check "delta or full round" "r
 printf '\n## 2026-11-19 11:00 (round 2, delta)\nreviewers: simplicity not in this round, conventions not in this round, edge cases 0, verification gaps 0\ncommits: app x\n' >> "$C/review/triage.md"
 "$S/review.sh" done "$C"
 out=$("$S/resolve.sh" "$F"); check "closing full pass" "next: review full"
+"$S/step.sh" asks "$C" review >/dev/null
+out=$("$S/resolve.sh" "$F"); check_line "asks: a waiting review keeps the closing full pass" "next: review full"
+sed -i.bak '/ asks: review$/d' "$C/log.md" && rm -f "$C/log.md.bak"
 "$S/step.sh" skip "$C" "review full" "the user: not needed" >/dev/null
 out=$("$S/resolve.sh" "$F"); check "skip line" "skip: review full — the user: not needed"; check "next record after skip" "next: record"
 
@@ -519,6 +522,127 @@ out=$("$S/resolve.sh" "$A"); check "auto: pr runs by hand" "auto: stop: pr runs 
 out=$("$S/resolve.sh" "$A"); check "auto: a merged PR, next" "next: none: the PR is merged"
 check_not "auto: a merged PR does not stop" "auto: stop:"
 
+# review.sh low: in auto mode the low rows of a review round get the decision of their route; others stay as they are
+L="$T/low" LC="$T/low/context/T-11"
+mkdir -p "$LC/review"
+printf '# T-11: low\n\n- **Kind**: feature\n- **Branch**: T-11\n' > "$LC/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-23\n' > "$LC/spec.md"
+echo '# Plan' > "$LC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 low\n\n- [X] T001 [R1] test\n' > "$LC/tasks.md"
+: > "$LC/review/ROOT.diff"
+low_head='# Review triage\n\n## 2026-11-23 10:00 (round 1, full)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n'
+printf "$low_head"'| 1 | a.sh:1 (a) | simplicity | x | low | patch |  | a.sh:1 | y |\n| 2 | a.sh:2 (b) | simplicity | x | low | plan |  | a.sh:2 | y |\n| 3 | a.sh:3 (c) | simplicity | x | low | defer |  | a.sh:3 |  |\n| 4 | a.sh:4 (d) | simplicity | x | low | intent |  | a.sh:4 |  |\n| 5 | a.sh:5 (e) | edge cases | x | medium | patch |  | a.sh:5 | y |\n| 6 | a.sh:6 (f) | edge cases | x | high | plan |  | a.sh:6 | y |\n| 7 | a.sh:7 (g) | simplicity | x | low | patch | leave | a.sh:7 | y |\n\n## 2026-11-23 11:00 (round 2, pr 12)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | a.sh:8 (h) | reviewer | x | low | patch |  | a.sh:8 | y |\n' > "$LC/review/triage.md"
+out=$("$S/review.sh" low "$LC")
+check "low: a patch row is fix now" "r1 #1 [fix now] low, patch"
+check "low: a plan row is fix now" "r1 #2 [fix now] low, plan"
+check "low: a defer row is later" "r1 #3 [later] low, defer"
+check "low: an intent row is for the agent" "to decide: r1 #4 [no decision] low, intent"
+check_not "low: a medium row stays" "r1 #5"
+check_not "low: a high row stays" "r1 #6"
+check_not "low: a decided row stays" "r1 #7"
+check_not "low: a comments round row stays" "r2 #1"
+out=$(cat "$LC/log.md" 2>/dev/null)
+check "low: the call logs the note of a patch row" "note: no question: r1 #1 low patch: fix now"
+check "low: the call logs the note of a plan row" "note: no question: r1 #2 low plan: fix now"
+check "low: the call logs the note of a defer row, with why" "note: no question: r1 #3 low defer: later — route defer, the review step wrote it to deferred.md"
+check_not "low: no note for the intent row, the agent decides it" "r1 #4"
+check_not "low: no note for a medium row" "r1 #5"
+check_not "low: no note for a comments round row" "r2 #1"
+out=$("$S/review.sh" rows "$LC")
+check "low: rows, a fix now row" "r1 #1 [fix now]"
+check_not "low: rows, a later row is not open" "r1 #3"
+check "low: rows, the intent row is open" "r1 #4 [no decision]"
+check "low: rows, the medium row is open" "r1 #5 [no decision]"
+check "low: rows, the high row is open" "r1 #6 [no decision]"
+check "low: rows, the comments round row is open" "r2 #1 [no decision]"
+out=$("$S/review.sh" rows "$LC" r1 7); check "low: a decided row keeps its decision" "decision: leave"
+out=$("$S/resolve.sh" "$L"); check "low: the counts after the call" "review: 2 finding(s) decided fix now and not fixed yet, 4 kept finding(s) without a decision"
+cp "$LC/review/triage.md" "$T/triage.before"
+"$S/review.sh" low "$LC" >/dev/null
+cmp -s "$LC/review/triage.md" "$T/triage.before" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: low: a second call changes triage.md"; }
+out=$(grep -c ' note: no question: ' "$LC/log.md" 2>/dev/null); check_line "low: a second call logs no note" "3"
+"$S/review.sh" decide "$LC" "fix now" r1 4 >/dev/null
+out=$("$S/review.sh" fixcell "$LC" "the agent's way" r1 4); check_line "fixcell: the way of an intent row" "  fix: the agent's way"
+out=$("$S/review.sh" rows "$LC" r1 4); check_line "fixcell: rows shows the new fix cell" "  fix: the agent's way"
+check "fixcell: the decision stays" "decision: fix now"
+printf "$low_head"'| 1 | a.sh:1 (a) | edge cases | x | medium | patch |  | a.sh:1 | y |\n| 2 | a.sh:2 (b) | edge cases | x | high | intent |  | a.sh:2 |  |\n' > "$LC/review/triage.md"
+cp "$LC/review/triage.md" "$T/triage.before"
+out=$("$S/review.sh" low "$LC"); check_line "low: no low row" "low: no low row of a review round without a decision"
+cmp -s "$LC/review/triage.md" "$T/triage.before" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: low: a call with no low row changes triage.md"; }
+printf "$low_head"'| 1 | a.sh:1 (a) | simplicity | x | low | intent |  | a.sh:1 |  |\n' > "$LC/review/triage.md"
+cp "$LC/review/triage.md" "$T/triage.before"
+out=$("$S/review.sh" low "$LC"); check "low: only an intent row is for the agent" "to decide: r1 #1 [no decision] low, intent"
+check_not "low: an intent row is a low row" "low: no low row"
+cmp -s "$LC/review/triage.md" "$T/triage.before" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: low: a call with only an intent row changes triage.md"; }
+printf "$low_head"'| 1 | a.sh:1 (a) | simplicity | x | low | patch |  | a.sh:1 | y |\n| 2 | a.sh:2 (b) | simplicity | x | low | patch |  | a.sh:2 | y |\n' > "$LC/review/triage.md"
+"$S/review.sh" low "$LC" >/dev/null
+out=$("$S/resolve.sh" "$L"); check "low: only low rows leave nothing to ask" "review: 2 finding(s) decided fix now and not fixed yet, 0 kept finding(s) without a decision"
+out=$("$S/review.sh" low "$T/low/context/none"); check_line "low: no triage.md" "low: no review/triage.md"
+printf "$low_head" | sed 's/(round 1, full)/(round 1, delta)/' > "$LC/review/triage.md"
+printf '| 1 | a.sh:1 (a) | simplicity | x | low | patch |  | a.sh:1 | y |\n| 2 | a.sh:2 (b) | simplicity | x | low? | patch |  | a.sh:2 | y |\n' >> "$LC/review/triage.md"
+out=$("$S/review.sh" low "$LC"); check "low: a row of a delta round" "r1 #1 [fix now] low, patch"
+check_not "low: the verdict must be exactly low" "r1 #2"
+printf "$low_head"'| 1 | a.sh:1 (a) | simplicity | x | low | patch |  | a.sh:1 | y |\n| 2 | a.sh:2 (b) | edge cases | x | high | patch |  | a.sh:2 | y |\n' > "$LC/review/triage.md"
+out=$("$S/resolve.sh" "$L"); check "low: the counts before the call" "review: 0 finding(s) decided fix now and not fixed yet, 2 kept finding(s) without a decision"
+"$S/review.sh" low "$LC" >/dev/null
+out=$("$S/resolve.sh" "$L"); check "low: the call keeps the sum of the counts" "review: 1 finding(s) decided fix now and not fixed yet, 1 kept finding(s) without a decision"
+"$S/review.sh" decide "$LC" "fixed 2026-11-23 abc1234" r1 1 >/dev/null
+out=$("$S/resolve.sh" "$L"); check "low: the fix lowers the sum by one" "review: 0 finding(s) decided fix now and not fixed yet, 1 kept finding(s) without a decision"
+
+# step.sh asks: a step waits for the user's answers; the State block shows the wait, and next: is that step
+KW="$T/asks" K="$T/asks/context/T-10"
+mkdir -p "$K/review"
+printf '# T-10: asks\n\n- **Kind**: feature\n- **Branch**: T-10\n' > "$K/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-23\n' > "$K/spec.md"
+echo '# Plan' > "$K/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 asks\n\n- [X] T001 [R1] test\n' > "$K/tasks.md"
+: > "$K/review/ROOT.diff"
+printf '# Review triage\n\n## 2026-11-23 10:00 (round 1, full)\n' > "$K/review/triage.md"
+echo '# T-10: record' > "$K/record.md"
+out=$("$S/resolve.sh" "$KW"); check_line "asks: the fixture is at pr" "next: pr"
+"$S/step.sh" started "$K" record >/dev/null
+"$S/step.sh" asks "$K" record >/dev/null
+[ "$(grep -c ' asks: record$' "$K/log.md")" = 1 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: asks: one asks line in the log"; sed 's/^/    | /' "$K/log.md"; }
+out=$("$S/resolve.sh" "$KW"); check "asks: the wait line" "asks: record waits for the user's answers: context/T-10/questions.md (asked at "
+check_not "asks: no interrupted line" "interrupted:"
+check_line "asks: next is the waiting step" "next: record"
+out=$(cat "$K/state.md"); check "asks: state.md shows the wait" "asks: record waits for the user's answers"
+out=$("$S/step.sh" asks "$K" nonsense 2>&1); check "asks: not a step" "not a step: nonsense"
+"$S/step.sh" note "$K" "a note" >/dev/null
+out=$("$S/resolve.sh" "$KW"); check "asks: a note keeps the wait" "asks: record waits"
+"$S/step.sh" next "$K" plan "the user: plan again" >/dev/null
+out=$("$S/resolve.sh" "$KW"); check "asks: a next line keeps the wait" "asks: record waits"
+check "asks: a redirect still wins" "redirect: next is plan, not record: the user: plan again"
+check_line "asks: next after the redirect" "next: plan"
+sed -i.bak '/ next: plan — /d' "$K/log.md" && rm -f "$K/log.md.bak"
+"$S/step.sh" skip "$K" review "the user: no more review" >/dev/null
+out=$("$S/resolve.sh" "$KW"); check "asks: a skip line keeps the wait" "asks: record waits"
+sed -i.bak '/ skip: review — /d' "$K/log.md" && rm -f "$K/log.md.bak"
+"$S/step.sh" skip "$K" record "the user: no record" >/dev/null
+out=$("$S/resolve.sh" "$KW"); check_not "asks: a skip of the waiting step clears the wait" "waits for the user's answers"
+check_line "asks: next after a skip of the waiting step" "next: pr"
+"$S/step.sh" asks "$K" review >/dev/null
+"$S/step.sh" skip "$K" "review full" "the user: no closing pass" >/dev/null
+out=$("$S/resolve.sh" "$KW"); check_not "asks: a skip of review full clears a waiting review" "waits for the user's answers"
+sed -i.bak '/ skip: record — /d; / skip: review full — /d' "$K/log.md" && rm -f "$K/log.md.bak"
+"$S/step.sh" started "$K" record >/dev/null
+out=$("$S/resolve.sh" "$KW"); check_not "asks: started clears the wait" "waits for the user's answers"
+"$S/step.sh" asks "$K" record >/dev/null
+out=$("$S/resolve.sh" "$KW"); check "asks: a new wait after started" "asks: record waits"
+"$S/step.sh" done "$K" record "recorded" >/dev/null
+out=$("$S/resolve.sh" "$KW"); check_not "asks: done clears the wait" "waits for the user's answers"
+"$S/step.sh" asks "$K" record >/dev/null
+out=$("$S/resolve.sh" "$KW"); check "asks: a new wait after done" "asks: record waits"
+"$S/step.sh" started "$K" fix >/dev/null
+out=$("$S/resolve.sh" "$KW"); check_not "asks: started of another step clears the wait" "waits for the user's answers"
+printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus high\nrecord: opus medium\n' > "$K/options"
+for s in plan fix record; do
+  "$S/step.sh" asks "$K" "$s" >/dev/null
+  out=$("$S/resolve.sh" "$KW"); check_line "asks: auto, a waiting $s is next" "next: $s"
+  check_not "asks: auto, a waiting $s does not stop" "auto: stop:"
+  check "asks: auto, a waiting $s keeps auto on" "auto: on ("
+done
+
 # a new block whose words ask for the PR's comments: start records comments as next; after comments, spec
 N="$T/block/context/T-6"
 mkdir -p "$N"
@@ -563,14 +687,65 @@ check "task skill: no question for words that redo the spec" 'words that already
 check "task skill: no question for a changed answer" "words that change an answer of spec.md's Open questions"
 check "task skill: no question after a redirect to spec" 'a `redirect:` line that names spec'
 check "task skill: a new task from a task with a plan is related" 'from a task with a `has:` line for plan.md gets the `**Related**` line'
-check "task skill: at next comments, ask first" "analyze the PR's comments"
-check "task skill: on something else, the words are the arguments" "the user's words become the call's arguments"
+check "task skill: the final report lists each decision with no question" 'The report lists each decision with no question'
+check "task skill: the final report greps the notes" 'grep -F '"'"' note: no question: '"'"' "<ctx>/log.md"'
+check "task skill: two greps of the log" 'record and the report at the end of an auto run each grep the log for one thing'
+check "task skill: the file table has questions.md" '| `questions.md` | a step that waits for the user (rule 16) |'
+check "task skill: answers to questions.md are input" 'With an `asks:` line, words that answer the questions of `<ctx>/questions.md` are such input.'
+check "task skill: auto, the note of the call goes to the first step of the run" 'and the note of this call goes to that step.'
+check "task skill: auto, the user can answer in a later call" 'So the user can also end the session and answer in a later call'
+check "task skill: auto, SendMessage fails" 'When SendMessage fails, launch the step again with the reply as its note.'
+check "task skill: STEP ASKS after rule 16" '`STEP ASKS` when the step waits for the user, after rule 16, with the questions above it'
+check "task skill: rule 12 goes on after asks" 'On `interrupted:` or `asks:`, on a `spec:`'
+check "task skill: rule 16" '**A step that waits.**'
+check "task skill: rule 16 logs the wait" '<scripts>/step.sh asks "<ctx>" "<step>"'
+check "task skill: rule 16 questions with a recommendation" 'each with its recommendation or default'
+check "task skill: rule 16 the step reads questions.md first" 'The step then reads questions.md first'
+check "task skill: rule 16 what clears the wait" 'The next `started` or `done` line of any step clears the `asks:` line.'
+check "task skill: rule 16 spec stage 3 keeps Open questions" "spec's stage 3 keeps its questions in spec.md's Open questions."
+check "task skill: rule 16 a skip of the waiting step clears the wait" 'A `skip` line of the waiting step also clears it. A `skip` line of `review full` also clears a waiting `review`.'
+check_line "task skill: rule 16, a heading line" '16. **A step that waits.**'
+check_line "task skill: rule 16 the wait, a list line" '    - Before a step waits for the user'"'"'s answer, it writes the questions to `<ctx>/questions.md` and runs `<scripts>/step.sh asks "<ctx>" "<step>"`.'
+check_line "task skill: rule 16 the file, a list line" '    - The file has a `# Questions: <step>` heading, the date and the time, and the questions, numbered, each with its recommendation or default. A new wait writes the file again.'
+check_line "task skill: rule 16 the State block, a list line" '    - The State block then has an `asks:` line, and `next:` is that step, also after the session ends.'
+check_line "task skill: rule 16 a later call, a list line" '    - A later call with words gives them to that step as its note (item 4). The step then reads questions.md first, goes on from its files (rule 12) and writes each answer into the file that owns it.'
+check_line "task skill: rule 16 what clears the wait, a list line" '    - The next `started` or `done` line of any step clears the `asks:` line. A `skip` line of the waiting step also clears it. A `skip` line of `review full` also clears a waiting `review`.'
+check_line "task skill: rule 16 spec stage 3, a list line" "    - spec's stage 3 keeps its questions in spec.md's Open questions."
+check "task skill: empty call shows the state and the next step" 'No arguments: show the state in a few lines and the step that `next:` names.'
+check "task skill: empty call says whether the step needs input" "Say whether that step needs the user's input"
+check "task skill: empty call, the answers of spec" 'the answers of spec (a `spec:` line at stage 3)'
+check "task skill: empty call, rows with no decision" 'rows with no decision (the `review:` line'
+check "task skill: empty call, low rows need no input in auto mode" 'in auto mode the `low` rows of a review round need none'
+check "task skill: empty call, a step that waits" 'a step that waits (an `asks:` line)'
+check "task skill: empty call, an interrupted step" ' an `interrupted:` step '
+check "task skill: empty call shows questions.md" 'With an `asks:` line, also show the questions as `<ctx>/questions.md` has them.'
+check "task skill: empty call at next comments" 'At `next: comments` the first answer is "analyze the PR'"'"'s comments".'
+check "task skill: empty call, answer the questions" '"answer the questions"'
+check "task skill: in auto mode, the step of items 3 to 5 starts the run" 'else, that step is the first step of a run (Auto mode, item 3)'
+check "task skill: auto 3.3 is the question of the empty call" 'The question of an empty call (item 3) is this question.'
+check "task skill: empty call at next none" 'show the state in a few lines and what the user can ask for'
+check "task skill: empty call, something else goes on from item 4" "the user's words become the call's arguments, and the decision goes on from item 4"
+check_line "task skill: empty call, the question and its lead line" '   With an `asks:` line, also show the questions as `<ctx>/questions.md` has them. Then ask one question: "continue" or "something else" (AskUserQuestion when the session has it). These rules apply to the answers:'
+check_line "task skill: empty call at next comments, a list line" '   - At `next: comments` the first answer is "analyze the PR'"'"'s comments".'
+check_line "task skill: empty call, answer the questions, a list line" '   - With an `asks:` line, the first answer is "answer the questions". Ask for the answers in plain text. The reply is the call'"'"'s arguments (item 4).'
+check_line "task skill: empty call, continue, a list line" '   - On continue: the step that `next:` names.'
+check_line "task skill: empty call, something else, a list line" "   - On something else, the user's words become the call's arguments, and the decision goes on from item 4."
+check_line "task skill: empty call at next none, a line of its own" '   `next: none`: show the state in a few lines and what the user can ask for (the PR'"'"'s comments, a full review, an updated record); stop.'
 out=$(cat "$S/../../../README.md")
 check "README: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
 check "README: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
 check "README: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
 check "README: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
 check "README: the reviewers' values" '`make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.'
+check "README: auto mode fixes low findings without a question" 'In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question'
+check "README: auto mode asks about medium and high findings" 'It asks you about `medium` and `high` findings and about the PR'"'"'s comments, as before.'
+check_line "README: low patch and plan findings, a list line" '- it fixes the `patch` and `plan` findings;'
+check_line "README: low defer findings, a list line" '- it sets the `defer` findings to later;'
+check_line "README: low intent findings, a list line" '- it decides the `intent` findings itself.'
+check "README: answer later" 'You can end the session and answer later'
+check "README: an answer in a later call" '/make:task 2 later'
+check "README: the files table has questions.md" '| `questions.md` | The questions of a step that waits for you |'
+check "README: the empty call" '`/make:task` with no words shows the state, the next step and whether that step needs your input.'
 out=$(cat "$S/../skills/task/steps/start.md")
 check "start: reads the earlier plan lines" 'earlier plan:'
 check "start: offers a new block" 'a new block of work'
@@ -583,6 +758,42 @@ check "start: a new block for the PR's comments records comments as next" 'next 
 check "start: comments as next only for a new block here" 'the PR'"'"'s comments and works here'
 out=$(cat "$S/../skills/task/steps/spec.md")
 check "spec: reads the Related files" '**Related**'
+out=$(cat "$S/../skills/task/steps/fix.md")
+check "fix step: the low bullet" '**Low findings in auto mode.**'
+check "fix step: the low call" 'In auto mode (a step agent: its brief says so), run `<scripts>/review.sh low "<ctx>"` before the decisions.'
+check "fix step: the agent decides an intent row" 'For each row that it prints as `to decide:`'
+check "fix step: the way of an intent row" 'write its way with `review.sh fixcell`'
+check "fix step: a defer row is in deferred.md" 'do not append it again'
+check "fix step: the log note in the same Bash call as its decision" 'Log each decision with no question in the same Bash call as the decision.'
+check "fix step: the log note" '"no question: r<n> #<k> low <route>: <decision>[ — <why>]"'
+check "fix step: a comments round row is asked" 'A row of a comments round is never such a row'
+check "fix step: auto mode off asks" 'With auto mode off, ask about every row as below.'
+check_line "fix step: the low bullet, a heading line" '   - **Low findings in auto mode.**'
+check_line "fix step: the low call, a list line" '     - In auto mode (a step agent: its brief says so), run `<scripts>/review.sh low "<ctx>"` before the decisions. It sets `fix now` on each `low` row of a review round with route `patch` or `plan` and no decision. It sets `later` on each such row with route `defer`. Its lines name each row that it decided.'
+check_line "fix step: the intent rows, a list line" '     - For each row that it prints as `to decide:`, read the row whole. Each one is a `low` `intent` row. Decide it yourself with `review.sh decide`: `fix now`, `later` or `leave`. For `fix now`, write its way with `review.sh fixcell`, so that the session that fixes it reads the way.'
+check_line "fix step: an intent row decided later goes to deferred.md, a list line" '     - Append each `to decide:` row that you decide `later` to `<ctx>/deferred.md`, as Decisions says.'
+check_line "fix step: a defer row, a list line" '     - A `defer` row that the call set to `later` is already in deferred.md: do not append it again.'
+check_line "fix step: the log note, a list line" '     - Log each decision with no question in the same Bash call as the decision. `review.sh low` logs the note of each row that it decided. For each `to decide:` row, run `review.sh decide` and `<scripts>/step.sh note "<ctx>" "no question: r<n> #<k> low <route>: <decision>[ — <why>]"` in one Bash call. For `later` and `leave`, give the reason.'
+check_line "fix step: a comments round row, a list line" '     - A row of a comments round is never such a row: ask about it as below, at any grade.'
+check_line "fix step: auto mode off, a list line" '     - With auto mode off, ask about every row as below.'
+check "fix step: low rows first" 'So in auto mode, fix takes the `low` rows first, and the question about the other rows comes in a later fix step.'
+check "fix step: no how question for a low row" 'In auto mode, a `low` row of a review round needs no "how" question: its `fix` cell is the way.'
+check "fix step: no OK for a low plan row" 'In auto mode, a `low` `plan` row of a review round needs no OK: update them and name the change in the report.'
+check "fix step: a bigger fix still stops" 'This is also true for a row that `review.sh low` decided.'
+check "fix step: the report lists the decisions" 'List each decision with no question: the row, its grade and its decision, and for `later` and `leave` also why.'
+for f in spec plan build review fix record; do
+  out=$(cat "$S/../skills/task/steps/$f.md")
+  check "$f step: a question goes to questions.md" 'goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).'
+done
+out=$(cat "$S/../skills/task/steps/spec.md")
+check "spec step: the questions of stages 4 and 5 wait" 'A question of stage 4 or 5 that this step waits on'
+out=$(cat "$S/../skills/task/steps/plan.md")
+check "plan step: goes on after asks" 'On `interrupted: plan` or `asks: plan`, go on from the first one that is missing.'
+check "plan step: no redo question after asks" 'and no `interrupted: plan` or `asks: plan`: ask first (rule 4)'
+out=$(cat "$S/../skills/task/steps/build.md")
+check "build step: goes on after asks" 'On `interrupted: build <N>` or `asks: build <N>`, or when the phase has ticked tasks'
+out=$(cat "$S/../skills/task/steps/review.md")
+check "review step: the note answers step 1" 'On `asks: review`, the note answers the question of step 1: act on it first.'
 
 echo "passed $pass, failed $fail"
 exit "$fail"

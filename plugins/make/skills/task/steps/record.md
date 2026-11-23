@@ -4,6 +4,8 @@ Write the task's outcome and the description of its pull request. Changes no cod
 
 Stages and the file that closes each (rule 12): 1 `record.md`; 2 the description; 3 `<ctx>/reports/record.at`, which `step.sh mark` writes. A `record: stale` line in the State block: commits came after the record was written; update both files for them (an existing record.md or description: update it, do not start over), then stage 3 again.
 
+A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
+
 1. **Record.** First `<scripts>/review.sh refresh "<workspace>" "<ctx>" <the State block's base: line, else -> <each repo: line's path, quoted>`: `review/<repo>.diff` is then the change as it is now, also after a fix no round has seen. It fetches each repo's base branch first; `FETCH FAILED`: go on, and say in the report that the base may be stale. This session starts with nothing but the files, so the facts come from them: the code, the diffs in `<ctx>/review/`, `<ctx>/reports/build.md` (the tests, their red lines, the commands and results, the mutations, the deviations, the review fixes), `review/triage.md` (the rows it needs, not the file whole: `grep -n -e '| leave |' -e '| later |' "<ctx>/review/triage.md"`) and `<ctx>/deferred.md`. A test run or a result that none of them records: mark it unverified, or run it now. Keep it short:
 
    ````markdown

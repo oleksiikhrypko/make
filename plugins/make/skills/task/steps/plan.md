@@ -2,9 +2,11 @@
 
 From spec.md to what changes where and in which order. Changes no code. Writes `<ctx>/plan.md` and `<ctx>/tasks.md`; a check agent verifies both at the code.
 
-Stages and the file that closes each (rule 12): 1 `plan.md`; 2 `tasks.md`; 3 `<ctx>/reports/plan-check.md`, closed by its `## Outcome`. On `interrupted: plan` go on from the first one that is missing.
+Stages and the file that closes each (rule 12): 1 `plan.md`; 2 `tasks.md`; 3 `<ctx>/reports/plan-check.md`, closed by its `## Outcome`. On `interrupted: plan` or `asks: plan`, go on from the first one that is missing.
 
-A `redirect:` line that names plan with `redo`: spec.md changed after the plan was written. Rework plan.md and tasks.md for it with Edit, keep the ticks of the tasks whose work the change does not touch, add tasks for what is new, and run stage 3 again; it needs no question (rule 4): the user changed the decision. Otherwise, `plan.md` or `tasks.md` already listed and no `interrupted: plan`: ask first (rule 4); on yes, start from the first one the user wants redone.
+A `redirect:` line that names plan with `redo`: spec.md changed after the plan was written. Rework plan.md and tasks.md for it with Edit, keep the ticks of the tasks whose work the change does not touch, add tasks for what is new, and run stage 3 again; it needs no question (rule 4): the user changed the decision. Otherwise, `plan.md` or `tasks.md` already listed and no `interrupted: plan` or `asks: plan`: ask first (rule 4); on yes, start from the first one the user wants redone.
+
+A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
 
 1. **Plan.** This session starts with nothing but the files: read the task file with its images, `<ctx>/spec.md` and `<ctx>/facts.md`, then `<skill>/templates/plan.md`. The user answered the questions in spec, and spec.md's Open questions holds the answers; for a question still open there, take its default.
 

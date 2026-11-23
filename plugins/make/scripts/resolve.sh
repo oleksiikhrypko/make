@@ -163,7 +163,9 @@ if [ -n "$gomod" ] && command -v go >/dev/null 2>&1; then
 fi
 
 # log.md: "- <date> <time> <key>: <text>"; a step writes "started" first and "done — <outcome>" last, so a step whose
-# newest line is "started" died (or still runs in another session); "next" and "skip" lines are the user's redirections
+# newest line is "started" died (or still runs in another session); "next" and "skip" lines are the user's redirections;
+# an "asks: <step>" line is a step that waits for the user's answers, until a newer "started" or "done" line of any step
+# or a "skip" of that step
 log="$ctx/log.md"
 logfacts=$(awk '
   { k = $0; sub(/^- /, "", k)
@@ -177,11 +179,14 @@ logfacts=$(awk '
       why = ""; j = index(text, " — ")
       if (j) { why = substr(text, j); sub(/^ — /, "", why) }
       if (key == "next") { nstep = step; nwhy = why; nts = ts } else { skip[step] = why " (" ts ")" }
+      split(last, w, "|")
+      if (key == "skip" && w[4] == 1 && (step == w[1] || (w[1] == "review" && step == "review full"))) last = ""
       next
     }
+    if (key == "asks") { last = text "|" ts "|0|1"; next }
     if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|record|pr|comments)$/) next
     started = (text ~ /^started/)
-    last = key "|" ts "|" started
+    last = key "|" ts "|" started "|0"
     if (started) next
     if (key == nstep || (key == "review" && nstep == "review full")) nstep = ""
     if (key in skip) delete skip[key]
@@ -191,18 +196,21 @@ logfacts=$(awk '
   }
   END {
     split(last, a, "|"); if (a[3] == 1) print "halted\t" a[1] "\t" a[2]
+    if (a[4] == 1) print "asks\t" a[1] "\t" a[2]
     if (nstep != "") print "next\t" nstep "\t" nwhy " (" nts ")"
     for (s in skip) print "skip\t" s "\t" skip[s]
     if (pr != "") print "pr\t" pr
   }' "$log" 2>/dev/null)
 logfact() { printf '%s\n' "$logfacts" | awk -F'\t' -v k="$1" -v n="$2" '$1 == k {print $n; exit}'; }
 halted=$(logfact halted 2) halted_at=$(logfact halted 3)
+asking=$(logfact asks 2) asked_at=$(logfact asks 3)
 rnext=$(logfact next 2) rwhy=$(logfact next 3)
 skips="|$(printf '%s\n' "$logfacts" | awk -F'\t' '$1 == "skip" {printf "%s|", $2}')"
 skipped() { case "$skips" in *"|$1|"*) return 0 ;; esac; return 1; }
 prline=$(logfact pr 2)
 if [ -f "$log" ]; then echo "last: $(tail -n 1 "$log" | sed 's/^- //')"; fi
 [ -z "$halted" ] || echo "interrupted: $halted was started at $halted_at and logged no outcome (or still runs in another session)"
+[ -z "$asking" ] || echo "asks: $asking waits for the user's answers: $rel_ctx/questions.md (asked at $asked_at)"
 printf '%s\n' "$logfacts" | awk -F'\t' '$1 == "skip" {print "skip: " $2 " — " $3}'
 
 # sets stale to what no finished round has reviewed: the task's commits and uncommitted files that review.sh's lists
@@ -313,6 +321,9 @@ else
       *) next="none: the PR is the user's to open (pr was skipped)" ;;
     esac
   fi
+fi
+if [ -n "$asking" ]; then
+  case "$next" in "$asking"|"$asking full") ;; *) next=$asking ;; esac
 fi
 if [ -n "$rnext" ]; then
   echo "redirect: next is $rnext, not $next: $rwhy"

@@ -4,7 +4,9 @@ Phase N is the `## Phase N:` section of tasks.md; the State block's `next:` name
 
 What the phase did is kept in two files (rule 12): the ticks in tasks.md, and `<ctx>/reports/build.md`, the evidence that record and a later session read. What is not in that file did not happen. Start it with `# Build evidence: <task>`; each phase gets a `## Phase <N>, <date>` heading.
 
-On `interrupted: build <N>`, or when the phase has ticked tasks: read `reports/build.md` and tasks.md first. A ticked task is done. An open task whose files already show its change: run its check and go on from there; do not write it again. Every task ticked and no `### Checks` under the phase's heading: step 4 is what is left; with `### Checks` and no `commit` line under it: step 5.
+On `interrupted: build <N>` or `asks: build <N>`, or when the phase has ticked tasks: read `reports/build.md` and tasks.md first. A ticked task is done. An open task whose files already show its change: run its check and go on from there; do not write it again. Every task ticked and no `### Checks` under the phase's heading: step 4 is what is left; with `### Checks` and no `commit` line under it: step 5.
+
+A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
 
 1. Follow the Guidelines of `<rules>` (read it at the start, even when it was read earlier in the session: compaction can drop it); the phase is the explicit task. Read plan.md's Design and Tests, the phase's tasks and the code they name.
 
