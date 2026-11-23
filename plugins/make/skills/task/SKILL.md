@@ -1,6 +1,6 @@
 ---
 name: task
-description: Take one task, a feature or a bug, from its text to a reviewed change with its record and PR description, one step per call - start, spec, plan, build per phase, review, fix, record, pr, comments. No step name is typed - the task's state in context/<task>/ decides what runs, and plain words after the command are input for that step or change the course. With no task yet it starts one and asks first whether to work here or in a new worktree. Started only by typing the slash command; a plain-text request does not trigger it.
+description: Take one task, a feature or a bug, from its text to a reviewed change with its record and PR description, one step per call - start, spec, plan, build per phase, review, fix, record, pr, comments. No step name is typed - the task's state in context/<task>/ decides what runs, and plain words after the command are input for that step or change the course. After spec, an auto mode can run plan to record in one session, each step as a subagent with its own model and effort. With no task yet it starts one and asks first whether to work here or in a new worktree. Started only by typing the slash command; a plain-text request does not trigger it.
 argument-hint: "[the task | your answers | what you want next]"
 disable-model-invocation: true
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/step.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/show.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/staleness.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/refs.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/review.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/pr.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/describe.sh *)
@@ -8,7 +8,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *) Bash(${CLAUDE_PL
 
 # make:task
 
-One task, a feature or a bug, from its text to a reviewed change, its record and its PR description. Each call runs one step. The user starts every step in a session of its own and picks its model, so a step works from files and leaves files. The user types no step name: the task's state decides, and what they write after the command is input for that step or a change of course.
+One task, a feature or a bug, from its text to a reviewed change, its record and its PR description. Each call runs one step. The user starts every step in a session of its own and picks its model, so a step works from files and leaves files. After spec, auto mode (the section below) runs plan to record in one session, each step as a subagent with its own model and effort. The user types no step name: the task's state decides, and what they write after the command is input for that step or a change of course.
 
 Everything the flow writes for a task is in one folder, `<workspace>/context/<task>/`:
 
@@ -21,6 +21,7 @@ Everything the flow writes for a task is in one folder, `<workspace>/context/<ta
 | `reports/` | spec, plan, build, fix, comments | the check agents' reports; `build.md`, the evidence of every test run |
 | `review/` | review, comments | each round's diffs and reports, `triage.md`, the PR threads and their analysis |
 | `record.md`, `description*.md`, `deferred.md` | record, review, fix | the outcome, the PR description, what was put off |
+| `options` | the offer of auto mode; `step.sh` sets `auto: false` | auto mode on or off, and the model and effort of each step it runs |
 | `log.md`, `state.md` | `step.sh` | one line per event; the state as a table, for the user |
 
 The workspace is the folder the repos' paths start from: a feature folder that holds the task's worktrees, a project folder whose repos are on the task's branch, or one repo. In the step files:
@@ -52,12 +53,19 @@ The arguments are plain words, not a command. Decide in this order:
 8. A request to change code outside the steps (`поправь X`): rule 10.
 9. Still unclear: ask once, naming the two or three readings.
 
+An `auto: on` line in the State block changes items 3 to 5 (Auto mode):
+- the step that they select is spec, pr or comments: it runs as today, in this call; an `auto: stop: <step> runs by hand` line says the same for `next:`;
+- else, an `auto: stop: options has a bad value` line: quote it, run nothing, and ask for a value from the lists (Auto mode, item 2);
+- else, that step is the first step of a run (Auto mode, item 3), and the note of this call goes to that step.
+
+Words that turn auto mode on or off select no step: Auto mode, items 2 and 3, says what to do. A step agent ignores the `auto:` lines and this paragraph: its brief names its step.
+
 A `redirect:` line in the State block means an earlier call already changed the course: `next:` holds the step it named, with the reason.
 
 | Step | Does | Stops for the user |
 |---|---|---|
 | `start` | asks where to work (here or a new worktree), sets it up, writes `task.md` | where to work |
-| `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers |
+| `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers; then auto mode, yes or no |
 | `plan` | `plan.md`: what changes where; `tasks.md`: phases of test-first tasks; a check agent verifies both at the code | a changed decision |
 | `build <N>` | one phase of `tasks.md` test first, its evidence in `reports/build.md`, then a wip commit | a deviation from the plan |
 | `review` | round 1: four reviewers on the whole change; later rounds: two on the commits no round has reviewed; one verdict per finding in `review/triage.md`; no code changes, no decisions on findings | a base that moved on: merge, rebase or neither |
@@ -66,11 +74,56 @@ A `redirect:` line in the State block means an earlier call already changed the 
 | `pr` | shows the description and offers to push the branch and open the PR or MR | always |
 | `comments` | the reviewers' threads: each comment checked at the code, how right it is and the options in `review/<pr or mr>-<N>-comments.md`, one `triage.md` row per comment for fix; posts nothing | — |
 
+## Auto mode
+
+1. **What it is.** After spec, this session runs plan, build, review, fix and record. Each step runs as one subagent, a step agent, with the model and effort of `<ctx>/options`. The session runs no step itself and stops only for the user's input. Auto mode turns off when record ends or when the user drops record: `step.sh` then writes `auto: false`. pr and comments run by hand, as today. This is not the `auto` permission mode of Claude Code.
+2. **The offer.** Offer auto mode at the end of spec, when spec.md says `**Status**: checked` and its check asked no question (spec.md, stage 6). Offer it also when plain words ask for auto mode and `next:` is plan, `build <N>`, review, `review full`, fix or record. At another `next:`, say that auto mode starts after spec and ends after record, and run nothing. Ask "auto mode?", yes or no (AskUserQuestion when the session has it).
+   - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. Then end as rule 3 says.
+   - On yes: show the five steps with their values: the presets, or the values of an existing options file. The presets are the step lines of the block below. Show the lists too: the models are sonnet, opus, haiku and fable; the efforts are low, medium, high, xhigh and max.
+   - Take the user's changes. For a value outside the lists, ask again.
+   - Write `<ctx>/options` in this form, one line each, with the values the user kept:
+
+     ```text
+     auto: true
+     plan: opus high
+     build: sonnet high
+     review: opus high
+     fix: opus high
+     record: opus medium
+     ```
+
+   - Then start the run (item 3) in this call.
+3. **The run.** Do these steps again and again, until one of them stops the run:
+   1. Get the State block: `<scripts>/resolve.sh "<workspace>" <task>`.
+   2. Stop and report when the State block has no `auto: on` line, an `auto: stop:` line (quote it), or `next: none`. After record, say that auto mode is off and pr runs by hand. End the report with `Next: in a new session, /make:task`.
+   3. At the start of a call, an `interrupted:` line: ask first whether to go on with that step.
+   4. An `auto: ask:` line: before the round, show that line, its round lines, the open rows (`<scripts>/review.sh rows "<ctx>"`) and a recommendation from the verdicts. Let the user pick one more round, no more review, or a stop of the run. For no more review: `<scripts>/step.sh skip "<ctx>" review "<the user's words>"`, then go to 1. Words of this call that ask for one more round are the answer.
+   5. Say in one line the step, its model and its effort. Launch one `general-purpose` agent with the `model` and `effort` of that step from the `auto: on` line, and the brief of item 4. `review full` takes the values of review, and `build <N>` those of build. Wait for it.
+   6. Its last line is `STEP ASKS`: show the questions above that line as they are, and wait for the user's reply. Send the reply with SendMessage to the same agent, as "The user's answer, verbatim: <reply>". Wait for the agent again, and read its new last line.
+   7. Its last line is `STEP DONE`: get the State block again. Its `last:` line must be the `done` line of that step (`review` for `review full`), and must differ from `last:` before the launch. Else stop and report. After a fix step with `next: fix` again, the `review:` line must show fewer open rows (decided fix now plus without a decision) than before the launch. Else stop and report. After a review step, a `review:` line that says the round is started and its triage is not written stops the run with a report: a reviewer did not run. Print one or two lines: the step, its outcome and its `Not checked:` line. Then go to 2.
+   8. `STEP STOPPED: <why>`, an error, a stop at the stall timeout, or no status line: launch the step once more with the same brief (rule 11), and ask no `interrupted:` question for this launch. After a second failure, stop and report.
+
+   Words that turn auto mode off, in any call or in a reply during the run: Edit `<ctx>/options` to `auto: false`, stop the run, and say what the next call runs.
+4. **The brief of a step agent.** Keep the names before each `=` as they are. Fill in every other `<...>` with this session's value, paths absolute:
+
+   > You are a step agent of /make:task in auto mode. Run one step: `<step>`[, with this note: <the user's words>]. Read `<skill>/SKILL.md` whole and follow it, with these values: `<scripts>` = <...>, `<skill>` = <...>, `<rules>` = <...>, `<language>` = <...>, `<agents>` = <...>, `<worktrees>` = <...>. Get the State block with `<scripts>/resolve.sh "<workspace>" <task>`. Follow "In a step agent" of its Auto mode section. Write your report by the Rules of <language>.
+
+   The brief carries the values, because a Read of SKILL.md gives its `${...}` names as text.
+5. **In a step agent** (its brief says so):
+   - The `auto:` lines and items 2 and 3 of this section are the main session's. Run only your step, also where a step file lets the next phase run in the same session (build.md, step 6).
+   - "This session" and "this call" in the step files mean this agent.
+   - Do the stages, the agents and the files of the step file, and rule 3: the first line, `step.sh started` and `done`, and the report with `Not checked:`.
+   - End with one status line in place of `Next:`:
+     - `STEP DONE` after `step.sh done`;
+     - `STEP ASKS` when the step waits for the user, with the questions above it as the step file asks them, in plain text: a subagent has no AskUserQuestion;
+     - `STEP STOPPED: <why>` when the step cannot go on.
+   - The user's answer comes as the next message. It is the user's answer in this step, also for rule 4 (a squash, a merge) and rule 12.
+
 ## Rules
 
 1. **The step's instructions** are in `<skill>/steps/<step>.md` (`build <N>`: `build.md`; `review full`: `review.md`). Read only the file of the step you run, and follow it. A step does its work with that file and this plugin's scripts and agents: start no other skill in its place, even one whose description fits (a review, a worktree or a description skill).
 2. **The task and its input.** `NO SUCH TASK`: show the tasks it lists; stop. `NO REPO ON BRANCH`: no repo is on the task's branch; tell the user to check it out in the task's repos (ask first, rule 4) or to start the session in the task's own folder; stop. A `spec:` line: spec is not finished, and no later step runs before it is. A step whose input is missing (no `has:` line for it): name the step that makes it; stop.
-3. **One step per call, one step per session.** Before the step's first action, say in one line which step runs and why, which model this session runs on and which models the step's agents use: the user picked the session's model for this step's thinking and wants to see who thinks. Then `<scripts>/step.sh started "<ctx>" "<step>"` (`build 2` for a phase; `review full` is logged as `review`). Finish the step, `<scripts>/step.sh done "<ctx>" "<step>" "<the outcome in a few words>"`, report, end with a `Not checked:` line and then `Next: in a new session, /make:task` with the step that `step.sh` printed as next. `Not checked:` names what the step's result relies on that no command or read verified, and any risk no file records yet, or says `none`; its few words also go into the outcome. Nothing the next step needs may live only in this conversation: write it into the step's files (rule 12).
+3. **One step per call, one step per session.** Before the step's first action, say in one line which step runs and why, which model this session runs on and which models the step's agents use: the user picked the session's model for this step's thinking and wants to see who thinks. Then `<scripts>/step.sh started "<ctx>" "<step>"` (`build 2` for a phase; `review full` is logged as `review`). Finish the step, `<scripts>/step.sh done "<ctx>" "<step>" "<the outcome in a few words>"`, report, end with a `Not checked:` line and then `Next: in a new session, /make:task` with the step that `step.sh` printed as next. `Not checked:` names what the step's result relies on that no command or read verified, and any risk no file records yet, or says `none`; its few words also go into the outcome. Nothing the next step needs may live only in this conversation: write it into the step's files (rule 12). In auto mode one call runs several steps, each in a step agent of its own: Auto mode says how.
 4. **Ask before redoing a step** whose output the State block lists (`has:`). **Ask first** before fetching, committing, pushing, switching branches, installing anything, creating a worktree or a PR, or copying files from a main checkout (`.env`). One fetch needs no question: `<scripts>/review.sh round`, `<scripts>/review.sh refresh` and `<scripts>/describe.sh` fetch a repo's base branch, that one branch, so that the task's change is measured against the base as it is. One kind of commit needs no question, because the user asked for it: the wip commits that build and fix make with `<scripts>/commit.sh wip`, save points on the task's branch that a squash removes before the PR. They hold exactly the files the step names, skip the hooks and never push. Every other commit still needs the question: a revert, the final squash (`<scripts>/commit.sh squash`), anything by plain `git commit`. `NOT COMMITTED` from the script: report its reason and go on; never work around it.
 5. **The Bash cwd stays the workspace.** Repo commands: `git -C <repo> ...` or `(cd <repo> && ...)`. Shell variables do not survive between Bash calls.
 6. **The log and the state are the script's.** Only `<scripts>/step.sh` writes `log.md` and `state.md`. Do not read either (record greps the log for one thing): the State block is the state, computed from the task's files and git.

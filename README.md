@@ -2,7 +2,7 @@
 
 A plugin for Claude Code with two commands. `/make:show` writes a web page that explains a task's problem and solution, its open questions, or what you ask for. `/make:task` takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description.
 
-You type no step name. Each call runs the next step, and you start each step in a session of its own, with the model you want for it. Every step works from files and ends in files, so a step that died goes on in a new session.
+You type no step name. Each call runs the next step, and you start each step in a session of its own, with the model you want for it. Every step works from files and ends in files, so a step that died goes on in a new session. After spec, auto mode can run plan to record in one session, with a model and an effort for each step.
 
 ## Install
 
@@ -32,7 +32,7 @@ Optional: a language server for the repo's language. Two reviewers of the `revie
 | Step | What it does | Where it waits for you |
 |---|---|---|
 | `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work |
-| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |
+| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers; then auto mode, yes or no |
 | `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | — |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
 | `review` | Fetches the base branch; reviewers find and judge; no code changes | The base moved on: merge it in, rebase onto it, or neither |
@@ -44,6 +44,35 @@ Optional: a language server for the repo's language. Two reviewers of the `revie
 `review` and `fix` alternate while findings are open or commits are not reviewed.
 
 What you write after the command is input for the step (`/make:task 1: A, 2: defaults`) or a change of course (`/make:task skip the review`, `/make:task the decision changes to B`).
+
+## Auto mode
+
+When spec ends, `/make:task` asks whether to go on in auto mode. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call.
+
+The values go to `context/<task>/options`, a file that you can read and edit:
+
+```text
+auto: true
+plan: opus high
+build: sonnet high
+review: opus high
+fix: opus high
+record: opus medium
+```
+
+These are the presets. The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. With a different value, the call stops before the step and names the value.
+
+The run stops:
+- after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
+- at a step that auto mode does not run: spec, pr and comments run by hand;
+- before the fifth and each later review round: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop;
+- when a step fails two times, when a review step leaves its round unfinished, when a fix step leaves as many open findings as before, or when no step is left.
+
+To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix or record.
+
+It costs more than the steps by hand may suggest: it runs the steps with no pause, and review can run four rounds of two to four reviewers.
+
+This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 
 ## A task's files
 

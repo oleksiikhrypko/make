@@ -401,6 +401,111 @@ out=$(squash "T-5: steps" origin/staging)
 check "squash: a named base" "sq: squashing 2 commit(s)"
 git merge-base --is-ancestor origin/staging HEAD && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the named base's own commit is no longer under the branch"; }
 
+# auto mode: <ctx>/options at auto: true adds auto: lines to the State block; with no file or auto: false it is as before
+A="$T/auto" AC="$T/auto/context/T-4"
+mkdir -p "$AC"
+printf '# T-4: auto\n\n- **Kind**: feature\n- **Branch**: T-4\n' > "$AC/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-22\n' > "$AC/spec.md"
+echo '# Plan' > "$AC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 auto\n\n- [ ] T001 [R1] test\n' > "$AC/tasks.md"
+no_auto() {
+  if printf '%s\n' "$out" | grep -q '^auto:'; then fail=$((fail + 1)); echo "FAIL: $1: an auto: line"; printf '%s\n' "$out" | sed 's/^/    | /' | head -n 40
+  else pass=$((pass + 1))
+  fi
+}
+presets() { printf 'auto: %s\nplan: opus high\nbuild: sonnet high\nreview: opus high\nfix: opus high\nrecord: opus medium\n' "$1" > "$AC/options"; }
+out=$("$S/resolve.sh" "$A"); no_auto "auto: no options file"; check "auto: no options file, next" "next: build 1"
+manual=$out
+presets false
+out=$("$S/resolve.sh" "$A"); no_auto "auto: false"
+[ "$out" = "$manual" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: false changes the State block"; }
+presets true
+out=$("$S/resolve.sh" "$A")
+check_line "auto: on, the options" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium)"
+check "auto: on, next" "next: build 1"
+check_not "auto: on, the presets and build 1 do not stop" "auto: stop:"
+printf 'auto: true\nplan: haiku low\nbuild: fable xhigh\nreview: opus max\nfix: sonnet medium\nrecord: opus high\n' > "$AC/options"
+out=$("$S/resolve.sh" "$A")
+check_line "auto: each model and effort, the options" "auto: on (plan haiku low, build fable xhigh, review opus max, fix sonnet medium, record opus high)"
+check_not "auto: each model and effort is valid" "auto: stop:"
+presets true
+mv "$AC/plan.md" "$T/plan.md"
+out=$("$S/resolve.sh" "$A"); check_line "auto: no plan, next" "next: plan"
+check_not "auto: plan does not stop" "auto: stop:"
+mv "$T/plan.md" "$AC/plan.md"
+sed -i.bak 's/^plan: opus/plan: gpt/' "$AC/options" && rm -f "$AC/options.bak"
+out=$("$S/resolve.sh" "$A"); check "auto: a bad model" "auto: stop: options has a bad value: plan model gpt"
+presets true
+sed -i.bak 's/^build: sonnet high/build: sonnet huge/' "$AC/options" && rm -f "$AC/options.bak"
+out=$("$S/resolve.sh" "$A"); check "auto: a bad effort" "auto: stop: options has a bad value: build effort huge"
+presets true
+sed -i.bak '/^fix:/d' "$AC/options" && rm -f "$AC/options.bak"
+out=$("$S/resolve.sh" "$A"); check "auto: a missing value" "auto: stop: options has a bad value: fix model none"
+presets true
+printf '# Spec: x\n**Status**: options: waiting for the user%s answers\n' "'s" > "$AC/spec.md"
+out=$("$S/resolve.sh" "$A"); check "auto: spec runs by hand" "auto: stop: spec runs by hand"
+printf '# Spec: x\n**Status**: checked 2026-11-22\n' > "$AC/spec.md"
+sed -i.bak 's/- \[ \] T001/- [X] T001/' "$AC/tasks.md" && rm -f "$AC/tasks.md.bak"
+mkdir -p "$AC/review" && : > "$AC/review/ROOT.diff"
+presets true
+printf '# Review triage\n\n## 2026-11-22 10:00 (round 1, full)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | a.sh:1 (a) | edge cases | zero is special-cased \\| odd | high | patch | leave | a.sh:1 | y |\n| 2 | a.sh:2 (b) | edge cases | x | medium | patch | fixed 2026-11-22 abc1234 | a.sh:2 | y |\n\n## 2026-11-22 11:00 (round 2, delta)\n\n## 2026-11-22 12:00 (round 3, delta)\n' > "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check_line "auto: 3 review rounds, the closing pass" "next: review full"
+check_not "auto: 3 review rounds do not ask" "auto: ask:"
+check_not "auto: review full does not stop" "auto: stop:"
+sed -i.bak 's/| leave |/| fix now |/' "$AC/review/triage.md" && rm -f "$AC/review/triage.md.bak"
+out=$("$S/resolve.sh" "$A"); check_line "auto: a fix now row, next" "next: fix"
+check_not "auto: fix does not stop" "auto: stop:"
+sed -i.bak 's/| fix now |/| leave |/' "$AC/review/triage.md" && rm -f "$AC/review/triage.md.bak"
+printf '\n## 2026-11-22 13:00 (round 4, delta)\n\n## 2026-11-22 14:00 (round 5, pr 12)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check_line "auto: 4 review rounds, the closing pass" "next: review full"
+check "auto: 4 review rounds ask" "auto: ask: 4 review rounds ran"
+check_line "auto: 4 review rounds, the round line" "  round 1, full: high 1, medium 1, low 0"
+check_line "auto: 4 review rounds, a delta round line" "  round 4, delta: high 0, medium 0, low 0"
+check_not "auto: 4 review rounds, no line for the comments round" "round 5, pr 12"
+mv "$AC/review/ROOT.diff" "$T/ROOT.diff"
+out=$("$S/resolve.sh" "$A"); check_line "auto: 4 review rounds, no diff, next" "next: review"
+check "auto: 4 review rounds, no diff, ask" "auto: ask: 4 review rounds ran"
+check_not "auto: review does not stop" "auto: stop:"
+mv "$T/ROOT.diff" "$AC/review/ROOT.diff"
+: > "$AC/review/ROOT.reviewed.next"
+out=$("$S/resolve.sh" "$A"); check_not "auto: a started round does not ask" "auto: ask:"
+rm -f "$AC/review/ROOT.reviewed.next"
+presets false
+out=$("$S/resolve.sh" "$A"); no_auto "auto: false, 4 review rounds"
+presets true
+"$S/step.sh" done "$AC" "build 1" "phase 1 built" >/dev/null
+grep -qx 'auto: true' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of build 1 keeps auto: true"; sed 's/^/    | /' "$AC/options"; }
+"$S/step.sh" next "$AC" record "the user: record now" >/dev/null
+grep -qx 'auto: true' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: next record keeps auto: true"; sed 's/^/    | /' "$AC/options"; }
+"$S/step.sh" skip "$AC" review "the user: no more review" >/dev/null
+grep -qx 'auto: true' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: skip of review keeps auto: true"; sed 's/^/    | /' "$AC/options"; }
+sed -i.bak '/ skip: review — /d' "$AC/log.md" && rm -f "$AC/log.md.bak"
+"$S/step.sh" done "$AC" record "record written" >/dev/null
+grep -qx 'auto: false' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record sets auto: false"; sed 's/^/    | /' "$AC/options"; }
+grep -qx 'record: opus medium' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record keeps the step lines"; sed 's/^/    | /' "$AC/options"; }
+out=$("$S/resolve.sh" "$A"); no_auto "auto: off after done of record"
+check "auto: done of record is the last line" "record: done — record written"
+presets false
+cp "$AC/options" "$T/options.before"
+"$S/step.sh" done "$AC" record "record written" >/dev/null
+cmp -s "$AC/options" "$T/options.before" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record changes an options file at auto: false"; }
+rm -f "$AC/options"
+"$S/step.sh" done "$AC" record "record written" >/dev/null
+[ ! -e "$AC/options" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record creates an options file"; }
+presets true
+printf '\n## 2026-11-22 15:00 (round 6, full)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check "auto: a last full round, next" "next: record"
+check_not "auto: record does not stop" "auto: stop:"
+check_not "auto: a last full round does not ask" "auto: ask:"
+"$S/step.sh" skip "$AC" record "the user: no record" >/dev/null
+grep -qx 'auto: false' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: skip of record sets auto: false"; sed 's/^/    | /' "$AC/options"; }
+out=$("$S/resolve.sh" "$A"); no_auto "auto: off after skip of record"; check "auto: skip of record, next" "next: pr"
+presets true
+out=$("$S/resolve.sh" "$A"); check "auto: pr runs by hand" "auto: stop: pr runs by hand"
+"$S/step.sh" done "$AC" pr "merged #12" >/dev/null
+out=$("$S/resolve.sh" "$A"); check "auto: a merged PR, next" "next: none: the PR is merged"
+check_not "auto: a merged PR does not stop" "auto: stop:"
+
 # not a script: the show skill's frontmatter, which lets only a typed /make:show start it
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/show/SKILL.md" 2>&1)
 check_line "show skill: named show" "name: show"

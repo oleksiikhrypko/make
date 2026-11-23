@@ -55,6 +55,9 @@ _scan() {
 # a field of task.md's header: "- **Name**: value"
 field() { sed -n "s/^[-* ]*\*\*$1\*\*:[[:space:]]*//p" "$2" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//; s/^`//; s/`$//'; }
 
+# a line of the task's options file, which turns auto mode on: "name: value"
+option() { sed -n "s/^$1:[[:space:]]*//p" "$2/options" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//'; }
+
 # the id of a repo's whole change against its base; it has no context lines, so a squash and a rebase keep it
 change_id() {
   local mb

@@ -266,6 +266,7 @@ else
                               if ($0 ~ /delta\)/) { d++; last = "delta" } else { f++; last = "full" } }
                 END { printf "%d %d %s", f, d, last }' "$ctx/review/triage.md" 2>/dev/null)
   set -- $rounds
+  reviews=$(( ${1:-0} + ${2:-0} ))
   # rows decided "fix now" and not marked fixed yet, and kept rows the user has not decided
   todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|(pr|mr) [0-9]+)\)/); next }
               cur && /^\|[ ]*[0-9]+[ ]*\|/ {
@@ -315,6 +316,34 @@ fi
 if [ -n "$rnext" ]; then
   echo "redirect: next is $rnext, not $next: $rwhy"
   next=$rnext
+fi
+if [ "$(option auto "$ctx")" = true ]; then
+  steps= bad=()
+  for s in plan build review fix record; do
+    read -r m e _ <<< "$(option "$s" "$ctx")"
+    steps="$steps, $s ${m:-none} ${e:-none}"
+    case "$m" in sonnet|opus|haiku|fable) ;; *) bad+=("$s model ${m:-none}; the models are sonnet, opus, haiku and fable") ;; esac
+    case "$e" in low|medium|high|xhigh|max) ;; *) bad+=("$s effort ${e:-none}; the efforts are low, medium, high, xhigh and max") ;; esac
+  done
+  echo "auto: on (${steps#, })"
+  for b in "${bad[@]}"; do echo "auto: stop: options has a bad value: $b"; done
+  case "$next" in
+    plan|"build "*|review|"review full"|fix|record|"none: "*) ;;
+    *) echo "auto: stop: $next runs by hand; auto mode runs plan, build, review, fix and record" ;;
+  esac
+  # a started round is one the user already agreed to
+  if [ "${reviews:-0}" -ge 4 ] && ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1 &&
+     case "$next" in review|"review full") true ;; *) false ;; esac; then
+    echo "auto: ask: $reviews review rounds ran, and auto mode runs 4 without a question; ask the user before one more"
+    awk '/^## [0-9]/ { cur = 0
+                       if (match($0, /\(round [0-9]+, (full|delta)\)/)) { cur = ++k; name[k] = substr($0, RSTART + 1, RLENGTH - 2) }
+                       next }
+         cur && /^\|[ ]*[0-9]+[ ]*\|/ {
+           line = $0; gsub(/\\\|/, "\001", line); n = split(line, c, "|")
+           if (n < 9) next
+           gsub(/^[ \t]+|[ \t]+$/, "", c[6]); v[cur, c[6]]++ }
+         END { for (i = 1; i <= k; i++) printf "  %s: high %d, medium %d, low %d\n", name[i], v[i, "high"], v[i, "medium"], v[i, "low"] }' "$ctx/review/triage.md" 2>/dev/null
+  fi
 fi
 echo "next: $next"
 

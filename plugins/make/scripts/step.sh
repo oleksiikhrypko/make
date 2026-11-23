@@ -29,13 +29,21 @@ line() {
   printf -- '- %s %s: %s\n' "$stamp" "$1" "$2" >> "$log"
 }
 bad_step() { echo "step.sh: not a step: ${1:-(none)}; one of start, spec, plan, build <N>, review, fix, record, pr, comments"; exit 1; }
+# no log line: a line after done changes the last: line, which the auto mode run checks
+auto_off() {
+  [ "$(option auto "$ctx")" = true ] || return 0
+  sed 's/^auto:.*/auto: false/' "$ctx/options" > "$ctx/options.tmp" && mv -f "$ctx/options.tmp" "$ctx/options"
+}
 
 case "$verb" in
   started) step_ok "$3" || bad_step "$3"; line "$3" started ;;
-  done) step_ok "$3" || bad_step "$3"; line "$3" "done — $(oneline "${4:-no outcome given}")" ;;
+  done)
+    step_ok "$3" || bad_step "$3"; line "$3" "done — $(oneline "${4:-no outcome given}")"
+    [ "$3" = record ] && auto_off ;;
   next|skip)
     [ "$3" = "review full" ] || step_ok "$3" || bad_step "$3"
-    line "$verb" "$3 — $(oneline "${4:-no reason given}")" ;;
+    line "$verb" "$3 — $(oneline "${4:-no reason given}")"
+    [ "$verb $3" = "skip record" ] && auto_off ;;
   note) [ -n "$3" ] || usage; line note "$(oneline "$3")" ;;
   mark)
     shift 2
