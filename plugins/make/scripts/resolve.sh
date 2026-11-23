@@ -61,6 +61,7 @@ if [ -z "$tasks" ]; then
     echo "repo: $rel (branch ${br:-detached}, default ${b#origin/}, $(changed_files "$rel") changed files)"
   done
   for f in .claude CLAUDE.md AGENTS.md; do [ -e "$ws/$f" ] && echo "setup: $f"; done
+  for p in "$ws"/specs/*/plan.md; do [ -f "$p" ] && echo "earlier plan: ${p#"$ws"/}"; done
   exit 0
 fi
 
