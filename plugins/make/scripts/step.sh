@@ -5,6 +5,7 @@
 #   step.sh next <ctx> <step> <reason>      the user's words changed what comes next
 #   step.sh skip <ctx> <step> <reason>      the user dropped a step: review, review full, record, pr, comments
 #   step.sh note <ctx> <text>               anything else worth a line
+#   step.sh asks <ctx> <step>               the step waits for the user's answers in <ctx>/questions.md
 #   step.sh mark <ctx> <repo>...            the change record.md and description.md describe; resolve.sh compares
 #   step.sh state <ctx>                     rewrite state.md only
 # <step> is start, spec, plan, build <N>, review, fix, record, pr or comments (next and skip also take "review full").
@@ -12,7 +13,7 @@
 # the user to read, no session reads it and nobody edits it; the state itself is what resolve.sh prints.
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 verb=$1 ctx=${2%/}
 [ -n "$verb" ] && [ -n "$ctx" ] || usage
 case "$ctx" in /*) ;; *) ctx="$PWD/$ctx" ;; esac
@@ -45,6 +46,7 @@ case "$verb" in
     line "$verb" "$3 — $(oneline "${4:-no reason given}")"
     [ "$verb $3" = "skip record" ] && auto_off ;;
   note) [ -n "$3" ] || usage; line note "$(oneline "$3")" ;;
+  asks) step_ok "$3" || bad_step "$3"; line asks "$3" ;;
   mark)
     shift 2
     [ "$#" -gt 0 ] || usage
@@ -112,7 +114,7 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
   echo "## Now"
   echo
   echo '```text'
-  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|redirect:|skip:|NO REPO)'
+  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|asks:|redirect:|skip:|NO REPO)'
   echo '```'
   echo
   echo "**Next**: ${nxt:-unknown}"

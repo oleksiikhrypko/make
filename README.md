@@ -45,9 +45,20 @@ Optional: a language server for the repo's language. Two reviewers of the `revie
 
 What you write after the command is input for the step (`/make:task 1: A, 2: defaults`) or a change of course (`/make:task skip the review`, `/make:task the decision changes to B`).
 
+`/make:task` with no words shows the state, the next step and whether that step needs your input. Then it asks: continue, or something else.
+
+A step that waits for you writes its questions to `context/<task>/questions.md`. You can end the session and answer later, for example after `/make:show`: `/make:task 2 later`.
+
 ## Auto mode
 
 When spec ends, `/make:task` asks whether to go on in auto mode, yes or no, and the set of values. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call.
+
+In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question:
+- it fixes the `patch` and `plan` findings;
+- it sets the `defer` findings to later;
+- it decides the `intent` findings itself.
+
+It asks you about `medium` and `high` findings and about the PR's comments, as before. The report at the end lists each decision with no question.
 
 | Set | plan | build | review | fix | record |
 |---|---|---|---|---|---|
@@ -96,6 +107,7 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 | `plan.md`, `tasks.md` | What changes where; the phases and their tasks |
 | `review/`, `reports/` | Review rounds and their findings; the evidence of test runs and checks |
 | `record.md`, `description.md` | The outcome; the PR description |
+| `questions.md` | The questions of a step that waits for you |
 | `state.md`, `log.md` | The state as a table; one line per step start and end |
 
 `state.md` is for you to read. The plugin computes the state from the other files and git on every call.

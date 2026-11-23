@@ -6,6 +6,8 @@ This step finds and judges; it changes no code and asks for no decisions on find
 
 Stages and the files that close each (rule 12): 1 `review/<repo>.diff` and `<repo>.reviewed.next`; 2 one report per reviewer of the round: `review/edge-cases.md` and `review/verification-gaps.md`, and in a round that runs them `review/simplicity.md` and `review/conventions.md`; 3 the round's heading and rows in `review/triage.md`, then `review.sh done`. A `review:` line saying that a round is started names the round and the reports it has: when it lists every report the round needs (round 1: all four), go to step 3 with them; when it lists fewer, launch only the reviewers whose report is missing (step 1's files are still this round's); when the code changed after it, start at step 1. `review/` here is `<ctx>/review/`.
 
+A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16). On `asks: review`, the note answers the question of step 1: act on it first.
+
 1. Write the round's material:
 
    ```bash

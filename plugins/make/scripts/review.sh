@@ -8,6 +8,9 @@
 #   review.sh rows <ctx> r<round> <#>... [r<round> <#>...]             those rows whole
 #   review.sh decide <ctx> <decision> r<round> <#>... [...]            sets the decision cell of those rows
 #   review.sh fixcell <ctx> <fix> r<round> <#>... [...]                sets their fix cell (another option was chosen)
+#   review.sh low <ctx>                                                the low rows of review rounds with no decision:
+#                                                                      patch and plan get fix now, defer gets later;
+#                                                                      logs the note of each row that it sets
 # <ctx> is the task's folder, <workspace>/context/<task>. <repo> is a repo: line's path (. is the workspace itself);
 # <base> only when the task branched from another ref than origin/HEAD.
 #
@@ -68,11 +71,11 @@ rowlib='
     return sprintf("r%d #%s [%s] %s, %s: %s: %s%s", round, c[1], (c[7] == "" ? "no decision" : c[7]), cut(c[5], 30), cut(c[6], 30), cut(c[2], 110), cut(c[4], 170), (c[8] ~ /^carried/ ? " (carried)" : ""))
   }'
 
-if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ]; then
+if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mode" = low ]; then
   out="${1%/}/review"
   [ "$#" -gt 0 ] && shift
   [ -f "$out/triage.md" ] || { echo "$mode: no review/triage.md"; exit 0; }
-  if [ "$mode" != rows ]; then text=$1; [ "$#" -gt 0 ] && shift; fi
+  if [ "$mode" = decide ] || [ "$mode" = fixcell ]; then text=$1; [ "$#" -gt 0 ] && shift; fi
   sel= cur=
   for a in "$@"; do
     case "$a" in
@@ -83,10 +86,10 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ]; then
     esac
   done
   if [ "$mode" != rows ]; then
-    [ -n "$sel" ] || { echo "usage: review.sh $mode <ctx> <text> r<round> <#>... [r<round> <#>...]"; exit 0; }
+    [ -n "$sel" ] || [ "$mode" = low ] || { echo "usage: review.sh $mode <ctx> <text> r<round> <#>... [r<round> <#>...]"; exit 0; }
     col=7; [ "$mode" = fixcell ] && col=9
-    new="$out/.triage.$$"
-    if VAL="$text" awk -v sel="$sel " -v new="$new" -v col="$col" -v mode="$mode" "$rowlib"'
+    new="$out/.triage.$$" notes="$out/.notes.$$"
+    if VAL="$text" awk -v sel="$sel " -v new="$new" -v notes="$notes" -v col="$col" -v mode="$mode" "$rowlib"'
       function setcell(line, k, val,    i, ch, n, prev, from, to) {
         n = 0; prev = ""; from = 0; to = 0
         for (i = 1; i <= length(line); i++) {
@@ -98,7 +101,18 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ]; then
       }
       BEGIN { val = ENVIRON["VAL"]; gsub(/\|/, "\\|", val) }
       /^## [0-9]/ { heading($0) }
-      /^\|[ ]*[0-9]+[ ]*\|/ {
+      /^\|[ ]*[0-9]+[ ]*\|/ && mode == "low" {
+        if ((kind == "full" || kind == "delta") && cells($0) >= 8 && c[5] == "low" && c[7] == "") {
+          v = c[6] ~ /^(patch|plan)/ ? "fix now" : (c[6] ~ /^defer/ ? "later" : "")
+          if (v != "") {
+            $0 = setcell($0, 7, v); cells($0); print brief(); changed++
+            r = c[6]; sub(/[^a-z].*$/, "", r)
+            printf "no question: r%d #%s low %s: %s%s\n", round, c[1], r, v, (v == "later" ? " — route defer, the review step wrote it to deferred.md" : "") > notes
+          }
+          else if (c[6] ~ /^intent/) { print "to decide: " brief(); asked++ }
+        }
+      }
+      /^\|[ ]*[0-9]+[ ]*\|/ && mode != "low" {
         if (cells($0) >= (col == 9 ? 9 : 8) && index(sel, " " round ":" c[1] " ")) {
           $0 = setcell($0, col, val); cells($0); print brief(); if (col == 9) print "  fix: " c[9]
           hit[round ":" c[1]] = 1; changed++
@@ -108,10 +122,16 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ]; then
       END {
         n = split(sel, want, " ")
         for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "%s: no row r%s #%s in review/triage.md\n", mode, w[1], w[2] }
+        if (mode == "low" && !changed && !asked) print "low: no low row of a review round without a decision"
         exit !changed
       }' "$out/triage.md"; then mv -f "$new" "$out/triage.md"
+      # each note in the same call as its decision: a step agent that fails between two calls would lose the notes
+      [ -f "$notes" ] && while IFS= read -r note; do
+        "$here/step.sh" note "${out%/review}" "$note" >/dev/null || echo "low: the note was not logged: $note"
+      done < "$notes"
     else rm -f "$new"
     fi
+    rm -f "$notes"
     exit 0
   fi
   awk -v sel="$sel " -v dir="$out" "$rowlib"'
@@ -158,7 +178,7 @@ feature=${1%/} work=${2%/}
 case "$mode" in
   round) want=$3 base=$4; [ "$#" -ge 4 ] && shift 4 ;;
   refresh|pending) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
-  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh <workspace> <ctx> <base|-> <repo>... | done <ctx> | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>..."; exit 0 ;;
+  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh <workspace> <ctx> <base|-> <repo>... | done <ctx> | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx>"; exit 0 ;;
 esac
 [ "$base" = - ] && base=
 [ -d "$feature" ] && [ -n "$work" ] && [ "$#" -gt 0 ] || { echo "review.sh: give the workspace, the task folder and the repos"; exit 0; }
