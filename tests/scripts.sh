@@ -732,9 +732,7 @@ check "spec coverage agent: no numbered requirements" 'No numbered requirements 
 check "spec coverage agent: the credit line" 'Adapted from mattpocock/skills abeeaf9 (MIT, Copyright (c) 2026 Matt Pocock): skills/engineering/code-review/SKILL.md, the Spec sub-agent.'
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$A/spec-coverage.md" 2>&1)
 check_line "spec coverage agent: named spec-coverage" 'name: spec-coverage'
-check_line "spec coverage agent: on opus" 'model: opus'
-check_line "spec coverage agent: effort high" 'effort: high'
-for a in diff-reviewer edge-case-hunter verification-gap; do
+for a in diff-reviewer edge-case-hunter verification-gap spec-coverage; do
   out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$A/$a.md" 2>&1)
   check_line "$a agent: on opus" 'model: opus'
   [ "$a" = diff-reviewer ] || check_line "$a agent: effort high" 'effort: high'
