@@ -162,6 +162,9 @@ out=$("$S/resolve.sh" "$F"); check "next fix" "next: fix"; check "row listed" "r
 out=$("$S/review.sh" rows "$C" r1 1); check "row whole" "claim: zero is special-cased | odd"
 out=$("$S/review.sh" decide "$C" "fix now" r1 1); check "decide" "r1 #1 [fix now]"
 out=$("$S/resolve.sh" "$F"); check "fix now counted" "1 finding(s) decided fix now"
+out=$("$S/review.sh" decide "$C" "did not hold 2026-11-24: TestAdd fails after the change" r1 1); check "decide: a failed proof" "r1 #1 [did not hold 2026-11-24: TestAdd fails after the change]"
+out=$("$S/resolve.sh" "$F"); check "a failed proof closes its row" "next: record"
+out=$("$S/review.sh" rows "$C"); check_not "a failed proof: rows leaves out its row" "r1 #1"
 "$S/review.sh" decide "$C" "fixed 2026-11-19 abc1234" r1 1 >/dev/null
 out=$("$S/resolve.sh" "$F"); check "next record" "next: record"
 
@@ -733,6 +736,15 @@ check "spec coverage agent: Out of scope" 'A hunk that does what Out of scope ex
 check "spec coverage agent: a file the build evidence explains" 'A file outside plan.md that `reports/build.md` explains is a finding only when its reason serves no requirement.'
 check "spec coverage agent: no numbered requirements" 'No numbered requirements in spec.md: nothing to check.'
 check "spec coverage agent: the credit line" 'Adapted from mattpocock/skills abeeaf9 (MIT, Copyright (c) 2026 Matt Pocock): skills/engineering/code-review/SKILL.md, the Spec sub-agent.'
+out=$(cat "$S/../agents/diff-reviewer.md" 2>&1)
+check "diff reviewer agent: confirm before a report" 'Before you report code as unneeded or repeated, confirm that no caller, no requirement and no test needs it. Cite the lines that show it. If you cannot cite them, report no finding.'
+check "diff reviewer agent: a test of the task's change is not a need" "If you cannot cite them, report no finding. Do not count a test that the task's change adds as a need. Only a test that was there before the task's change counts."
+check "diff reviewer agent: never-cut code" 'Report no finding that removes or weakens validation at a trust boundary, error handling that prevents data loss, security code or accessibility code.'
+check "diff reviewer agent: the concrete cost" 'Name the concrete cost of each finding. A style preference with no cost is no finding.'
+check "diff reviewer agent: the limit is the lens" 'report every issue of your lens that you can cite evidence for.'
+check "diff reviewer agent: the credit line" 'The rules under "For the simplicity lens" are adapted from DietrichGebert/ponytail ebd8654 (MIT, Copyright (c) 2026 DietrichGebert)'
+check "diff reviewer agent: no evidence, no finding" 'No evidence, no finding.'
+check "diff reviewer agent: a duplicate names the other place" 'code that repeats what the repo or the change already has: name the other place;'
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../agents/spec-coverage.md" 2>&1)
 check_line "spec coverage agent: named spec-coverage" 'name: spec-coverage'
 for a in diff-reviewer edge-case-hunter verification-gap spec-coverage; do
@@ -740,6 +752,24 @@ for a in diff-reviewer edge-case-hunter verification-gap spec-coverage; do
   check_line "$a agent: on opus" 'model: opus'
   [ "$a" = diff-reviewer ] || check_line "$a agent: effort high" 'effort: high'
 done
+
+# not a script: the coding rules text
+out=$(cat "$S/../skills/apply_coding_rules/SKILL.md" 2>&1)
+check_line "coding rules: never cut" '**Never cut**:'
+check_line "coding rules: never cut, the condition first" '- When you write the minimum code, do not cut these items:'
+check_line "coding rules: never cut validation" '  - validation at a trust boundary;'
+check_line "coding rules: never cut error handling" '  - error handling that prevents data loss;'
+check_line "coding rules: never cut security" '  - security;'
+check_line "coding rules: never cut accessibility" '  - accessibility;'
+check_line "coding rules: never cut what the user asked for" '  - anything that the user asked for.'
+check_line "coding rules: moved code keeps its checks" '- Code that you move or merge keeps its error handling and its validation.'
+check_line "coding rules: a check, not its copy" '- The rule keeps a check, not its copy. A check that runs twice can become one run, when a test shows that the behavior stays the same.'
+check_line "coding rules: the standard library first" '- Use the standard library or the platform first, unless the project has its own.'
+check_line "coding rules: no dependency for a few lines" '- Do not add a dependency for a few lines.'
+check_line "coding rules: a comment only for a why" '- Write a comment only for a why that the code cannot show.'
+check_line "coding rules: the option correct on the edge cases" '- Between two options of the same size, take the one that is correct on the edge cases.'
+check "coding rules: the credit line" 'adapted from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) ebd8654 (MIT, Copyright (c) 2026 DietrichGebert): skills/ponytail/SKILL.md.'
+check_line "coding rules: the test-first rule stays" '- Write a failing test that states the expected behavior, run it, and confirm it fails for the right reason.'
 
 # not a script: the task skill's text, which no script runs
 out=$(cat "$S/../skills/task/SKILL.md")
@@ -862,13 +892,18 @@ check_not "README: no four rounds" 'four rounds'
 check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to five reviewers.'
 check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
 check "README: the mattpocock/skills source" '| [mattpocock/skills](https://github.com/mattpocock/skills) | commit abeeaf9 | MIT, Copyright (c) 2026 Matt Pocock |'
+check "README: the DietrichGebert/ponytail source" '| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | commit ebd8654 | MIT, Copyright (c) 2026 DietrichGebert |'
 check "README: ten agents" 'the ten agents the steps launch'
 check_not "README: not nine agents" 'the nine agents'
 out=$(cat "$S/../NOTICE.md")
 check "NOTICE: the mattpocock/skills row" '[mattpocock/skills](https://github.com/mattpocock/skills), commit abeeaf9: `skills/engineering/code-review/SKILL.md`, the Spec sub-agent | MIT, Copyright (c) 2026 Matt Pocock: `licenses/mattpocock-skills-LICENSE.txt` |'
+check "NOTICE: the DietrichGebert/ponytail row" '[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), commit ebd8654: `skills/ponytail/SKILL.md` and `skills/ponytail-review/SKILL.md` | MIT, Copyright (c) 2026 DietrichGebert: `licenses/ponytail-LICENSE.txt` |'
 out=$(head -n 3 "$S/../licenses/mattpocock-skills-LICENSE.txt" 2>&1)
 check_line "license copy: MIT" 'MIT License'
 check_line "license copy: the copyright" 'Copyright (c) 2026 Matt Pocock'
+out=$(head -n 3 "$S/../licenses/ponytail-LICENSE.txt" 2>&1)
+check_line "ponytail license copy: MIT" 'MIT License'
+check_line "ponytail license copy: the copyright" 'Copyright (c) 2026 DietrichGebert'
 out=$(ls "$S/../agents"/*.md | wc -l | tr -d ' ')
 check_line "agents: ten files, as the README says" '10'
 out=$(cat "$S/../skills/task/steps/start.md")
@@ -906,6 +941,27 @@ check "fix step: no how question for a low row" 'In auto mode, a `low` row of a 
 check "fix step: no OK for a low plan row" 'In auto mode, a `low` `plan` row of a review round needs no OK: update them and name the change in the report.'
 check "fix step: a bigger fix still stops" 'This is also true for a row that `review.sh low` decided.'
 check "fix step: the report lists the decisions" 'List each decision with no question: the row, its grade and its decision, and for `later` and `leave` also why.'
+check "fix step: the removal fix bullet" '**A removal fix.** A removal fix removes, merges or narrows a check, a guard, a validation, a fallback, error handling or a branch. Such a fix needs a proof, also for a row that auto mode decided:'
+check "fix step: the proof is only for a fix that claims to keep the behavior" 'the proof is only for a fix that claims to keep the behavior: a simplification, a duplicate or unneeded code.'
+check "fix step: a fix that must change the behavior gets no proof" 'A fix that must change the behavior gets no proof.'
+check "fix step: a fix that must change the behavior gets a failing test first" 'For such a fix, write a failing test first, as the first bullet of step 2 says;'
+check "fix step: a fix that must change the behavior also drives an input that stays" 'the failing test of such a fix also drives one input whose result must stay the same.'
+check "fix step: the example of an input that stays" 'An example is an input that the guard rejects for a good reason, such as an empty value.'
+check "fix step: the assertion for the input that stays holds before and after" 'Before and after the change, the assertion for that input holds;'
+check "fix step: the input that stays is a separate test case" 'Put that input in a separate test case, so that its assertion also runs before the change.'
+check "fix step: the test of each input before the change" 'before the change, write a test that drives each input that the removed code acts on. Run it: it passes.'
+check "fix step: a test that fails before the change is corrected" 'When it fails, correct the test, not the code;'
+check "fix step: the shasum of each file before the change" 'note the `shasum` of each file that the change will edit. Then make the change.'
+check "fix step: the same test after the change" 'make the change. Then run the same test again: it passes, so the fix keeps the behavior;'
+check "fix step: a failed proof, the finding did not hold" 'when it fails after the change, the finding did not hold.'
+check "fix step: a failed proof restores the code, checks its shasum, deletes a new test file and makes no commit" 'Restore the code with Edit. Then check that the `shasum` of each file is the same as before the change. Remove the test with Edit. If the proof created the test file, delete that file. Make no commit.'
+check "fix step: a failed proof decides every row of the session and asks the user with auto mode off" 'with auto mode off, run `<scripts>/review.sh decide "<ctx>" "did not hold <date>: <the test> fails after the change" r<n> <k>...`, the carried copies of the rows included. Then ask the user, after rule 16: leave the row so, or fix it another way.'
+check "fix step: a failed proof is recorded in build.md with cat >>" 'Append the test, its two runs and the failing line to `reports/build.md` under a `## Review fix, <date>` heading. Append with `cat >>` and without reading the file.'
+check "fix step: another way after a failed proof" 'For another way, set `fix now` again with `review.sh decide`. Then write the way with `review.sh fixcell`.'
+check "fix step: a failed proof in auto mode asks nothing" 'in auto mode, ask nothing: the finding counts as wrong, and nobody does it.'
+check "fix step: one note per row of a failed proof in the same Bash call as its decision" 'Run the same `review.sh decide` and a `<scripts>/step.sh note "<ctx>" "no question: r<n> #<k> <verdict> <route>: did not hold — <the test>"` for each of this session'"'"'s rows in one Bash call.'
+check "fix step: after a failed proof in auto mode, the report" 'Then go on with step 4.'
+check "fix step: a failed proof is the exception to the stop" 'A failed proof of a removal fix is the exception: the bullet **A removal fix** gives its outcome.'
 for f in spec plan build review fix record; do
   out=$(cat "$S/../skills/task/steps/$f.md")
   check "$f step: a question goes to questions.md" 'goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).'
@@ -921,6 +977,11 @@ out=$(cat "$S/../skills/task/steps/review.md")
 check "review step: the note answers step 1" 'On `asks: review`, the note answers the question of step 1: act on it first.'
 out=$(cat "$S/../skills/task/steps/build.md")
 check "build step: a deviation stops for the user" 'If the code has to differ from spec.md or plan.md, stop and say what and why.'
+check "build step: a guard or a branch starts the mutation step" 'When the phase adds a comparison, a limit, money, a security check, a guard or a branch, test the tests first'
+check "build step: the deletion is a mutation" '(flip it, move the bound by one, or delete a guard or a branch)'
+check "build step: a new guard is deleted" 'When the phase adds a guard (an early return or an error on a condition) or a branch, one of the mutations deletes it.'
+check "build step: a mutation that does not compile is not caught" 'A mutation that does not compile is not caught: make it compile, for example with `_ = err` in Go, and run the test again.'
+check "build step: at most three mutations" 'for at most three new'
 out=$(cat "$S/../skills/task/steps/fix.md")
 check "fix step: the decision on the open rows is asked" 'ask once which to fix now, which later and which to leave as is'
 out=$(cat "$S/../skills/task/steps/review.md")
@@ -933,6 +994,23 @@ check_not "review step: not on the session's model" "they run on the session's m
 check "review step: spec coverage in the first refs.sh call" 'with `simplicity.md`, `conventions.md` and `spec-coverage.md` in a round that ran them'
 check "review step: spec coverage in the reviewers: line" '`reviewers: simplicity <n>, conventions <n>, edge cases <n>, verification gaps <n>, spec coverage <n>`: the findings each returned, `not run`, or `not in this round`'
 check "review step: spec coverage, only its Findings count" 'In `spec-coverage.md`, only the lines under `## Findings` are findings. The `## Requirements` lines are evidence for the verdicts. The line `No numbered requirements in spec.md: nothing to check.` is no finding.'
+check "review step: judge the fix of a removal" 'Judge the problem, not the proposed fix, except for a removal fix (below).'
+check "review step: the removal fix bullet" '**A removal fix.** A removal fix removes, merges or narrows one of these items:'
+for k in 'a check;' 'a guard;' 'a validation;' 'a fallback;' 'error handling;' 'a branch.'; do
+  check_line "review step: the removal fix kind $k" "     - $k"
+done
+check "review step: judge a removal fix" 'If a finding has the verdict `high`, `medium` or `low` and a removal fix, judge the fix too.'
+check "review step: fix keeps the behavior" '`fix keeps the behavior`, and for each input that the removed code acts on, the lines that handle it after the change;'
+check "review step: fix not shown safe" '`fix not shown safe`, and the input that the fix can change.'
+check "review step: not shown safe is never patch" 'A removal fix with `fix not shown safe` is never `patch`.'
+check "review step: outside input is never dropped as low" 'Never drop as `low` a finding about input from outside the system'
+check "review step: the verdicts stay" '`high` (intolerable), `medium` (tolerable), `low` (cosmetic): the bad outcome is real'
+check "review step: the false verdict stays" '`false`: it does not happen at that place; say what disproves it;'
+check "review step: the maybe-false verdict stays" '`maybe-false`: the code leaves it open; say what would settle it.'
+check "review step: the patch route stays" '`patch`: caused by this change; its smallest fix is trivial, adds no public surface and guards no state you did not show reachable.'
+check "review step: the plan route stays" '`plan`: caused by this change, and spec.md, plan.md or tasks.md should have prevented it'
+check "review step: the intent route stays" '`intent`: the task does not settle it'
+check "review step: the defer route stays" '`defer`: not caused by this change'
 out=$(cat "$S/../skills/task/steps/record.md")
 check "record step: the squash is asked" 'ask the user whether to squash now and for the commit message (rule 4: this one needs the question)'
 

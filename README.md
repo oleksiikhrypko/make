@@ -143,3 +143,4 @@ The plugin builds on these projects; [plugins/make/NOTICE.md](plugins/make/NOTIC
 | [BMAD-METHOD](https://github.com/bmad-code-org/BMAD-METHOD) | commit 022be93 | MIT, Copyright (c) 2025 BMad Code, LLC | The `edge-case-hunter` and `verification-gap` agents are adapted from its review prompts. |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | commit abeeaf9 | MIT, Copyright (c) 2026 Matt Pocock | The `spec-coverage` agent is adapted from the Spec sub-agent of its `code-review` skill. |
 | [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | main | MIT | Guidelines 1, 2, 4 and 6 of `apply_coding_rules`. |
+| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | commit ebd8654 | MIT, Copyright (c) 2026 DietrichGebert | The never-cut list and four rules of `apply_coding_rules`, and the rules of the simplicity lens of the `diff-reviewer` agent. |

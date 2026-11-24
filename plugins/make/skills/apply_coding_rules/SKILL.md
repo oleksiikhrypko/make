@@ -7,6 +7,8 @@ license: MIT
 
 The four base guidelines (1, 2, 4 and 6) come from [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (MIT); 3 and 5 are this package's own.
 
+The four rules at the end of the list of guideline 2 and its **Never cut** paragraph are adapted from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) ebd8654 (MIT, Copyright (c) 2026 DietrichGebert): skills/ponytail/SKILL.md.
+
 # Activation
 
 **Do nothing until the user gives an explicit task.**
@@ -44,6 +46,20 @@ Before implementing:
 - No "flexibility" or "configurability" that wasn't requested.
 - No error handling for impossible scenarios.
 - If you write 200 lines and it could be 50, rewrite it.
+- Use the standard library or the platform first, unless the project has its own.
+- Do not add a dependency for a few lines.
+- Write a comment only for a why that the code cannot show.
+- Between two options of the same size, take the one that is correct on the edge cases.
+
+**Never cut**:
+- When you write the minimum code, do not cut these items:
+  - validation at a trust boundary;
+  - error handling that prevents data loss;
+  - security;
+  - accessibility;
+  - anything that the user asked for.
+- Code that you move or merge keeps its error handling and its validation.
+- The rule keeps a check, not its copy. A check that runs twice can become one run, when a test shows that the behavior stays the same.
 
 Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
 
