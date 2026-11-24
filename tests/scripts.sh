@@ -724,6 +724,8 @@ check "spec coverage agent: one line per requirement" '`R<n> — <delivered | in
 check "spec coverage agent: delivered needs a test of the acceptance" '`delivered`: code and a test that asserts the acceptance.'
 check "spec coverage agent: in part names the absent part" '`in part`: name the absent part'
 check "spec coverage agent: the finding line" '`file:line — <in part | absent | outside spec> —'
+check "spec coverage agent: proof with whole paths" 'proof: <path:line or path:from-to, at most 4, the spec.md line of the R among them>`'
+check_not "spec coverage agent: no bare spec.md in proof" 'proof: <spec.md:line'
 check "spec coverage agent: the final message" '`<n> findings: <path>`'
 check "spec coverage agent: not the work of the other reviewers" 'You do not hunt for bugs, trace edge cases or judge style'
 check "spec coverage agent: outside the spec" 'no requirement, no Decision line and no task of tasks.md asks for'
