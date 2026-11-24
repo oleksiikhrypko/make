@@ -1,6 +1,7 @@
 ---
 name: verification-gap
 description: Finds behavior a change altered that could break later without any test failing; a reviewer of the review step of /make:task. Changes nothing but its report.
+model: opus
 effort: high
 ---
 

@@ -68,7 +68,7 @@ It asks you about `medium` and `high` findings and about the PR's comments, as b
 
 With "Edit each value", it asks one question per step, with the current value first.
 
-The review line sets the model and the effort of the agent that runs the review step and its triage. `make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.
+The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap` and `make:spec-coverage` run at their own effort, high.
 
 The values go to `context/<task>/options`, a file that you can read and edit. Here it has the Normal values:
 
@@ -92,7 +92,7 @@ The run stops:
 
 To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix or record.
 
-It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to four reviewers.
+It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to five reviewers.
 
 This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 
@@ -121,7 +121,7 @@ The page goes to `context/show/<name>/index.html`. `<name>` is the task's id for
 
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the nine agents the steps launch, `scripts/` the shell scripts behind them.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the ten agents the steps launch, `scripts/` the shell scripts behind them.
 - `tests/scripts.sh`: runs the scripts against a throwaway git project.
 
 ## Status
@@ -141,4 +141,5 @@ The plugin builds on these projects; [plugins/make/NOTICE.md](plugins/make/NOTIC
 | [GitHub Spec Kit](https://github.com/github/spec-kit) | specify-cli 1.1.3 | MIT, Copyright GitHub, Inc. | The plan and tasks templates are adapted from its templates. The flow used to run its `speckit-*` skills and no longer does. |
 | [feature-dev](https://github.com/anthropics/claude-plugins-official) plugin | 1.0.1 | Apache-2.0, Anthropic | The `code-explorer` agent, copied unchanged. |
 | [BMAD-METHOD](https://github.com/bmad-code-org/BMAD-METHOD) | commit 022be93 | MIT, Copyright (c) 2025 BMad Code, LLC | The `edge-case-hunter` and `verification-gap` agents are adapted from its review prompts. |
+| [mattpocock/skills](https://github.com/mattpocock/skills) | commit abeeaf9 | MIT, Copyright (c) 2026 Matt Pocock | The `spec-coverage` agent is adapted from the Spec sub-agent of its `code-review` skill. |
 | [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | main | MIT | Guidelines 1, 2, 4 and 6 of `apply_coding_rules`. |

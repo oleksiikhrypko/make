@@ -1,7 +1,7 @@
 ---
 name: diff-reviewer
 description: Reviews a change through the one lens its brief names, simplicity or conventions, and reports every issue it can cite evidence for; a reviewer of the review step of /make:task. Changes nothing but its report.
-model: sonnet
+model: opus
 ---
 
 # One lens on a change

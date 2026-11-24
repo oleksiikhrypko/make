@@ -92,7 +92,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
 | `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers; then auto mode: yes or no, and the set |
 | `plan` | `plan.md`: what changes where; `tasks.md`: phases of test-first tasks; a check agent verifies both at the code | a changed decision |
 | `build <N>` | one phase of `tasks.md` test first, its evidence in `reports/build.md`, then a wip commit | a deviation from the plan |
-| `review` | round 1: four reviewers on the whole change; later rounds: two on the commits no round has reviewed; one verdict per finding in `review/triage.md`; no code changes, no decisions on findings | a base that moved on: merge, rebase or neither |
+| `review` | round 1: five reviewers on the whole change; later rounds: two on the commits no round has reviewed; one verdict per finding in `review/triage.md`; no code changes, no decisions on findings | a base that moved on: merge, rebase or neither |
 | `fix` | one finding per session: the user's decision on the open rows, then one row, a failing test first, as a wip commit | the decision |
 | `record` | `record.md`, the outcome; the PR description; on the user's word the wip commits squashed into one | the squash |
 | `pr` | shows the description and offers to push the branch and open the PR or MR | always |
@@ -109,7 +109,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
    | Normal | opus high | opus high | opus xhigh | opus high | opus medium |
    | Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |
 
-   The review line sets the model and the effort of the agent that runs the review step and its triage. `make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet. Say so in the offer.
+   The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap` and `make:spec-coverage` run at their own effort, high. Say so in the offer.
    - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. The set answer is not used. The limit answer is also not used. Then end as rule 3 says.
    - On yes and a set: write the lines of that set and the `review_rounds` line to `<ctx>/options` in the form below. Then start the run (item 3) in this call.
    - On yes and an "Other" answer to the set: go on as "Edit each value". When its text names a set, the values of that set are the current values. When its text names valid values, they replace the current values of their steps. A valid value that names no step changes no current value.
