@@ -928,7 +928,7 @@ check "review step: every reviewer on opus" 'Every reviewer runs on opus, as its
 check_not "review step: not on the session's model" "they run on the session's model, the user's choice for this step"
 check "review step: spec coverage in the first refs.sh call" 'with `simplicity.md`, `conventions.md` and `spec-coverage.md` in a round that ran them'
 check "review step: spec coverage in the reviewers: line" '`reviewers: simplicity <n>, conventions <n>, edge cases <n>, verification gaps <n>, spec coverage <n>`: the findings each returned, `not run`, or `not in this round`'
-check "review step: spec coverage, only its Findings count" 'In `spec-coverage.md`, only the lines under `## Findings` are findings: the `## Requirements` lines are evidence for the verdicts, and the line `No numbered requirements in spec.md: nothing to check.` is no finding.'
+check "review step: spec coverage, only its Findings count" 'In `spec-coverage.md`, only the lines under `## Findings` are findings. The `## Requirements` lines are evidence for the verdicts. The line `No numbered requirements in spec.md: nothing to check.` is no finding.'
 out=$(cat "$S/../skills/task/steps/record.md")
 check "record step: the squash is asked" 'ask the user whether to squash now and for the commit message (rule 4: this one needs the question)'
 
