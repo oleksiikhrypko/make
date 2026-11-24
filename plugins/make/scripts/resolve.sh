@@ -330,23 +330,28 @@ if [ -n "$rnext" ]; then
   next=$rnext
 fi
 if [ "$(option auto "$ctx")" = true ]; then
-  steps= bad=()
+  steps= bad=() valid=
   for s in plan build review fix record; do
     read -r m e _ <<< "$(option "$s" "$ctx")"
     steps="$steps, $s ${m:-none} ${e:-none}"
     case "$m" in sonnet|opus|haiku|fable) ;; *) bad+=("$s model ${m:-none}; the models are sonnet, opus, haiku and fable") ;; esac
     case "$e" in low|medium|high|xhigh|max) ;; *) bad+=("$s effort ${e:-none}; the efforts are low, medium, high, xhigh and max") ;; esac
   done
-  echo "auto: on (${steps#, })"
+  limit=$(option review_rounds "$ctx")
+  case "$limit" in
+    [0-9]|[0-9][0-9]) valid=1 ;;
+    *) bad+=("review_rounds ${limit:-none}; review_rounds is a whole number from 0 to 99") ;;
+  esac
+  echo "auto: on (${steps#, }, review rounds ${limit:-none})"
   for b in "${bad[@]}"; do echo "auto: stop: options has a bad value: $b"; done
   case "$next" in
     plan|"build "*|review|"review full"|fix|record|"none: "*) ;;
     *) echo "auto: stop: $next runs by hand; auto mode runs plan, build, review, fix and record" ;;
   esac
   # a started round is one the user already agreed to
-  if [ "${reviews:-0}" -ge 4 ] && ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1 &&
+  if [ -n "$valid" ] && [ "${reviews:-0}" -ge "$limit" ] && ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1 &&
      case "$next" in review|"review full") true ;; *) false ;; esac; then
-    echo "auto: ask: $reviews review rounds ran, and auto mode runs 4 without a question; ask the user before one more"
+    echo "auto: ask: $reviews review rounds ran, and auto mode runs $limit without a question; ask the user before one more"
     awk '/^## [0-9]/ { cur = 0
                        if (match($0, /\(round [0-9]+, (full|delta)\)/)) { cur = ++k; name[k] = substr($0, RSTART + 1, RLENGTH - 2) }
                        next }
