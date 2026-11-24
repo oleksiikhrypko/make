@@ -92,7 +92,7 @@ The run stops:
 
 To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix or record.
 
-It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to four reviewers.
+It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to five reviewers.
 
 This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 

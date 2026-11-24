@@ -154,8 +154,8 @@ check "round 1" "round 1: full (first round)"
 [ ! -e "$C/review/app.symbols" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: a map of changed names that an earlier version left is still in review/"; }
 [ -s "$C/review/app.diff" ] && [ -f "$C/review/app.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: round files"; }
 out=$("$S/resolve.sh" "$F"); check "round started" "review: round 1 is started and its triage is not written; this round's reports: none"
-for r in simplicity conventions edge-cases verification-gaps; do echo 'No findings.' > "$C/review/$r.md"; done
-out=$("$S/resolve.sh" "$F"); check "round's reports" "this round's reports: simplicity.md conventions.md edge-cases.md verification-gaps.md"
+for r in simplicity conventions edge-cases verification-gaps spec-coverage; do echo 'No findings.' > "$C/review/$r.md"; done
+out=$("$S/resolve.sh" "$F"); check "round's reports" "this round's reports: simplicity.md conventions.md edge-cases.md verification-gaps.md spec-coverage.md"
 printf '# Review triage\n\n## 2026-11-19 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 1, verification gaps 0\ncommits: the whole change\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | app/calc.go:4 (Add) | edge cases | zero is special-cased \\| odd | medium | patch |  | app/calc.go:4 | drop the branch |\n' > "$C/review/triage.md"
 "$S/review.sh" done "$C"
 out=$("$S/resolve.sh" "$F"); check "next fix" "next: fix"; check "row listed" "r1 #1 [no decision] medium, patch: app/calc.go:4 (Add)"
@@ -742,6 +742,7 @@ check "task skill: the Normal set" '| Normal | opus high | opus high | opus xhig
 check "task skill: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
 check "task skill: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
 check "task skill: the reviewers' values" '`make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.'
+check "task skill: five reviewers in round 1" 'round 1: five reviewers on the whole change'
 check "task skill: the offer asks three questions in one call" 'one AskUserQuestion call with three questions'
 check_line "task skill: the form has review_rounds" '     review_rounds: 4'
 check "task skill: a bad review_rounds asks for a whole number" 'for `review_rounds` a whole number from 0 to 99'
@@ -850,7 +851,7 @@ check "README: the default limit" '4 by default'
 check "README: 0 asks before every round" '0 asks before every round'
 check_not "README: no fifth round" 'before the fifth and each later review round'
 check_not "README: no four rounds" 'four rounds'
-check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to four reviewers.'
+check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to five reviewers.'
 check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
 out=$(cat "$S/../skills/task/steps/start.md")
 check "start: reads the earlier plan lines" 'earlier plan:'
@@ -906,6 +907,12 @@ out=$(cat "$S/../skills/task/steps/fix.md")
 check "fix step: the decision on the open rows is asked" 'ask once which to fix now, which later and which to leave as is'
 out=$(cat "$S/../skills/task/steps/review.md")
 check "review step: a base that moved on is asked" 'ask once for all such repos: merge the base into the branch, rebase the branch onto it, or review the branch as it is.'
+check "review step: spec coverage in round 1 only" '**spec coverage**, in round 1 only (a later round when the user asks for it): one `make:spec-coverage` agent.'
+check "review step: spec coverage writes its report" 'Write your report to <ctx>/review/spec-coverage.md.'
+check "review step: spec coverage, round 1 has five reports" '(round 1: all five)'
+check "review step: spec coverage in the first refs.sh call" 'with `simplicity.md`, `conventions.md` and `spec-coverage.md` in a round that ran them'
+check "review step: spec coverage in the reviewers: line" '`reviewers: simplicity <n>, conventions <n>, edge cases <n>, verification gaps <n>, spec coverage <n>`: the findings each returned, `not run`, or `not in this round`'
+check "review step: spec coverage, only its Findings count" 'In `spec-coverage.md`, only the lines under `## Findings` are findings: the `## Requirements` lines are evidence for the verdicts, and the line `No numbered requirements in spec.md: nothing to check.` is no finding.'
 out=$(cat "$S/../skills/task/steps/record.md")
 check "record step: the squash is asked" 'ask the user whether to squash now and for the commit message (rule 4: this one needs the question)'
 

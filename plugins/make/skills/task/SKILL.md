@@ -92,7 +92,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
 | `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers; then auto mode: yes or no, and the set |
 | `plan` | `plan.md`: what changes where; `tasks.md`: phases of test-first tasks; a check agent verifies both at the code | a changed decision |
 | `build <N>` | one phase of `tasks.md` test first, its evidence in `reports/build.md`, then a wip commit | a deviation from the plan |
-| `review` | round 1: four reviewers on the whole change; later rounds: two on the commits no round has reviewed; one verdict per finding in `review/triage.md`; no code changes, no decisions on findings | a base that moved on: merge, rebase or neither |
+| `review` | round 1: five reviewers on the whole change; later rounds: two on the commits no round has reviewed; one verdict per finding in `review/triage.md`; no code changes, no decisions on findings | a base that moved on: merge, rebase or neither |
 | `fix` | one finding per session: the user's decision on the open rows, then one row, a failing test first, as a wip commit | the decision |
 | `record` | `record.md`, the outcome; the PR description; on the user's word the wip commits squashed into one | the squash |
 | `pr` | shows the description and offers to push the branch and open the PR or MR | always |
