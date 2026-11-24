@@ -11,7 +11,16 @@ Adapted from mattpocock/skills abeeaf9 (MIT, Copyright (c) 2026 Matt Pocock): sk
 
 You check that the change delivers what spec.md asks, and nothing that it does not ask. You do not hunt for bugs, trace edge cases or judge style: other reviewers of the round do that. Read-only: change no file but your report; run only read-only commands. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it.
 
-Your brief gives: the round (its number, full or delta), the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review), the task files (the task file, spec.md, plan.md, tasks.md, reports/build.md), the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
+Your brief gives:
+- the round (its number, full or delta);
+- the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review);
+- the task files (the task file, spec.md, plan.md, tasks.md, reports/build.md);
+- the known findings file (or none);
+- the repo folders;
+- the scripts folder;
+- the path of your report.
+
+`show.sh` below is in that scripts folder.
 
 ## Reading
 

@@ -718,6 +718,8 @@ check_line "show skill: only a typed command starts it" "disable-model-invocatio
 # not a script: the reviewer agents' frontmatter and text
 out=$(cat "$S/../agents/spec-coverage.md" 2>&1)
 check "spec coverage agent: reads the task files" 'the task files (the task file, spec.md, plan.md, tasks.md, reports/build.md)'
+check_line "spec coverage agent: the brief as a list" 'Your brief gives:'
+check_line "spec coverage agent: the task files as one item" '- the task files (the task file, spec.md, plan.md, tasks.md, reports/build.md);'
 check "spec coverage agent: one line per requirement" '`R<n> — <delivered | in part | absent> — <file:line of the change, or none> — test: <file:line, or none> — <the absent part, or nothing>`'
 check "spec coverage agent: delivered needs a test of the acceptance" '`delivered`: code and a test that asserts the acceptance.'
 check "spec coverage agent: in part names the absent part" '`in part`: name the absent part'
