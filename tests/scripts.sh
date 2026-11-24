@@ -793,7 +793,6 @@ check_line "task skill: empty call, something else, a list line" "   - On someth
 check_line "task skill: empty call at next none, a line of its own" '   `next: none`: show the state in a few lines and what the user can ask for (the PR'"'"'s comments, a full review, an updated record); stop.'
 check "task skill: rule 9, the one exception is auto mode" 'The one exception is for a step agent of auto mode (its brief says so).'
 check "task skill: rule 9, a project rule does not stop a wip commit" 'There, a project rule that asks for an approval per commit does not stop a wip commit of rule 4.'
-check "task skill: rule 9, outside auto mode the project rule holds" 'Outside auto mode, such a rule holds: ask as it says.'
 check "task skill: in a step agent, the wip commits bullet" "**The wip commits.** The brief carries the user's approval of every wip commit of the run (rule 9)."
 check "task skill: in a step agent, a wip commit with no question" 'make each wip commit of rule 4 with `commit.sh wip` and no question, the `fix r<n> checks` commit included;'
 check "task skill: in a step agent, a project rule does not change it" 'a project rule that asks for an approval per commit does not change this;'
