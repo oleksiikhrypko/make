@@ -715,6 +715,26 @@ out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/.
 check_line "show skill: named show" "name: show"
 check_line "show skill: only a typed command starts it" "disable-model-invocation: true"
 
+# not a script: the reviewer agents' frontmatter and text
+A="$S/../agents"
+out=$(cat "$A/spec-coverage.md" 2>&1)
+check "spec coverage agent: reads the task files" 'the task files (the task file, spec.md, plan.md, tasks.md, reports/build.md)'
+check "spec coverage agent: one line per requirement" '`R<n> — <delivered | in part | absent> — <file:line of the change, or none> — test: <file:line, or none> — <the absent part, or nothing>`'
+check "spec coverage agent: delivered needs a test of the acceptance" '`delivered`: code and a test that asserts the acceptance.'
+check "spec coverage agent: in part names the absent part" '`in part`: name the absent part'
+check "spec coverage agent: the finding line" '`file:line — <in part | absent | outside spec> —'
+check "spec coverage agent: the final message" '`<n> findings: <path>`'
+check "spec coverage agent: not the work of the other reviewers" 'You do not hunt for bugs, trace edge cases or judge style'
+check "spec coverage agent: outside the spec" 'no requirement, no Decision line and no task of tasks.md asks for'
+check "spec coverage agent: Out of scope" 'or that does what Out of scope excludes'
+check "spec coverage agent: a file the build evidence explains" 'A file outside plan.md that `reports/build.md` explains is a finding only when its reason serves no requirement.'
+check "spec coverage agent: no numbered requirements" 'No numbered requirements in spec.md: nothing to check.'
+check "spec coverage agent: the credit line" 'Adapted from mattpocock/skills abeeaf9 (MIT, Copyright (c) 2026 Matt Pocock): skills/engineering/code-review/SKILL.md, the Spec sub-agent.'
+out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$A/spec-coverage.md" 2>&1)
+check_line "spec coverage agent: named spec-coverage" 'name: spec-coverage'
+check_line "spec coverage agent: on opus" 'model: opus'
+check_line "spec coverage agent: effort high" 'effort: high'
+
 # not a script: the task skill's text, which no script runs
 out=$(cat "$S/../skills/task/SKILL.md")
 check "task skill: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
