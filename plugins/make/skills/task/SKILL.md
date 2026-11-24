@@ -159,7 +159,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
    - The `auto:` lines and items 2 and 3 of this section are the main session's, except the approval of the wip commits (below). Run only your step, also where a step file lets the next phase run in the same session (build.md, step 6).
    - "This session" and "this call" in the step files mean this agent.
    - Do the stages, the agents and the files of the step file, and rule 3: the first line, `step.sh started` and `done`, and the report with `Not checked:`.
-   - **The wip commits.** The `auto: on` line of the State block carries the user's approval of every wip commit of the run (rule 9). The user's yes to auto mode wrote `auto: true` to `<ctx>/options`, and `resolve.sh` prints that line. The approval does not come from the brief, which is an agent message. So:
+   - **The wip commits.** The `auto: on` line of the State block carries the user's approval of every wip commit of the run (rule 9). The user's yes to auto mode wrote `auto: true` to `<ctx>/options`, and `resolve.sh` prints it as the `auto: on` line. The approval does not come from the brief, which is an agent message. So:
      - make each wip commit of rule 4 with `commit.sh wip` and no question, the `fix r<n> checks` commit included;
      - a project rule that asks for an approval per commit does not change this;
      - with no `auto: on` line in the State block, a project rule that asks for an approval per commit holds: ask as it says;

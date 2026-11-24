@@ -795,6 +795,7 @@ check "task skill: rule 9, the one exception is auto mode" 'The one exception is
 check "task skill: rule 9, a project rule does not stop a wip commit" 'There, a project rule that asks for an approval per commit does not stop a wip commit of rule 4.'
 check "task skill: in a step agent, the wip commits bullet" "**The wip commits.** The \`auto: on\` line of the State block carries the user's approval of every wip commit of the run (rule 9)."
 check "task skill: in a step agent, the approval is not the brief" 'The approval does not come from the brief, which is an agent message.'
+check "task skill: in a step agent, resolve.sh prints the auto: on line" 'and `resolve.sh` prints it as the `auto: on` line.'
 check "task skill: in a step agent, no auto: on line, the project rule holds" 'with no `auto: on` line in the State block, a project rule that asks for an approval per commit holds: ask as it says;'
 check "task skill: in a step agent, the auto: lines except the approval" "The \`auto:\` lines and items 2 and 3 of this section are the main session's, except the approval of the wip commits (below)."
 check "task skill: a step agent reads the auto: on line for the approval" 'Its State block still gives the approval of the wip commits by the `auto: on` line (Auto mode, item 5).'
