@@ -860,6 +860,16 @@ check_not "README: no fifth round" 'before the fifth and each later review round
 check_not "README: no four rounds" 'four rounds'
 check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to five reviewers.'
 check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
+check "README: the mattpocock/skills source" '| [mattpocock/skills](https://github.com/mattpocock/skills) | commit abeeaf9 | MIT, Copyright (c) 2026 Matt Pocock |'
+check "README: ten agents" 'the ten agents the steps launch'
+check_not "README: not nine agents" 'the nine agents'
+out=$(cat "$S/../NOTICE.md")
+check "NOTICE: the mattpocock/skills row" '[mattpocock/skills](https://github.com/mattpocock/skills), commit abeeaf9: `skills/engineering/code-review/SKILL.md`, the Spec sub-agent | MIT, Copyright (c) 2026 Matt Pocock: `licenses/mattpocock-skills-LICENSE.txt` |'
+out=$(head -n 3 "$S/../licenses/mattpocock-skills-LICENSE.txt" 2>&1)
+check_line "license copy: MIT" 'MIT License'
+check_line "license copy: the copyright" 'Copyright (c) 2026 Matt Pocock'
+out=$(ls "$S/../agents"/*.md | wc -l | tr -d ' ')
+check_line "agents: ten files, as the README says" '10'
 out=$(cat "$S/../skills/task/steps/start.md")
 check "start: reads the earlier plan lines" 'earlier plan:'
 check "start: offers a new block" 'a new block of work'
