@@ -802,6 +802,9 @@ check "task skill: the brief carries the approval of the wip commits" "The user'
 check "task skill: the wip commit note has the no question form" '"no question: wip commit <label> in <repo> — <path:line of the project rule>"'
 check "task skill: rule 4, every other commit needs the question" 'Every other commit still needs the question: a revert, the final squash (`<scripts>/commit.sh squash`), anything by plain `git commit`.'
 check "task skill: rule 4, NOT COMMITTED is reported" '`NOT COMMITTED` from the script: report its reason and go on; never work around it.'
+check "task skill: the offer says that a yes approves the wip commits" 'and its text says: "A yes approves every wip commit of the run."'
+out=$(awk '$0 == "     ```text" {f = 1; next} f && $0 == "     ```" {exit} f' "$S/../skills/task/SKILL.md" | wc -l | tr -d ' ')
+check_line "task skill: the options form has seven lines" '7'
 out=$(cat "$S/../../../README.md")
 check "README: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
 check "README: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
@@ -824,6 +827,7 @@ check "README: 0 asks before every round" '0 asks before every round'
 check_not "README: no fifth round" 'before the fifth and each later review round'
 check_not "README: no four rounds" 'four rounds'
 check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to four reviewers.'
+check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
 out=$(cat "$S/../skills/task/steps/start.md")
 check "start: reads the earlier plan lines" 'earlier plan:'
 check "start: offers a new block" 'a new block of work'

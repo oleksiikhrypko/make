@@ -51,7 +51,7 @@ A step that waits for you writes its questions to `context/<task>/questions.md`.
 
 ## Auto mode
 
-When spec ends, `/make:task` asks whether to go on in auto mode, yes or no, the set of values, and the review round limit. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call.
+When spec ends, `/make:task` asks whether to go on in auto mode, yes or no, the set of values, and the review round limit. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
 
 In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question:
 - it fixes the `patch` and `plan` findings;
