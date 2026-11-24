@@ -32,7 +32,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    - `delivered`: code and a test that asserts the acceptance.
    - `in part`: name the absent part: the code, the test, or a value of the acceptance that no test asserts.
    - `absent`: no changed line does what the `R` asks.
-3. **Outside the spec.** Each hunk that no requirement, no Decision line and no task of tasks.md asks for, or that does what Out of scope excludes, is a finding. Give the spec line that it goes past. A file outside plan.md that `reports/build.md` explains is a finding only when its reason serves no requirement.
+3. **Outside the spec.** Each hunk that no requirement, no Decision line and no task of tasks.md asks for is a finding. A hunk that does what Out of scope excludes is also a finding. Give the spec line that it goes past. A file outside plan.md that `reports/build.md` explains is a finding only when its reason serves no requirement.
 
 ## Evidence
 

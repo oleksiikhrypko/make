@@ -725,7 +725,7 @@ check "spec coverage agent: the finding line" '`file:line — <in part | absent 
 check "spec coverage agent: the final message" '`<n> findings: <path>`'
 check "spec coverage agent: not the work of the other reviewers" 'You do not hunt for bugs, trace edge cases or judge style'
 check "spec coverage agent: outside the spec" 'no requirement, no Decision line and no task of tasks.md asks for'
-check "spec coverage agent: Out of scope" 'or that does what Out of scope excludes'
+check "spec coverage agent: Out of scope" 'A hunk that does what Out of scope excludes is also a finding.'
 check "spec coverage agent: a file the build evidence explains" 'A file outside plan.md that `reports/build.md` explains is a finding only when its reason serves no requirement.'
 check "spec coverage agent: no numbered requirements" 'No numbered requirements in spec.md: nothing to check.'
 check "spec coverage agent: the credit line" 'Adapted from mattpocock/skills abeeaf9 (MIT, Copyright (c) 2026 Matt Pocock): skills/engineering/code-review/SKILL.md, the Spec sub-agent.'
