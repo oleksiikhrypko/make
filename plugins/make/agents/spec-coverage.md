@@ -58,7 +58,7 @@ The report has two sections. `## Requirements` has one line per `R`:
 
 `## Findings` has one line per `in part` or `absent` requirement and per hunk outside the spec:
 
-`file:line — <in part | absent | outside spec> — <the R or the spec line, at most 15 words> — <what the change lacks or adds, at most 15 words> — <the smallest change that settles it> — proof: <path:line or path:from-to, at most 4, the spec.md line of the R among them>`
+`file:line — <in part | absent | outside spec> — <the R or the spec line, at most 15 words> — <what the change lacks or adds, at most 15 words> — <the smallest change that settles it> — proof: <path:line or path:from-to, at most 4, the spec.md line of the R, or the spec line that it goes past, among them>`
 
 For an `absent` requirement, `file:line` is the changed line where the requirement belongs. If no changed line is near, it is the spec.md line of that `R`. `proof` names the lines beyond `file:line` that the finding stands on. The session checks a finding by printing the lines it cites, so one whose lines do not show it is dropped. Write every path in a finding whole, from the workspace (`backend/internal/syncer/invoices.go:992`, not `invoices.go:992`): a bare file name cannot be printed.
 
