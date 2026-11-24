@@ -734,6 +734,11 @@ out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$A/s
 check_line "spec coverage agent: named spec-coverage" 'name: spec-coverage'
 check_line "spec coverage agent: on opus" 'model: opus'
 check_line "spec coverage agent: effort high" 'effort: high'
+for a in diff-reviewer edge-case-hunter verification-gap; do
+  out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$A/$a.md" 2>&1)
+  check_line "$a agent: on opus" 'model: opus'
+  [ "$a" = diff-reviewer ] || check_line "$a agent: effort high" 'effort: high'
+done
 
 # not a script: the task skill's text, which no script runs
 out=$(cat "$S/../skills/task/SKILL.md")
@@ -741,7 +746,8 @@ check "task skill: the Light set" '| Light | opus high | sonnet high | opus high
 check "task skill: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
 check "task skill: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
 check "task skill: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
-check "task skill: the reviewers' values" '`make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.'
+check "task skill: the reviewers' values" 'All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap` and `make:spec-coverage` run at their own effort, high.'
+check_not "task skill: diff-reviewer not on sonnet" '`make:diff-reviewer` runs on sonnet.'
 check "task skill: five reviewers in round 1" 'round 1: five reviewers on the whole change'
 check "task skill: the offer asks three questions in one call" 'one AskUserQuestion call with three questions'
 check_line "task skill: the form has review_rounds" '     review_rounds: 4'
@@ -835,7 +841,8 @@ check "README: the Light set" '| Light | opus high | sonnet high | opus high | o
 check "README: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
 check "README: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
 check "README: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
-check "README: the reviewers' values" '`make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.'
+check "README: the reviewers' values" 'All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap` and `make:spec-coverage` run at their own effort, high.'
+check_not "README: diff-reviewer not on sonnet" '`make:diff-reviewer` runs on sonnet.'
 check "README: auto mode fixes low findings without a question" 'In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question'
 check "README: auto mode asks about medium and high findings" 'It asks you about `medium` and `high` findings and about the PR'"'"'s comments, as before.'
 check_line "README: low patch and plan findings, a list line" '- it fixes the `patch` and `plan` findings;'
@@ -910,6 +917,8 @@ check "review step: a base that moved on is asked" 'ask once for all such repos:
 check "review step: spec coverage in round 1 only" '**spec coverage**, in round 1 only (a later round when the user asks for it): one `make:spec-coverage` agent.'
 check "review step: spec coverage writes its report" 'Write your report to <ctx>/review/spec-coverage.md.'
 check "review step: spec coverage, round 1 has five reports" '(round 1: all five)'
+check "review step: every reviewer on opus" 'Every reviewer runs on opus, as its definition says (rule 13), whatever model this session runs on.'
+check_not "review step: not on the session's model" "they run on the session's model, the user's choice for this step"
 check "review step: spec coverage in the first refs.sh call" 'with `simplicity.md`, `conventions.md` and `spec-coverage.md` in a round that ran them'
 check "review step: spec coverage in the reviewers: line" '`reviewers: simplicity <n>, conventions <n>, edge cases <n>, verification gaps <n>, spec coverage <n>`: the findings each returned, `not run`, or `not in this round`'
 check "review step: spec coverage, only its Findings count" 'In `spec-coverage.md`, only the lines under `## Findings` are findings: the `## Requirements` lines are evidence for the verdicts, and the line `No numbered requirements in spec.md: nothing to check.` is no finding.'

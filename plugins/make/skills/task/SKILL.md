@@ -109,7 +109,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
    | Normal | opus high | opus high | opus xhigh | opus high | opus medium |
    | Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |
 
-   The review line sets the model and the effort of the agent that runs the review step and its triage. `make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet. Say so in the offer.
+   The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap` and `make:spec-coverage` run at their own effort, high. Say so in the offer.
    - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. The set answer is not used. The limit answer is also not used. Then end as rule 3 says.
    - On yes and a set: write the lines of that set and the `review_rounds` line to `<ctx>/options` in the form below. Then start the run (item 3) in this call.
    - On yes and an "Other" answer to the set: go on as "Edit each value". When its text names a set, the values of that set are the current values. When its text names valid values, they replace the current values of their steps. A valid value that names no step changes no current value.

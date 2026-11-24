@@ -68,7 +68,7 @@ It asks you about `medium` and `high` findings and about the PR's comments, as b
 
 With "Edit each value", it asks one question per step, with the current value first.
 
-The review line sets the model and the effort of the agent that runs the review step and its triage. `make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.
+The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap` and `make:spec-coverage` run at their own effort, high.
 
 The values go to `context/<task>/options`, a file that you can read and edit. Here it has the Normal values:
 

@@ -1,6 +1,7 @@
 ---
 name: edge-case-hunter
 description: Traces every branch and boundary reachable from a change's lines, then tries to falsify what the task's files claim about it; a reviewer of the review step of /make:task. Changes nothing but its report.
+model: opus
 effort: high
 ---
 

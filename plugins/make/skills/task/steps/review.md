@@ -26,7 +26,7 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
    - merge: `git -C <repo> merge --no-edit <base>`; rebase: `git -C <repo> rebase <base>`;
    - a conflict: abort (`git -C <repo> merge --abort`, `git -C <repo> rebase --abort`), name the files in conflict and ask again: review the branch as it is, or stop so that the conflict is resolved first. Resolving it is a change of code, and not this step's (rule 10);
    - then `<scripts>/step.sh note "<ctx>" "<merged, or rebased onto> <base> <its short hash> before review round <n>"`, and run `review.sh round` again: the round is that second call's. No test has run on the result: the outcome's `Not checked:` line says so.
-2. Launch the round's reviewers in one message and wait for every one of their reports. Give each the paths of step 1's files for its round, the repo folders and `<scripts>`, all absolute, and ask them to review only this round's changes and change nothing in the code.
+2. Launch the round's reviewers in one message and wait for every one of their reports. Give each the paths of step 1's files for its round, the repo folders and `<scripts>`, all absolute, and ask them to review only this round's changes and change nothing in the code. Every reviewer runs on opus, as its definition says (rule 13), whatever model this session runs on.
    - **simplicity** and **conventions**, in round 1 only (a later round when the user asks for them): two `make:diff-reviewer` agents, one per lens. Brief each, each `<...>` filled in, paths absolute:
 
      > Lens: <simplicity or conventions>. Round <n>, <full or delta>. The change: <the .diff and .untracked paths; in a delta round the .delta.diff paths first, named as the commits to review>. Task files: <spec.md, plan.md>. Rules files: <the CLAUDE.md and AGENTS.md files of the workspace and the repos, the `repo skill:` files, <rules>>. Known findings: <review/known.md, or none>. Repo folders: <...>. Scripts: <scripts>. Write your report to <report>.
@@ -35,7 +35,7 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
    - **spec coverage**, in round 1 only (a later round when the user asks for it): one `make:spec-coverage` agent. Brief it, each `<...>` filled in, paths absolute:
 
      > Round <n>, <full or delta>. The change: <the .diff and .untracked paths; in a delta round the .delta.diff paths first, named as the commits to review>. Task files: <the task file, spec.md, plan.md, tasks.md, reports/build.md>. Known findings: <review/known.md, or none>. Repo folders: <...>. Scripts: <scripts>. Write your report to <ctx>/review/spec-coverage.md.
-   - **edge cases** and **verification gaps**, in every round: one `make:edge-case-hunter` and one `make:verification-gap` agent; they run on the session's model, the user's choice for this step. Brief each, each `<...>` filled in, paths absolute:
+   - **edge cases** and **verification gaps**, in every round: one `make:edge-case-hunter` and one `make:verification-gap` agent. Brief each, each `<...>` filled in, paths absolute:
 
      > Round <n>, <full or delta>. The change: <the .diff and .untracked paths; in a delta round the .delta.diff paths first, named as the commits to review>. Known findings: <review/known.md, or none>. Repo folders: <...>. Scripts: <scripts>. Write your report to <report>.
 
