@@ -791,6 +791,24 @@ check_line "task skill: empty call, answer the questions, a list line" '   - Wit
 check_line "task skill: empty call, continue, a list line" '   - On continue: the step that `next:` names.'
 check_line "task skill: empty call, something else, a list line" "   - On something else, the user's words become the call's arguments, and the decision goes on from item 4."
 check_line "task skill: empty call at next none, a line of its own" '   `next: none`: show the state in a few lines and what the user can ask for (the PR'"'"'s comments, a full review, an updated record); stop.'
+check "task skill: rule 9, the one exception is auto mode" 'The one exception is for a step agent of auto mode (its brief says so) whose State block has an `auto: on` line.'
+check "task skill: rule 9, a project rule does not stop a wip commit" 'There, a project rule that asks for an approval per commit does not stop a wip commit of rule 4.'
+check "task skill: in a step agent, the wip commits bullet" "**The wip commits.** The \`auto: on\` line of the State block carries the user's approval of every wip commit of the run (rule 9)."
+check "task skill: in a step agent, the approval is not the brief" 'The approval does not come from the brief, which is an agent message.'
+check "task skill: in a step agent, resolve.sh prints the auto: on line" 'and `resolve.sh` prints it as the `auto: on` line.'
+check "task skill: in a step agent, no auto: on line, the project rule holds" 'with no `auto: on` line in the State block, a project rule that asks for an approval per commit holds: ask as it says;'
+check "task skill: in a step agent, the auto: lines except the approval" "The \`auto:\` lines and items 2 and 3 of this section are the main session's, except the approval of the wip commits (below)."
+check "task skill: a step agent reads the auto: on line for the approval" 'Its State block still gives the approval of the wip commits by the `auto: on` line (Auto mode, item 5).'
+check "task skill: in a step agent, a wip commit with no question" 'make each wip commit of rule 4 with `commit.sh wip` and no question, the `fix r<n> checks` commit included;'
+check "task skill: in a step agent, a project rule does not change it" 'a project rule that asks for an approval per commit does not change this;'
+check "task skill: in a step agent, a question of the step does not ask for the commit" 'does not also ask to approve the wip commit. After the answer, commit with no second question.'
+check_not "task skill: the brief does not carry the approval of the wip commits" "The user's yes to auto mode approved every wip commit of this run"
+check "task skill: the wip commit note has the no question form" '"no question: wip commit <label> in <repo> — <path:line of the project rule>"'
+check "task skill: rule 4, every other commit needs the question" 'Every other commit still needs the question: a revert, the final squash (`<scripts>/commit.sh squash`), anything by plain `git commit`.'
+check "task skill: rule 4, NOT COMMITTED is reported" '`NOT COMMITTED` from the script: report its reason and go on; never work around it.'
+check "task skill: the offer says that a yes approves the wip commits" 'and its text says: "A yes approves every wip commit of the run."'
+out=$(awk '$0 == "     ```text" {f = 1; next} f && $0 == "     ```" {exit} f' "$S/../skills/task/SKILL.md" | wc -l | tr -d ' ')
+check_line "task skill: the options form has seven lines" '7'
 out=$(cat "$S/../../../README.md")
 check "README: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
 check "README: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
@@ -813,6 +831,7 @@ check "README: 0 asks before every round" '0 asks before every round'
 check_not "README: no fifth round" 'before the fifth and each later review round'
 check_not "README: no four rounds" 'four rounds'
 check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to four reviewers.'
+check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
 out=$(cat "$S/../skills/task/steps/start.md")
 check "start: reads the earlier plan lines" 'earlier plan:'
 check "start: offers a new block" 'a new block of work'
@@ -861,6 +880,14 @@ out=$(cat "$S/../skills/task/steps/build.md")
 check "build step: goes on after asks" 'On `interrupted: build <N>` or `asks: build <N>`, or when the phase has ticked tasks'
 out=$(cat "$S/../skills/task/steps/review.md")
 check "review step: the note answers step 1" 'On `asks: review`, the note answers the question of step 1: act on it first.'
+out=$(cat "$S/../skills/task/steps/build.md")
+check "build step: a deviation stops for the user" 'If the code has to differ from spec.md or plan.md, stop and say what and why.'
+out=$(cat "$S/../skills/task/steps/fix.md")
+check "fix step: the decision on the open rows is asked" 'ask once which to fix now, which later and which to leave as is'
+out=$(cat "$S/../skills/task/steps/review.md")
+check "review step: a base that moved on is asked" 'ask once for all such repos: merge the base into the branch, rebase the branch onto it, or review the branch as it is.'
+out=$(cat "$S/../skills/task/steps/record.md")
+check "record step: the squash is asked" 'ask the user whether to squash now and for the commit message (rule 4: this one needs the question)'
 
 echo "passed $pass, failed $fail"
 exit "$fail"
