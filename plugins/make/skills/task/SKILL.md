@@ -22,7 +22,7 @@ Everything the flow writes for a task is in one folder, `<workspace>/context/<ta
 | `review/` | review, comments | each round's diffs and reports, `triage.md`, the PR threads and their analysis |
 | `record.md`, `description*.md`, `deferred.md` | record, review, fix | the outcome, the PR description, what was put off |
 | `questions.md` | a step that waits for the user (rule 16) | the questions it waits on, each with its recommendation or default |
-| `options` | the offer of auto mode; `step.sh` sets `auto: false` | auto mode on or off, and the model and effort of each step it runs |
+| `options` | the offer of auto mode; `step.sh` sets `auto: false` | auto mode on or off, the model and effort of each step it runs, and the number of review rounds that run without a question |
 | `log.md`, `state.md` | `step.sh` | one line per event; the state as a table, for the user |
 
 The workspace is the folder the repos' paths start from: a feature folder that holds the task's worktrees, a project folder whose repos are on the task's branch, or one repo. In the step files:
@@ -79,7 +79,7 @@ On a new block, run the start step in this call with the call's words. Its task.
 
 An `auto: on` line in the State block changes items 3 to 5 (Auto mode):
 - the step that they select is spec, pr or comments: it runs as today, in this call; an `auto: stop: <step> runs by hand` line says the same for `next:`;
-- else, an `auto: stop: options has a bad value` line: quote it, run nothing, and ask for a value from the lists (Auto mode, item 2);
+- else, an `auto: stop: options has a bad value` line: quote it, run nothing, and ask for a value from the lists, or for `review_rounds` a whole number from 0 to 99 (Auto mode, item 2);
 - else, that step is the first step of a run (Auto mode, item 3), and the note of this call goes to that step.
 
 Words that turn auto mode on or off select no step: Auto mode, items 2 and 3, says what to do. A step agent ignores the `auto:` lines and this paragraph: its brief names its step.
@@ -101,7 +101,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
 ## Auto mode
 
 1. **What it is.** After spec, this session runs plan, build, review, fix and record. Each step runs as one subagent, a step agent, with the model and effort of `<ctx>/options`. The session runs no step itself and stops only for the user's input. Auto mode turns off when record ends or when the user drops record: `step.sh` then writes `auto: false`. pr and comments run by hand, as today. This is not the `auto` permission mode of Claude Code.
-2. **The offer.** Offer auto mode at the end of spec, when spec.md says `**Status**: checked` and its check asked no question (spec.md, stage 6). Offer it also when plain words ask for auto mode and `next:` is plan, `build <N>`, review, `review full`, fix or record. At another `next:`, say that auto mode starts after spec and ends after record, and run nothing. Ask in one AskUserQuestion call with two questions. The first is "auto mode?" (Yes, No). The second is the set (Light, Normal, Heavy, Edit each value). Each set option has a `preview` with its five step lines. The description of each set gives its use: a small task, a normal task or a hard task. Without AskUserQuestion, ask the same two questions in plain text, with the table of the sets.
+2. **The offer.** Offer auto mode at the end of spec, when spec.md says `**Status**: checked` and its check asked no question (spec.md, stage 6). Offer it also when plain words ask for auto mode and `next:` is plan, `build <N>`, review, `review full`, fix or record. At another `next:`, say that auto mode starts after spec and ends after record, and run nothing. Ask in one AskUserQuestion call with three questions. The first is "auto mode?" (Yes, No). The second is the set (Light, Normal, Heavy, Edit each value). Each set option has a `preview` with its five step lines. The description of each set gives its use: a small task, a normal task or a hard task. The third is the review round limit (below). Without AskUserQuestion, ask the same three questions in plain text, with the table of the sets.
 
    | Set | plan | build | review | fix | record |
    |---|---|---|---|---|---|
@@ -110,8 +110,8 @@ A `redirect:` line in the State block means an earlier call already changed the 
    | Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |
 
    The review line sets the model and the effort of the agent that runs the review step and its triage. `make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet. Say so in the offer.
-   - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. The set answer is not used. Then end as rule 3 says.
-   - On yes and a set: write the lines of that set to `<ctx>/options` in the form below. Then start the run (item 3) in this call.
+   - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. The set answer is not used. The limit answer is also not used. Then end as rule 3 says.
+   - On yes and a set: write the lines of that set and the `review_rounds` line to `<ctx>/options` in the form below. Then start the run (item 3) in this call.
    - On yes and an "Other" answer to the set: go on as "Edit each value". When its text names a set, the values of that set are the current values. When its text names valid values, they replace the current values of their steps. A valid value that names no step changes no current value.
    - On yes and "Edit each value": ask one question per step in two AskUserQuestion calls.
      - The first call asks for plan, build, review and fix, and the second call asks for record.
@@ -121,8 +121,14 @@ A `redirect:` line in the State block means an earlier call already changed the 
      - The different model is opus, or sonnet when the current model is opus.
      - At an end of the effort list, take the two efforts on the other side.
      - "Other" takes any value. Without AskUserQuestion, ask the same in plain text.
-   - A value from "Other" is valid when it is exactly two lowercase words from the lists. The models are sonnet, opus, haiku and fable. The efforts are low, medium, high, xhigh and max. For a value that is not valid, ask that step again. No file is written before all five values are valid. Then write the five values to `<ctx>/options` in the form below, and start the run (item 3) in this call.
-   - The form of `<ctx>/options`, one line each, here with the Normal values:
+   - A value from "Other" is valid when it is exactly two lowercase words from the lists. The models are sonnet, opus, haiku and fable. The efforts are low, medium, high, xhigh and max. For a value that is not valid, ask that step again. No file is written before all five values are valid. Then write the five values and the `review_rounds` line to `<ctx>/options` in the form below, and start the run (item 3) in this call.
+   - The third question is the review round limit: the number of review rounds that auto mode runs without a question. Before each further round, the run asks the user (item 3.4). 0 asks before every round, also the first one. The limit is a whole number from 0 to 99. The default is 4.
+     - The question has four options: the current value first, then three near values: the current value minus 2, plus 2 and plus 4.
+     - The current value is a valid `review_rounds` of an existing `<ctx>/options`, else 4.
+     - Replace a near value outside 0 to 99 with the next value on the other side, in steps of 2. At 0, the options are 0, 2, 4 and 6. At 99, they are 99, 97, 95 and 93.
+     - "Other" takes any value. A value is valid when it is a whole number in that range, digits only. For a value that is not valid, ask the limit again. No file is written before the limit is valid.
+     - "Edit each value" does not ask for the limit again.
+   - The form of `<ctx>/options`, one line each, here with the Normal values and the default limit:
 
      ```text
      auto: true
@@ -131,6 +137,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
      review: opus xhigh
      fix: opus high
      record: opus medium
+     review_rounds: 4
      ```
 3. **The run.** Do these steps again and again, until one of them stops the run:
    1. Get the State block: `<scripts>/resolve.sh "<workspace>" <task>`.

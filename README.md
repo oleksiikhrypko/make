@@ -51,7 +51,7 @@ A step that waits for you writes its questions to `context/<task>/questions.md`.
 
 ## Auto mode
 
-When spec ends, `/make:task` asks whether to go on in auto mode, yes or no, and the set of values. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call.
+When spec ends, `/make:task` asks whether to go on in auto mode, yes or no, the set of values, and the review round limit. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call.
 
 In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question:
 - it fixes the `patch` and `plan` findings;
@@ -79,19 +79,20 @@ build: opus high
 review: opus xhigh
 fix: opus high
 record: opus medium
+review_rounds: 4
 ```
 
-The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. With a different value, the call stops before the step and names the value.
+The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. With a different value, the call stops before the step and names the value.
 
 The run stops:
 - after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
 - at a step that auto mode does not run: spec, pr and comments run by hand;
-- before the fifth and each later review round: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop;
+- before each review round after the `review_rounds` limit: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop;
 - when a step fails two times, when a review step leaves its round unfinished, when a fix step leaves as many open findings as before, or when no step is left.
 
 To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix or record.
 
-It costs more than the steps by hand may suggest: it runs the steps with no pause, and review can run four rounds of two to four reviewers.
+It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to four reviewers.
 
 This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 

@@ -425,7 +425,7 @@ no_auto() {
   else pass=$((pass + 1))
   fi
 }
-presets() { printf 'auto: %s\nplan: opus high\nbuild: sonnet high\nreview: opus high\nfix: opus high\nrecord: opus medium\n' "$1" > "$AC/options"; }
+presets() { printf 'auto: %s\nplan: opus high\nbuild: sonnet high\nreview: opus high\nfix: opus high\nrecord: opus medium\nreview_rounds: %s\n' "$1" "${2-4}" > "$AC/options"; }
 out=$("$S/resolve.sh" "$A"); no_auto "auto: no options file"; check "auto: no options file, next" "next: build 1"
 manual=$out
 presets false
@@ -433,16 +433,16 @@ out=$("$S/resolve.sh" "$A"); no_auto "auto: false"
 [ "$out" = "$manual" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: false changes the State block"; }
 presets true
 out=$("$S/resolve.sh" "$A")
-check_line "auto: on, the options" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium)"
+check_line "auto: on, the options" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium, review rounds 4)"
 check "auto: on, next" "next: build 1"
 check_not "auto: on, the presets and build 1 do not stop" "auto: stop:"
-printf 'auto: true\nplan: haiku low\nbuild: fable xhigh\nreview: opus max\nfix: sonnet medium\nrecord: opus high\n' > "$AC/options"
+printf 'auto: true\nplan: haiku low\nbuild: fable xhigh\nreview: opus max\nfix: sonnet medium\nrecord: opus high\nreview_rounds: 4\n' > "$AC/options"
 out=$("$S/resolve.sh" "$A")
-check_line "auto: each model and effort, the options" "auto: on (plan haiku low, build fable xhigh, review opus max, fix sonnet medium, record opus high)"
+check_line "auto: each model and effort, the options" "auto: on (plan haiku low, build fable xhigh, review opus max, fix sonnet medium, record opus high, review rounds 4)"
 check_not "auto: each model and effort is valid" "auto: stop:"
-printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus xhigh\nrecord: opus medium\n' > "$AC/options"
+printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus xhigh\nrecord: opus medium\nreview_rounds: 4\n' > "$AC/options"
 out=$("$S/resolve.sh" "$A")
-check_line "auto: the Heavy set, the options" "auto: on (plan opus high, build opus high, review opus xhigh, fix opus xhigh, record opus medium)"
+check_line "auto: the Heavy set, the options" "auto: on (plan opus high, build opus high, review opus xhigh, fix opus xhigh, record opus medium, review rounds 4)"
 check_not "auto: the Heavy set is valid" "auto: stop:"
 presets true
 mv "$AC/plan.md" "$T/plan.md"
@@ -458,16 +458,27 @@ presets true
 sed -i.bak '/^fix:/d' "$AC/options" && rm -f "$AC/options.bak"
 out=$("$S/resolve.sh" "$A"); check "auto: a missing value" "auto: stop: options has a bad value: fix model none"
 presets true
+sed -i.bak '/^review_rounds:/d' "$AC/options" && rm -f "$AC/options.bak"
+out=$("$S/resolve.sh" "$A"); check "auto: a missing review_rounds" "auto: stop: options has a bad value: review_rounds none"
+check_line "auto: a missing review_rounds in the line" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium, review rounds none)"
+presets true
 printf '# Spec: x\n**Status**: options: waiting for the user%s answers\n' "'s" > "$AC/spec.md"
 out=$("$S/resolve.sh" "$A"); check "auto: spec runs by hand" "auto: stop: spec runs by hand"
 printf '# Spec: x\n**Status**: checked 2026-11-22\n' > "$AC/spec.md"
 sed -i.bak 's/- \[ \] T001/- [X] T001/' "$AC/tasks.md" && rm -f "$AC/tasks.md.bak"
+presets true 0
+out=$("$S/resolve.sh" "$A"); check_line "auto: review_rounds 0, next" "next: review"
+check "auto: review_rounds 0 asks before the first round" "auto: ask: 0 review rounds ran, and auto mode runs 0 without a question"
+presets true
 mkdir -p "$AC/review" && : > "$AC/review/ROOT.diff"
 presets true
 printf '# Review triage\n\n## 2026-11-22 10:00 (round 1, full)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | a.sh:1 (a) | edge cases | zero is special-cased \\| odd | high | patch | leave | a.sh:1 | y |\n| 2 | a.sh:2 (b) | edge cases | x | medium | patch | fixed 2026-11-22 abc1234 | a.sh:2 | y |\n\n## 2026-11-22 11:00 (round 2, delta)\n\n## 2026-11-22 12:00 (round 3, delta)\n' > "$AC/review/triage.md"
 out=$("$S/resolve.sh" "$A"); check_line "auto: 3 review rounds, the closing pass" "next: review full"
 check_not "auto: 3 review rounds do not ask" "auto: ask:"
 check_not "auto: review full does not stop" "auto: stop:"
+presets true 3
+out=$("$S/resolve.sh" "$A"); check "auto: review_rounds 3, 3 review rounds ask" "auto: ask: 3 review rounds ran, and auto mode runs 3 without a question"
+presets true
 sed -i.bak 's/| leave |/| fix now |/' "$AC/review/triage.md" && rm -f "$AC/review/triage.md.bak"
 out=$("$S/resolve.sh" "$A"); check_line "auto: a fix now row, next" "next: fix"
 check_not "auto: fix does not stop" "auto: stop:"
@@ -478,6 +489,21 @@ check "auto: 4 review rounds ask" "auto: ask: 4 review rounds ran"
 check_line "auto: 4 review rounds, the round line" "  round 1, full: high 1, medium 1, low 0"
 check_line "auto: 4 review rounds, a delta round line" "  round 4, delta: high 0, medium 0, low 0"
 check_not "auto: 4 review rounds, no line for the comments round" "round 5, pr 12"
+for v in abc -1 100 ''; do
+  presets true "$v"
+  out=$(valid=1 "$S/resolve.sh" "$A")
+  check_line "auto: review_rounds ${v:-empty} is bad" "auto: stop: options has a bad value: review_rounds ${v:-none}; review_rounds is a whole number from 0 to 99"
+  check_line "auto: review_rounds ${v:-empty} in the line" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium, review rounds ${v:-none})"
+  check_not "auto: a bad review_rounds ${v:-empty} does not ask" "auto: ask:"
+done
+for v in 07 99; do
+  presets true "$v"
+  out=$("$S/resolve.sh" "$A")
+  check_not "auto: review_rounds $v is valid" "auto: stop:"
+  check_not "auto: review_rounds $v, 4 rounds do not ask" "auto: ask:"
+done
+check_line "auto: review_rounds 99 in the line" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium, review rounds 99)"
+presets true
 mv "$AC/review/ROOT.diff" "$T/ROOT.diff"
 out=$("$S/resolve.sh" "$A"); check_line "auto: 4 review rounds, no diff, next" "next: review"
 check "auto: 4 review rounds, no diff, ask" "auto: ask: 4 review rounds ran"
@@ -485,10 +511,36 @@ check_not "auto: review does not stop" "auto: stop:"
 mv "$T/ROOT.diff" "$AC/review/ROOT.diff"
 : > "$AC/review/ROOT.reviewed.next"
 out=$("$S/resolve.sh" "$A"); check_not "auto: a started round does not ask" "auto: ask:"
+presets true 0
+out=$("$S/resolve.sh" "$A"); check_not "auto: review_rounds 0, a started round does not ask" "auto: ask:"
+presets true
 rm -f "$AC/review/ROOT.reviewed.next"
+cp "$AC/review/triage.md" "$T/triage.before"
+presets true 6
+out=$("$S/resolve.sh" "$A"); check_not "auto: review_rounds 6, 4 rounds do not ask" "auto: ask:"
+printf '\n## 2026-11-22 16:00 (round 6, delta)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check_not "auto: review_rounds 6, 5 rounds do not ask" "auto: ask:"
+printf '\n## 2026-11-22 17:00 (round 7, delta)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check "auto: review_rounds 6, 6 rounds ask" "auto: ask: 6 review rounds ran, and auto mode runs 6 without a question"
+check_line "auto: review_rounds 6, the first round line" "  round 1, full: high 1, medium 1, low 0"
+check_line "auto: review_rounds 6, the last round line" "  round 7, delta: high 0, medium 0, low 0"
+: > "$AC/review/ROOT.reviewed.next"
+out=$("$S/resolve.sh" "$A"); check_not "auto: review_rounds 6, a started round does not ask" "auto: ask:"
+rm -f "$AC/review/ROOT.reviewed.next"
+printf '\n## 2026-11-22 18:00 (round 8, delta)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check "auto: review_rounds 6, 7 rounds ask" "auto: ask: 7 review rounds ran, and auto mode runs 6"
+printf '\n## 2026-11-22 19:00 (round 9, delta)\n' >> "$AC/review/triage.md"
+presets true 08
+out=$("$S/resolve.sh" "$A"); check "auto: review_rounds 08, 8 rounds ask" "auto: ask: 8 review rounds ran, and auto mode runs 08"
+presets true 09
+out=$("$S/resolve.sh" "$A"); check_not "auto: review_rounds 09, 8 rounds do not ask" "auto: ask:"
+mv -f "$T/triage.before" "$AC/review/triage.md"
+presets true
 presets false
 out=$("$S/resolve.sh" "$A"); no_auto "auto: false, 4 review rounds"
-presets true
+presets false 0
+out=$("$S/resolve.sh" "$A"); no_auto "auto: false, review_rounds 0"
+presets true 6
 "$S/step.sh" done "$AC" "build 1" "phase 1 built" >/dev/null
 grep -qx 'auto: true' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of build 1 keeps auto: true"; sed 's/^/    | /' "$AC/options"; }
 "$S/step.sh" next "$AC" record "the user: record now" >/dev/null
@@ -499,6 +551,7 @@ sed -i.bak '/ skip: review — /d' "$AC/log.md" && rm -f "$AC/log.md.bak"
 "$S/step.sh" done "$AC" record "record written" >/dev/null
 grep -qx 'auto: false' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record sets auto: false"; sed 's/^/    | /' "$AC/options"; }
 grep -qx 'record: opus medium' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record keeps the step lines"; sed 's/^/    | /' "$AC/options"; }
+grep -qx 'review_rounds: 6' "$AC/options" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record keeps review_rounds"; sed 's/^/    | /' "$AC/options"; }
 out=$("$S/resolve.sh" "$A"); no_auto "auto: off after done of record"
 check "auto: done of record is the last line" "record: done — record written"
 presets false
@@ -635,7 +688,7 @@ out=$("$S/resolve.sh" "$KW"); check_not "asks: done clears the wait" "waits for 
 out=$("$S/resolve.sh" "$KW"); check "asks: a new wait after done" "asks: record waits"
 "$S/step.sh" started "$K" fix >/dev/null
 out=$("$S/resolve.sh" "$KW"); check_not "asks: started of another step clears the wait" "waits for the user's answers"
-printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus high\nrecord: opus medium\n' > "$K/options"
+printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus high\nrecord: opus medium\nreview_rounds: 4\n' > "$K/options"
 for s in plan fix record; do
   "$S/step.sh" asks "$K" "$s" >/dev/null
   out=$("$S/resolve.sh" "$KW"); check_line "asks: auto, a waiting $s is next" "next: $s"
@@ -669,7 +722,14 @@ check "task skill: the Normal set" '| Normal | opus high | opus high | opus xhig
 check "task skill: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
 check "task skill: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
 check "task skill: the reviewers' values" '`make:edge-case-hunter` and `make:verification-gap` run on that model at their own effort, high. `make:diff-reviewer` runs on sonnet.'
-check "task skill: the offer asks two questions in one call" 'one AskUserQuestion call with two questions'
+check "task skill: the offer asks three questions in one call" 'one AskUserQuestion call with three questions'
+check_line "task skill: the form has review_rounds" '     review_rounds: 4'
+check "task skill: a bad review_rounds asks for a whole number" 'for `review_rounds` a whole number from 0 to 99'
+check "task skill: on no the limit is not used" 'The limit answer is also not used.'
+check "task skill: no file before a valid limit" 'No file is written before the limit is valid.'
+check "task skill: Other refers to the range, not a second copy" 'A value is valid when it is a whole number in that range, digits only.'
+check "task skill: 0 asks before every round" '0 asks before every round, also the first one.'
+check "task skill: the default limit" 'The default is 4.'
 check "task skill: the offer has Edit each value" 'Edit each value'
 check "task skill: each set has a preview" 'a `preview` with its five step lines'
 check "task skill: Other on the set question goes on as Edit each value" 'On yes and an "Other" answer to the set: go on as "Edit each value".'
@@ -746,6 +806,13 @@ check "README: answer later" 'You can end the session and answer later'
 check "README: an answer in a later call" '/make:task 2 later'
 check "README: the files table has questions.md" '| `questions.md` | The questions of a step that waits for you |'
 check "README: the empty call" '`/make:task` with no words shows the state, the next step and whether that step needs your input.'
+check_line "README: the form has review_rounds" 'review_rounds: 4'
+check "README: the review_rounds range" 'a whole number from 0 to 99'
+check "README: the default limit" '4 by default'
+check "README: 0 asks before every round" '0 asks before every round'
+check_not "README: no fifth round" 'before the fifth and each later review round'
+check_not "README: no four rounds" 'four rounds'
+check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to four reviewers.'
 out=$(cat "$S/../skills/task/steps/start.md")
 check "start: reads the earlier plan lines" 'earlier plan:'
 check "start: offers a new block" 'a new block of work'
