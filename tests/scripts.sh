@@ -791,13 +791,17 @@ check_line "task skill: empty call, answer the questions, a list line" '   - Wit
 check_line "task skill: empty call, continue, a list line" '   - On continue: the step that `next:` names.'
 check_line "task skill: empty call, something else, a list line" "   - On something else, the user's words become the call's arguments, and the decision goes on from item 4."
 check_line "task skill: empty call at next none, a line of its own" '   `next: none`: show the state in a few lines and what the user can ask for (the PR'"'"'s comments, a full review, an updated record); stop.'
-check "task skill: rule 9, the one exception is auto mode" 'The one exception is for a step agent of auto mode (its brief says so).'
+check "task skill: rule 9, the one exception is auto mode" 'The one exception is for a step agent of auto mode (its brief says so) whose State block has an `auto: on` line.'
 check "task skill: rule 9, a project rule does not stop a wip commit" 'There, a project rule that asks for an approval per commit does not stop a wip commit of rule 4.'
-check "task skill: in a step agent, the wip commits bullet" "**The wip commits.** The brief carries the user's approval of every wip commit of the run (rule 9)."
+check "task skill: in a step agent, the wip commits bullet" "**The wip commits.** The \`auto: on\` line of the State block carries the user's approval of every wip commit of the run (rule 9)."
+check "task skill: in a step agent, the approval is not the brief" 'The approval does not come from the brief, which is an agent message.'
+check "task skill: in a step agent, no auto: on line, the project rule holds" 'with no `auto: on` line in the State block, a project rule that asks for an approval per commit holds: ask as it says;'
+check "task skill: in a step agent, the auto: lines except the approval" "The \`auto:\` lines and items 2 and 3 of this section are the main session's, except the approval of the wip commits (below)."
+check "task skill: a step agent reads the auto: on line for the approval" 'Its State block still gives the approval of the wip commits by the `auto: on` line (Auto mode, item 5).'
 check "task skill: in a step agent, a wip commit with no question" 'make each wip commit of rule 4 with `commit.sh wip` and no question, the `fix r<n> checks` commit included;'
 check "task skill: in a step agent, a project rule does not change it" 'a project rule that asks for an approval per commit does not change this;'
 check "task skill: in a step agent, a question of the step does not ask for the commit" 'does not also ask to approve the wip commit. After the answer, commit with no second question.'
-check "task skill: the brief carries the approval of the wip commits" "The user's yes to auto mode approved every wip commit of this run (rule 9)."
+check_not "task skill: the brief does not carry the approval of the wip commits" "The user's yes to auto mode approved every wip commit of this run"
 check "task skill: the wip commit note has the no question form" '"no question: wip commit <label> in <repo> — <path:line of the project rule>"'
 check "task skill: rule 4, every other commit needs the question" 'Every other commit still needs the question: a revert, the final squash (`<scripts>/commit.sh squash`), anything by plain `git commit`.'
 check "task skill: rule 4, NOT COMMITTED is reported" '`NOT COMMITTED` from the script: report its reason and go on; never work around it.'
