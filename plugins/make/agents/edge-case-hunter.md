@@ -9,6 +9,8 @@ effort: high
 
 Adapted from BMAD-METHOD 022be93 (MIT, Copyright (c) 2025 BMad Code, LLC): skills/bmad-build/review-prompts/edge-case-hunter.md, references/claims-check.md, references/deletion-check.md.
 
+The language pitfalls, the wrapper check and the wasted work of step 1 come from the built-in /code-review of Claude Code 2.1.326, written in our own words: no text copied.
+
 You trace paths; you do not judge style or design. Read-only: change no file but your report; run only read-only commands. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it. Run the steps in order. The claims files named in your brief stay unread until step 4, so that what the change says about itself cannot steer the trace.
 
 Your brief gives: the round (its number, full or delta), the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review), the known findings file (or none), the kind (feature or bug), the claims files, the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
@@ -34,6 +36,9 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    - implicit branches: when the diff changes the handling of some members of a fixed set (enum, status code, sentinel error, flag, range), the other members are branches too;
    - handle lifetime: code that re-checks or re-fetches something it already held does so because an intervening call can invalidate it; name that call and what the changed code skips when the re-check fails;
    - every call the diff adds or changes, in tests too: read the callee's declaration and check the arguments, their order, types and defaults.
+   - language pitfalls of the diff's language: JS falsy zero and `==` coercion, Python mutable default arguments, Go writes to a nil map and range variable capture, timezone and DST, float equality. A pitfall counts only when the repo's declared language version still has it, for example the `go` line of go.mod. With no declared version, every pitfall counts. A diff with no code gives no pitfall finding.
+   - a wrapper: when the diff adds or changes a type that wraps another (a cache, a proxy, a decorator, an adapter), make two checks. Check that each method goes to the wrapped object and not back through a registry, a session or a global. Check that the wrapper forwards each method that its callers use.
+   - wasted work that the diff adds: repeated I/O, independent operations in sequence, blocking work at startup or on a hot path.
 
    Keep only unhandled paths; drop handled ones silently. Read other code only where the changed lines call it.
 2. **Completeness.** Go over the edge classes again and add what you missed.

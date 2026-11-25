@@ -25,7 +25,7 @@ To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
 It needs `git` and `bash`. The `pr` and `comments` steps need `gh` (GitHub) or `glab` (GitLab), and `comments` needs `jq`.
 
-Optional: a language server for the repo's language. Two reviewers of the `review` step ask Claude Code's `LSP` tool who uses a changed name and where a call leads; it answers when a language-server plugin (`gopls-lsp`, `pyright-lsp`, `typescript-lsp` and others in the official marketplace) is enabled and its server is on `PATH`. Without one they search the code.
+Optional: a language server for the repo's language. Three reviewers of the `review` step ask Claude Code's `LSP` tool who uses a changed name and where a call leads; it answers when a language-server plugin (`gopls-lsp`, `pyright-lsp`, `typescript-lsp` and others in the official marketplace) is enabled and its server is on `PATH`. Without one they search the code.
 
 ## The flow
 
@@ -36,7 +36,7 @@ Optional: a language server for the repo's language. Two reviewers of the `revie
 | `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | — |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
 | `review` | Fetches the base branch; reviewers find and judge; no code changes | The base moved on: merge it in, rebase onto it, or neither |
-| `fix` | One finding per session: your decision, a failing test, the fix | Your decision |
+| `fix` | Your decision; then all `low` findings of the review in one session, or one other finding; for each: a failing test, the fix, a commit | Your decision |
 | `record` | The outcome and the PR description | Squashing the wip commits |
 | `pr` | Offers to push the branch and open the PR or MR with the description | Always asks |
 | `comments` | Fetches the review threads, checks each comment at the code, writes a report with options | — |
@@ -68,7 +68,7 @@ It asks you about `medium` and `high` findings and about the PR's comments, as b
 
 With "Edit each value", it asks one question per step, with the current value first.
 
-The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap` and `make:spec-coverage` run at their own effort, high.
+The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage` and `make:sweep` run at their own effort, high.
 
 The values go to `context/<task>/options`, a file that you can read and edit. Here it has the Normal values:
 
@@ -92,7 +92,7 @@ The run stops:
 
 To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix or record.
 
-It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with two to five reviewers.
+It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers.
 
 This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 
@@ -121,7 +121,7 @@ The page goes to `context/show/<name>/index.html`. `<name>` is the task's id for
 
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the ten agents the steps launch, `scripts/` the shell scripts behind them.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the eleven agents the steps launch, `scripts/` the shell scripts behind them.
 - `tests/scripts.sh`: runs the scripts against a throwaway git project.
 
 ## Status
@@ -144,3 +144,4 @@ The plugin builds on these projects; [plugins/make/NOTICE.md](plugins/make/NOTIC
 | [mattpocock/skills](https://github.com/mattpocock/skills) | commit abeeaf9 | MIT, Copyright (c) 2026 Matt Pocock | The `spec-coverage` agent is adapted from the Spec sub-agent of its `code-review` skill. |
 | [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | main | MIT | Guidelines 1, 2, 4 and 6 of `apply_coding_rules`. |
 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | commit ebd8654 | MIT, Copyright (c) 2026 DietrichGebert | The never-cut list and four rules of `apply_coding_rules`, and the rules of the simplicity lens of the `diff-reviewer` agent. |
+| The built-in `/code-review` of Claude Code | 2.1.326 | unverified | The `sweep` agent and its focus list, and the language pitfalls, the wrapper check and the wasted work of `edge-case-hunter`, written in our own words: no text copied. |

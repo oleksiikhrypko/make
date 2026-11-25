@@ -293,7 +293,7 @@ else
   elif ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1; then
     newest=0 ready=
     for f in "$ctx"/review/*.diff; do t=$(mtime "$f"); [ "$t" -gt "$newest" ] && newest=$t; done
-    for r in simplicity conventions edge-cases verification-gaps spec-coverage; do
+    for r in simplicity conventions edge-cases verification-gaps spec-coverage sweep; do
       [ "$(mtime "$ctx/review/$r.md")" -ge "$newest" ] && ready="$ready $r.md"
     done
     if review_stale; then echo "review: a round was started and the code changed after it: the round starts again"
