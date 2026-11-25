@@ -127,10 +127,12 @@ out=$("$S/resolve.sh" "$F"); check "stage options" "spec: stage 3 is done"; chec
 printf '# Spec: x\n**Status**: checked 2026-11-19\n' > "$C/spec.md"
 "$S/step.sh" done "$C" spec "option B, checked" >/dev/null
 out=$("$S/resolve.sh" "$F"); check "next plan" "next: plan"; check_not "not interrupted" "interrupted:"
+check_not "no plan, no has line for plan.md" "has: context/T-1/plan.md"
 
 echo '# Plan' > "$C/plan.md"
 printf '# Tasks\n\n## Phase 1: R1 the sum\n\n- [ ] T001 [R1] test\n- [ ] T002 [R1] fix\n\n## Phase 2: R2 guard\n\n- [ ] T003 [R2] test\n' > "$C/tasks.md"
 out=$("$S/resolve.sh" "$F"); check "next build 1" "next: build 1"; check "phase line" "Phase 1: R1 the sum: 0 of 2 done"
+check_line "a has line for plan.md" "has: context/T-1/plan.md"
 sed -i.bak 's/- \[ \] T001/- [X] T001/; s/- \[ \] T002/- [X] T002/' "$C/tasks.md" && rm -f "$C/tasks.md.bak"
 out=$("$S/resolve.sh" "$F"); check "next build 2" "next: build 2"
 "$S/step.sh" started "$C" "build 2" >/dev/null
@@ -699,6 +701,53 @@ for s in plan fix record; do
   check "asks: auto, a waiting $s keeps auto on" "auto: on ("
 done
 
+KSW="$T/asks-spec" KS="$T/asks-spec/context/T-11"
+mkdir -p "$KS"
+printf '# T-11: asks spec\n\n- **Kind**: feature\n- **Branch**: T-11\n' > "$KS/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-25\n' > "$KS/spec.md"
+"$S/step.sh" started "$KS" spec >/dev/null
+"$S/step.sh" asks "$KS" spec >/dev/null
+out=$("$S/resolve.sh" "$KSW")
+check "asks: a checked spec waits" "asks: spec waits for the user's answers"
+check_line "asks: a waiting spec is next, not plan" "next: spec"
+check_not "asks: a waiting spec is not interrupted" "interrupted:"
+
+# a check question with plan.md and no redirect: the decided status keeps next: spec, also after an answer call that stopped
+KDW="$T/asks-decided" KD="$T/asks-decided/context/T-12"
+mkdir -p "$KD"
+printf '# T-12: asks decided\n\n- **Kind**: feature\n- **Branch**: T-12\n' > "$KD/task.md"
+printf '# Spec: x\n**Status**: decided, not checked\n' > "$KD/spec.md"
+echo '# Plan' > "$KD/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 x\n\n- [ ] T001 [R1] test\n' > "$KD/tasks.md"
+"$S/step.sh" started "$KD" spec >/dev/null
+"$S/step.sh" asks "$KD" spec >/dev/null
+out=$("$S/resolve.sh" "$KDW")
+check "asks: a decided spec with a plan has a spec line" "spec: stage 4 is done"
+check_line "asks: a decided spec with a plan is next" "next: spec"
+"$S/step.sh" started "$KD" spec >/dev/null
+out=$("$S/resolve.sh" "$KDW")
+check_not "asks: the answer call cleared the wait" "waits for the user's answers"
+check_line "asks: a stopped answer call keeps spec next" "next: spec"
+
+# the redirect of stage 4 after a changed decision: next is plan, and the spec line holds plan back (rule 2)
+KRW="$T/asks-redirect" KR="$T/asks-redirect/context/T-13"
+mkdir -p "$KR"
+printf '# T-13: asks redirect\n\n- **Kind**: feature\n- **Branch**: T-13\n' > "$KR/task.md"
+printf '# Spec: x\n**Status**: decided, not checked\n' > "$KR/spec.md"
+echo '# Plan' > "$KR/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 x\n\n- [ ] T001 [R1] test\n' > "$KR/tasks.md"
+"$S/step.sh" started "$KR" spec >/dev/null
+"$S/step.sh" next "$KR" plan "redo: spec.md changed" >/dev/null
+"$S/step.sh" asks "$KR" spec >/dev/null
+out=$("$S/resolve.sh" "$KRW")
+check "asks: a redirected spec waits" "asks: spec waits for the user's answers"
+check "asks: the redirect of stage 4 shows" "redirect: next is plan"
+"$S/step.sh" started "$KR" spec >/dev/null
+out=$("$S/resolve.sh" "$KRW")
+check "asks: a stopped answer call after a redirect has a spec line" "spec: stage 4 is done"
+check "asks: a stopped answer call after a redirect is interrupted" "interrupted: spec"
+check_line "asks: a stopped answer call after a redirect gives plan" "next: plan"
+
 # a new block whose words ask for the PR's comments: start records comments as next; after comments, spec
 N="$T/block/context/T-6"
 mkdir -p "$N"
@@ -811,6 +860,7 @@ check_line "coding rules: the test-first rule stays" '- Write a failing test tha
 
 # not a script: the task skill's text, which no script runs
 out=$(cat "$S/../skills/task/SKILL.md")
+check "task skill: a spec line holds back the later steps" 'A `spec:` line: spec is not finished, and no later step runs before it is.'
 check "task skill: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
 check "task skill: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
 check "task skill: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
@@ -850,6 +900,7 @@ check "task skill: the final report greps the notes" 'grep -F '"'"' note: no que
 check "task skill: two greps of the log" 'record and the report at the end of an auto run each grep the log for one thing'
 check "task skill: the file table has questions.md" '| `questions.md` | a step that waits for the user (rule 16) |'
 check "task skill: answers to questions.md are input" 'With an `asks:` line, words that answer the questions of `<ctx>/questions.md` are such input.'
+check "task skill: answers go to the waiting step, also after a redirect" 'Such words go to the step that waits, also when a `redirect:` line names another step.'
 check "task skill: auto, the note of the call goes to the first step of the run" 'and the note of this call goes to that step.'
 check "task skill: auto, the user can answer in a later call" 'So the user can also end the session and answer in a later call'
 check "task skill: auto, SendMessage fails" 'When SendMessage fails, launch the step again with the reply as its note.'
@@ -904,7 +955,30 @@ check_not "task skill: the brief does not carry the approval of the wip commits"
 check "task skill: the wip commit note has the no question form" '"no question: wip commit <label> in <repo> — <path:line of the project rule>"'
 check "task skill: rule 4, every other commit needs the question" 'Every other commit still needs the question: a revert, the final squash (`<scripts>/commit.sh squash`), anything by plain `git commit`.'
 check "task skill: rule 4, NOT COMMITTED is reported" '`NOT COMMITTED` from the script: report its reason and go on; never work around it.'
-check "task skill: the offer says that a yes approves the wip commits" 'and its text says: "A yes approves every wip commit of the run."'
+check "task skill: the offer says that a yes approves the wip commits" 'The text of the first question says: "A yes approves every wip commit of the run."'
+check_not "task skill: no offer at the end of spec" 'Offer auto mode at the end of spec'
+check_not "task skill: the spec row does not stop for auto mode" 'then auto mode: yes or no, and the set'
+check "task skill: the plan row stops for the offer" '| with no plan.md: auto mode or by hand, the set and the limit; a changed decision |'
+check "task skill: the offer comes at the first call after spec" 'Offer auto mode at the first call after spec'
+check "task skill: the first call at plan asks the offer" 'A call first asks the offer of auto mode (Auto mode, item 2) when all three are true:'
+check_line "task skill: the offer condition on next: plan and plan.md" '- the State block has `next: plan` and no `has:` line for plan.md;'
+check_line "task skill: the offer condition on auto: on" '- the State block has no `auto: on` line;'
+check "task skill: the offer in place of continue" 'in place of item 3'"'"'s question "continue" or "something else"'
+check "task skill: the first question" '"Auto mode or by hand?"'
+check "task skill: the first question, its end rule and its text are three sentences" 'the no "By hand: plan in this session". Except at the first call after spec, "By hand" ends the call. The text of the first question says:'
+check "task skill: the by hand answer" '"By hand: plan in this session"'
+check "task skill: by hand ends the call except at the first call after spec" 'Except at the first call after spec, "By hand" ends the call.'
+check_not "task skill: by hand does not run plan at every next: plan" 'at another `next:`, "By hand" ends the call'
+check "task skill: by hand runs plan" 'Then, at the first call after spec, plan runs by hand in this call (What this call runs); else end as rule 3 says.'
+check "task skill: on no nothing is written" 'else write nothing'
+check "task skill: an Other answer becomes the arguments" 'its words become the call'"'"'s arguments, and the decision goes on from item 4. The offer does not come again in this call.'
+check "task skill: the note goes to plan in both modes" 'The note of this call goes to plan in both modes.'
+check "task skill: the offer in place of the interrupted question" 'With an `interrupted:` plan, it comes in place of the question whether to go on with it.'
+check_line "task skill: a call with words also gets the offer first" '- items 3 or 4 select plan.'
+check "task skill: both answers go on with plan" 'Both "Auto mode" and "By hand" go on with plan.'
+check "task skill: a yes starts the run in this call" 'Then start the run (item 3) in this call.'
+check "task skill: words that ask for auto mode get the offer" 'Offer it also when plain words ask for auto mode'
+check "task skill: the offer without AskUserQuestion" 'Without AskUserQuestion, ask the same three questions in plain text, with the table of the sets.'
 out=$(awk '$0 == "     ```text" {f = 1; next} f && $0 == "     ```" {exit} f' "$S/../skills/task/SKILL.md" | wc -l | tr -d ' ')
 check_line "task skill: the options form has seven lines" '7'
 out=$(cat "$S/../../../README.md")
@@ -930,6 +1004,12 @@ check "README: 0 asks before every round" '0 asks before every round'
 check_not "README: no fifth round" 'before the fifth and each later review round'
 check_not "README: no four rounds" 'four rounds'
 check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers.'
+check_not "README: the offer is not at the end of spec" 'When spec ends, `/make:task` asks whether to go on in auto mode'
+check_not "README: the spec row does not wait for auto mode" 'then auto mode and its set'
+check "README: spec sends you to a new session" 'When spec ends, it sends you to a new session'
+check "README: the first call after spec asks" 'There, the first `/make:task` asks: auto mode or by hand, the set of values, and the review round limit.'
+check "README: the spec row waits for your answers" '| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |'
+check "README: the plan row waits for the offer" '| The first call after spec: auto mode or by hand, the set and the review round limit |'
 check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
 check "README: the mattpocock/skills source" '| [mattpocock/skills](https://github.com/mattpocock/skills) | commit abeeaf9 | MIT, Copyright (c) 2026 Matt Pocock |'
 check "README: the DietrichGebert/ponytail source" '| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | commit ebd8654 | MIT, Copyright (c) 2026 DietrichGebert |'
@@ -1048,6 +1128,21 @@ for f in spec plan build review fix record; do
 done
 out=$(cat "$S/../skills/task/steps/spec.md")
 check "spec step: the questions of stages 4 and 5 wait" 'A question of stage 4 or 5 that this step waits on'
+check_not "spec step: no offer of auto mode" 'offer auto mode after the report'
+check "spec step: the last line names a new session" 'Next: in a new session (or after /clear), /make:task'
+check "spec step: the new session asks about the mode" 'Above it, say that the next call asks: auto mode or by hand, the set and the round limit.'
+check "spec step: a check question waits" 'When stage 5 asked a question, wait for the answer as a step that waits (rule 16)'
+check "spec step: no done while the check question waits" 'Do not run `step.sh done`: the answer can change the decision.'
+check "spec step: an answer that keeps the decision ends stage 6" 'An answer that keeps the decision goes into Open questions, and stage 6 ends as the paragraph "When stage 5 asked no question" says.'
+check_not "spec step: not the first paragraph as the end" 'stage 6 ends as the first paragraph says'
+check_not "spec step: not the old end after a check question" 'make no offer and end as rule 3 says'
+check_not "spec step: the check question wait does not repeat rule 16" 'Write the question to `<ctx>/questions.md`, run `<scripts>/step.sh asks "<ctx>" spec`'
+check "spec step: a check question keeps the decided status" 'When this stage asks a question, keep `**Status**: decided, not checked` until the answer'
+check "spec step: the spec line holds back the later steps" 'so that the `spec:` line holds back the later steps (rule 2)'
+check_not "spec step: not the claim that next stays spec" 'so that `next:` stays spec'
+check "spec step: an answer that keeps the decision sets checked" 'Before that end, set `**Status**: checked <date>`, and do not run the check again.'
+check "spec step: only an answer that keeps the decision skips the check" 'On `asks: spec` after a question of this stage, the note is its answer: an answer that keeps the decision goes on as the last two sentences of stage 6 say, with no check again; an answer that changes it does stage 4 again, then this stage with the check.'
+check_not "spec step: not the check skipped for every answer at asks" 'go on as the last paragraph of stage 6 says, and do not run the check again.'
 out=$(cat "$S/../skills/task/steps/plan.md")
 check "plan step: goes on after asks" 'On `interrupted: plan` or `asks: plan`, go on from the first one that is missing.'
 check "plan step: no redo question after asks" 'and no `interrupted: plan` or `asks: plan`: ask first (rule 4)'

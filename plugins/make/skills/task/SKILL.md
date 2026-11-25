@@ -56,7 +56,7 @@ The arguments are plain words, not a command. Decide in this order:
    - On something else, the user's words become the call's arguments, and the decision goes on from item 4.
 
    `next: none`: show the state in a few lines and what the user can ask for (the PR's comments, a full review, an updated record); stop.
-4. Arguments that are input for the `next:` step (answers to its questions, a note, row numbers, a PR number): that step, with them as its note. With an `asks:` line, words that answer the questions of `<ctx>/questions.md` are such input.
+4. Arguments that are input for the `next:` step (answers to its questions, a note, row numbers, a PR number): that step, with them as its note. With an `asks:` line, words that answer the questions of `<ctx>/questions.md` are such input. Such words go to the step that waits, also when a `redirect:` line names another step.
 5. Arguments that ask for something else, in any wording. Say in one line which step you take them for and why, then:
    - **another step now** (`комментарии из PR 12`, `review the whole change again`, `обнови описание`): run it. Its input must exist (rule 2);
    - **going back** (`решение меняем на B`, `переделай план`): it redoes a step whose files exist, so ask first (rule 4) unless the words already say to redo it. Then run it. When the files alone will not show what must follow, record it: `<scripts>/step.sh next "<ctx>" "<step>" "<why, with the user's words>"` (after a changed decision the plan is redone: `next ... plan`);
@@ -77,6 +77,16 @@ This question takes the place of rule 4's question for spec. These three cases n
 
 On a new block, run the start step in this call with the call's words. Its task.md gets the `**Related**` line with this task's plan.md and record.md (start.md, stage 3).
 
+A call first asks the offer of auto mode (Auto mode, item 2) when all three are true:
+- the State block has `next: plan` and no `has:` line for plan.md;
+- the State block has no `auto: on` line;
+- items 3 or 4 select plan.
+
+These rules apply to this offer:
+- The offer comes in place of item 3's question "continue" or "something else". With an `interrupted:` plan, it comes in place of the question whether to go on with it.
+- Both "Auto mode" and "By hand" go on with plan. The note of this call goes to plan in both modes.
+- On an "Other" answer to the first question, its words become the call's arguments, and the decision goes on from item 4. The offer does not come again in this call.
+
 An `auto: on` line in the State block changes items 3 to 5 (Auto mode):
 - the step that they select is spec, pr or comments: it runs as today, in this call; an `auto: stop: <step> runs by hand` line says the same for `next:`;
 - else, an `auto: stop: options has a bad value` line: quote it, run nothing, and ask for a value from the lists, or for `review_rounds` a whole number from 0 to 99 (Auto mode, item 2);
@@ -89,8 +99,8 @@ A `redirect:` line in the State block means an earlier call already changed the 
 | Step | Does | Stops for the user |
 |---|---|---|
 | `start` | asks where to work (here or a new worktree), sets it up, writes `task.md` | where to work; with an earlier plan, redo or a new block |
-| `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers; then auto mode: yes or no, and the set |
-| `plan` | `plan.md`: what changes where; `tasks.md`: phases of test-first tasks; a check agent verifies both at the code | a changed decision |
+| `spec` | a facts agent with two explorers writes `facts.md`; then `spec.md`: the problem, the options with what each assumes, the questions that change the choice; after the answers the decision, the requirements, the risks and the tests to write first; a check agent verifies it | the answers |
+| `plan` | `plan.md`: what changes where; `tasks.md`: phases of test-first tasks; a check agent verifies both at the code | with no plan.md: auto mode or by hand, the set and the limit; a changed decision |
 | `build <N>` | one phase of `tasks.md` test first, its evidence in `reports/build.md`, then a wip commit | a deviation from the plan |
 | `review` | round 1: six reviewers on the whole change; later rounds: three on the commits no round has reviewed; one verdict per finding in `review/triage.md`; no code changes, no decisions on findings | a base that moved on: merge, rebase or neither |
 | `fix` | the user's decision on the open rows; then all open `low` rows of review rounds in one session, or one other row; each fix a failing test first and a wip commit of its own | the decision |
@@ -101,7 +111,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
 ## Auto mode
 
 1. **What it is.** After spec, this session runs plan, build, review, fix and record. Each step runs as one subagent, a step agent, with the model and effort of `<ctx>/options`. The session runs no step itself and stops only for the user's input. Auto mode turns off when record ends or when the user drops record: `step.sh` then writes `auto: false`. pr and comments run by hand, as today. This is not the `auto` permission mode of Claude Code.
-2. **The offer.** Offer auto mode at the end of spec, when spec.md says `**Status**: checked` and its check asked no question (spec.md, stage 6). Offer it also when plain words ask for auto mode and `next:` is plan, `build <N>`, review, `review full`, fix or record. At another `next:`, say that auto mode starts after spec and ends after record, and run nothing. Ask in one AskUserQuestion call with three questions. The first is "auto mode?" (Yes, No), and its text says: "A yes approves every wip commit of the run." The second is the set (Light, Normal, Heavy, Edit each value). Each set option has a `preview` with its five step lines. The description of each set gives its use: a small task, a normal task or a hard task. The third is the review round limit (below). Without AskUserQuestion, ask the same three questions in plain text, with the table of the sets.
+2. **The offer.** Offer auto mode at the first call after spec: a call at `next: plan` with no plan.md and no `auto: on` line (What this call runs). Offer it also when plain words ask for auto mode and `next:` is plan, `build <N>`, review, `review full`, fix or record. At another `next:`, say that auto mode starts after spec and ends after record, and run nothing. Ask in one AskUserQuestion call with three questions. The first is "Auto mode or by hand?", with the yes "Auto mode" and the no "By hand: plan in this session". Except at the first call after spec, "By hand" ends the call. The text of the first question says: "A yes approves every wip commit of the run." The second is the set (Light, Normal, Heavy, Edit each value). Each set option has a `preview` with its five step lines. The description of each set gives its use: a small task, a normal task or a hard task. The third is the review round limit (below). Without AskUserQuestion, ask the same three questions in plain text, with the table of the sets.
 
    | Set | plan | build | review | fix | record |
    |---|---|---|---|---|---|
@@ -110,7 +120,7 @@ A `redirect:` line in the State block means an earlier call already changed the 
    | Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |
 
    The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage` and `make:sweep` run at their own effort, high. Say so in the offer.
-   - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. The set answer is not used. The limit answer is also not used. Then end as rule 3 says.
+   - On no: when `<ctx>/options` says `auto: true`, change that line to `auto: false`; else write nothing. The set answer is not used. The limit answer is also not used. Then, at the first call after spec, plan runs by hand in this call (What this call runs); else end as rule 3 says.
    - On yes and a set: write the lines of that set and the `review_rounds` line to `<ctx>/options` in the form below. Then start the run (item 3) in this call.
    - On yes and an "Other" answer to the set: go on as "Edit each value". When its text names a set, the values of that set are the current values. When its text names valid values, they replace the current values of their steps. A valid value that names no step changes no current value.
    - On yes and "Edit each value": ask one question per step in two AskUserQuestion calls.

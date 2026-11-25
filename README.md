@@ -32,8 +32,8 @@ Optional: a language server for the repo's language. Three reviewers of the `rev
 | Step | What it does | Where it waits for you |
 |---|---|---|
 | `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work, or, with an earlier plan, redo or a new block |
-| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers; then auto mode and its set |
-| `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | — |
+| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |
+| `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | The first call after spec: auto mode or by hand, the set and the review round limit |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
 | `review` | Fetches the base branch; reviewers find and judge; no code changes | The base moved on: merge it in, rebase onto it, or neither |
 | `fix` | Your decision; then all `low` findings of the review in one session, or one other finding; for each: a failing test, the fix, a commit | Your decision |
@@ -51,7 +51,7 @@ A step that waits for you writes its questions to `context/<task>/questions.md`.
 
 ## Auto mode
 
-When spec ends, `/make:task` asks whether to go on in auto mode, yes or no, the set of values, and the review round limit. On yes, the same session runs plan, build, review, fix and record. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
+When spec ends, it sends you to a new session, so that the run does not start in the context that spec filled. There, the first `/make:task` asks: auto mode or by hand, the set of values, and the review round limit. On auto mode, that session runs plan, build, review, fix and record. On by hand, it runs plan. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
 
 In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question:
 - it fixes the `patch` and `plan` findings;
