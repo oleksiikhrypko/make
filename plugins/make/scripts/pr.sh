@@ -1,7 +1,8 @@
 #!/bin/bash
-# The review comments of a task's pull request, as a comments round's material in <ctx>/review/:
+# One pull request for make:task's comments step and for make:review. fetch writes its review comments to <ctx>/review/; meta prints its data:
 #   pr.sh fetch <workspace> <ctx> <number|url|-> <repo>...   <name>.threads.md, <name>.body.md and <name>.seen.next
 #   pr.sh done <ctx> <name>                                   the round's rows are in triage.md
+#   pr.sh meta <workspace> <number|url> <repo>...             the PR's data as key=value lines; writes nothing
 # <repo> is a repo: line's path (. is the workspace itself); - finds the open PR of each repo's branch. <name> is pr-<N> on
 # GitHub (gh) and mr-<N> on GitLab (glab). It only reads the host: nothing is posted, resolved or fetched into git.
 # <name>.seen lists the comments the last finished round saw; <name>.seen.next is this round's, so a round that dies
@@ -15,9 +16,10 @@ if [ "$mode" = done ]; then
   exit 0
 fi
 
-[ "$mode" = fetch ] && [ "$#" -ge 4 ] || { echo "usage: pr.sh fetch <workspace> <ctx> <number|url|-> <repo>... | done <ctx> <name>"; exit 0; }
-feature=${1%/} work=${2%/} target=$3
-shift 3
+if [ "$mode" = fetch ] && [ "$#" -ge 4 ]; then feature=${1%/} work=${2%/} target=$3; shift 3
+elif [ "$mode" = meta ] && [ "$#" -ge 3 ]; then feature=${1%/} target=$2; shift 2
+else echo "usage: pr.sh fetch <workspace> <ctx> <number|url|-> <repo>... | done <ctx> <name> | meta <workspace> <number|url> <repo>..."; exit 0
+fi
 command -v jq >/dev/null || { echo "FETCH FAILED: no jq"; exit 0; }
 out="$work/review"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/mw-pr.XXXXXX") || exit 0
@@ -239,9 +241,9 @@ for rel in "$@"; do
   repo="$feature/$rel"; repo=${repo%/.}
   url=$(git -C "$repo" remote get-url origin 2>/dev/null) || { looked="$looked $rel (no origin)"; continue; }
   case "$url" in *github.com*) tool=gh ;; *) tool=glab ;; esac
-  command -v "$tool" >/dev/null || { echo "FETCH FAILED: no $tool for $rel"; exit 0; }
   slug=$(printf '%s' "$url" | sed -E 's#^[a-z+]+://([^@/]*@)?[^/]+/##; s#^[^@/]*@[^:/]+:##; s#\.git$##; s#/$##')
   if [ -n "$want_slug" ] && [ "$(lower "$slug")" != "$(lower "$want_slug")" ]; then continue; fi
+  command -v "$tool" >/dev/null || { echo "FETCH FAILED: no $tool for $rel"; exit 0; }
   br=$(git -C "$repo" branch --show-current 2>/dev/null)
   def=$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD); def=${def#origin/}; def=${def:-main}
   src=$([ -z "$br" ] || git -C "$repo" config "branch.$br.merge"); src=${src#refs/heads/}
@@ -288,6 +290,11 @@ IFS=$'\t' read -r rel tool slug num own src < "$tmp/cand"
 repo="$feature/$rel"; repo=${repo%/.}
 shown=$rel; [ "$rel" = . ] && shown=ROOT
 cp "$tmp/meta.$(rname "$rel").$num.json" "$tmp/meta.json"
+if [ "$mode" = meta ]; then
+  jq -r --arg rel "$rel" '"repo=\($rel)", "number=\(.number)", "name=\(.name)", "state=\(.state)", "draft=\(.draft)",
+    "base=\(.base)", "head=\(.head)", "head_oid=\(.headOid)", "url=\(.url)", "title=\(.title)"' "$tmp/meta.json"
+  exit 0
+fi
 [ "$own" = 1 ] || echo "note: its head branch $(jq -r .head "$tmp/meta.json") is not the branch of $shown ($src)"
 if [ "$tool" = gh ]; then
   gh api graphql --paginate -f owner="${slug%%/*}" -f name="${slug#*/}" -F number="$num" -f query="$THREADS_GQL" > "$tmp/threads.json" 2>"$tmp/err" || failed gh

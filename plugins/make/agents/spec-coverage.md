@@ -20,6 +20,8 @@ Your brief gives:
 - the scripts folder;
 - the path of your report.
 
+In make:review, the task files are the claims file, the PR description and facts.md. The claims file's `C1`, `C2`, ... lines take the place of the `R` lines, and the report names `C<n>` where it names `R<n>`. There is no plan.md, tasks.md or reports/build.md: step 3 checks each hunk against the claims and the PR description.
+
 `show.sh` below is in that scripts folder.
 
 ## Reading

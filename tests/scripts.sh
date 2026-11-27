@@ -1208,5 +1208,357 @@ check "comments step: one row per fix session" 'takes one and stops'
 out=$(cat "$S/../skills/task/steps/record.md")
 check "record step: the squash is asked" 'ask the user whether to squash now and for the commit message (rule 4: this one needs the question)'
 
+# make:review: another developer's PR in a worktree with a detached HEAD under context/ext_reviews/, against its
+# target branch; the user's clone keeps its branch, HEAD and changes
+git init -q --bare -b main "$T/xorigin.git"
+X="$T/xr"
+git clone -q "$T/xorigin.git" "$X" 2>/dev/null
+cd "$X" || exit 99
+user_settings
+printf 'context\n' > .gitignore && echo base > a.txt
+g add .gitignore a.txt && g commit -q -m base && g push -q origin main 2>/dev/null && git remote set-head origin main >/dev/null
+git switch -q -c release && echo 'release only' > rel.txt && g add rel.txt && g commit -q -m release && g push -q origin release 2>/dev/null
+git switch -q -c feature/x && echo 'feature line' > x.txt && g add x.txt && g commit -q -m x && g push -q origin feature/x 2>/dev/null
+git switch -q release && echo 'release after fork' >> rel.txt && g commit -q -am 'release: after' && g push -q origin release 2>/dev/null
+git switch -q main
+echo wip > wip.txt && echo 'local edit' >> a.txt
+br0=$(git -C "$X" branch --show-current) h0=$(git -C "$X" rev-parse HEAD) st0=$(git -C "$X" status --porcelain)
+XC="$X/context/ext_reviews/feature_x"
+# the PR head, as pr.sh meta gives it as head_oid; forkhead is a commit that origin does not have
+xoid() { git -C "$T/xorigin.git" rev-parse "refs/heads/$1"; }
+forkhead=1111111111111111111111111111111111111111
+out=$("$S/ext.sh" open "$X" . feature/x release 7 "$(xoid feature/x)" 2>&1)
+check_line "ext open: ctx" "ctx=$XC"
+check_line "ext open: worktree" "worktree=$XC/xr"
+check_line "ext open: base is the PR target" "base=origin/release"
+check_line "ext open: merge base" "merge_base=$(git -C "$X" merge-base origin/feature/x origin/release)"
+[ -d "$XC/xr" ] && [ "$(git -C "$XC/xr" rev-parse HEAD)" = "$(git -C "$X" rev-parse origin/feature/x)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: the worktree is not at the PR head"; }
+[ -d "$XC/xr" ] && [ -z "$(git -C "$XC/xr" branch --show-current)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: the worktree HEAD is not detached"; }
+[ "$(git -C "$X" branch --show-current)" = "$br0" ] && [ "$(git -C "$X" rev-parse HEAD)" = "$h0" ] && [ "$(git -C "$X" status --porcelain)" = "$st0" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: the user's clone changed its branch, HEAD or changes"; }
+
+git clone -q "$T/xorigin.git" "$T/xr-author" 2>/dev/null
+author() { (cd "$T/xr-author" && "$@") >/dev/null 2>&1; }
+author git switch -q feature/x; echo second > "$T/xr-author/x2.txt"
+author g add x2.txt; author g commit -q -m x2; author g push -q origin feature/x
+touch "$XC/review_result_v1.md"
+out=$("$S/ext.sh" open "$X" . feature/x release 7 "$(xoid feature/x)" 2>&1)
+[ "$(git -C "$XC/xr" rev-parse HEAD 2>/dev/null)" = "$(git -C "$T/xr-author" rev-parse HEAD)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open again: the worktree did not move to the new PR head"; }
+
+out=$("$S/ext.sh" open "$X" . nobranch release 7 "$forkhead" 2>&1)
+check "ext open: a head branch that origin does not have" "STOP: FETCH FAILED: origin nobranch"
+[ ! -e "$X/context/ext_reviews/nobranch" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a failed fetch of the head made a folder"; }
+# the head branch of a PR from a fork can have a name that origin also has
+out=$("$S/ext.sh" open "$X" . release main 9 "$forkhead" 2>&1)
+check_line "ext open: a head branch of origin that is not at the PR head stops" "STOP: OTHER HEAD: origin release is at $(git -C "$X" rev-parse origin/release | cut -c1-7), not at 1111111, the PR head; a PR from a fork is out of scope, and so is a closed PR whose head branch moved on; after a new push to an open PR, call again"
+[ ! -e "$X/context/ext_reviews/release" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a head branch of origin that is not at the PR head made a folder"; }
+out=$("$S/ext.sh" open "$X" . release nobase 7 "$(xoid release)" 2>&1)
+check "ext open: a base that origin does not have" "STOP: FETCH FAILED: origin nobase"
+[ ! -e "$X/context/ext_reviews/release" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a failed fetch of the base made a folder"; }
+# a repo argument that is a plain folder inside the clone: git would take the clone for it
+mkdir -p "$X/plain"
+out=$("$S/ext.sh" open "$X" plain feature/x release 7 "$(xoid feature/x)" 2>&1)
+check "ext open: a folder that is no repo" "STOP: not a git repo: $X/plain"
+[ ! -e "$XC/plain" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a folder that is no repo got a worktree"; }
+rmdir "$X/plain"
+# a clone with a narrow fetch refspec: there, "git fetch origin <branch>" does not update origin/<branch>
+git clone -q --single-branch -b main "$T/xorigin.git" "$T/xsb" 2>/dev/null
+out=$("$S/ext.sh" open "$T/xsb" . feature/x release 7 "$(xoid feature/x)" 2>&1)
+check_line "ext open: a single-branch clone: base is the PR target" "base=origin/release"
+[ "$(git -C "$T/xsb/context/ext_reviews/feature_x/xsb" rev-parse HEAD 2>/dev/null)" = "$(xoid feature/x)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a single-branch clone: the worktree is not at the PR head"; }
+# a clone that picks its ssh key by core.sshCommand, or a user's GIT_SSH_COMMAND: the fetch keeps that command;
+# .invalid never resolves, so no real ssh connects
+git clone -q "$T/xorigin.git" "$T/xssh" 2>/dev/null
+git -C "$T/xssh" remote set-url origin ssh://h.invalid/x.git
+printf '#!/bin/sh\necho "$@" >> "%s/ssh-args"\nexit 1\n' "$T" > "$T/myssh" && chmod +x "$T/myssh"
+git -C "$T/xssh" config core.sshCommand "$T/myssh -i configkey"
+out=$(unset GIT_SSH_COMMAND; "$S/ext.sh" open "$T/xssh" . feature/x release 7 "$(xoid feature/x)" 2>&1)
+check "ext open: core.sshCommand: the fetch fails" "STOP: FETCH FAILED: origin feature/x"
+out=$(GIT_SSH_COMMAND="$T/myssh -i envkey" "$S/ext.sh" open "$T/xssh" . feature/x release 7 "$(xoid feature/x)" 2>&1)
+out=$(cat "$T/ssh-args" 2>/dev/null)
+check "ext open: the fetch runs core.sshCommand with the batch options" "-i configkey -o BatchMode=yes -o ConnectTimeout=5"
+check "ext open: the fetch runs the user's GIT_SSH_COMMAND with the batch options" "-i envkey -o BatchMode=yes -o ConnectTimeout=5"
+# most users set neither: then the fetch runs the ssh of PATH; no global or system config, because either can hold a core.sshCommand
+git -C "$T/xssh" config --unset core.sshCommand
+mkdir -p "$T/sshshim" && cp "$T/myssh" "$T/sshshim/ssh"
+: > "$T/ssh-args"
+out=$(unset GIT_SSH_COMMAND; GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PATH="$T/sshshim:$PATH" "$S/ext.sh" open "$T/xssh" . feature/x release 7 "$(xoid feature/x)" 2>&1)
+check "ext open: no ssh command set: the fetch fails" "STOP: FETCH FAILED: origin feature/x"
+out=$(cat "$T/ssh-args")
+check "ext open: no ssh command set: the fetch runs the ssh of PATH with the batch options" "-o BatchMode=yes -o ConnectTimeout=5"
+
+out=$("$S/review.sh" round "$XC" "$XC" auto origin/release xr 2>&1)
+check "ext review round: first round" "round 1: full (first round)"
+out=$(cat "$XC/review/xr.diff" 2>/dev/null)
+check "ext review diff: the PR's line" "+feature line"
+check_not "ext review diff: no line of the base before the fork" "release only"
+check_not "ext review diff: no line of the base after the fork" "release after fork"
+
+# the PR's data from a glab first on PATH: the fixture's origin is a local path, which pr.sh sends to glab
+mkdir -p "$T/gshim"
+printf '#!/bin/bash\nif [ "$1 $2" = "mr view" ] && [ -f "%s/mr$3.json" ]; then cat "%s/mr$3.json"; exit 0; fi\n[ "$1" = api ] && { echo "[]"; exit 0; }\necho "ERROR: 404 Not Found" >&2\nexit 1\n' "$T" "$T" > "$T/gshim/glab"
+chmod +x "$T/gshim/glab"
+xhead=$(git -C "$XC/xr" rev-parse HEAD)
+printf '{"iid":7,"web_url":"https://gitlab.example.com/g/xr/-/merge_requests/7","title":"Add x","state":"opened","draft":false,"author":{"username":"bob"},"target_branch":"release","source_branch":"feature/x","diff_refs":{"head_sha":"%s"},"description":"Fixes the timeout when the queue is empty."}\n' "$xhead" > "$T/mr7.json"
+sed 's/"iid":7/"iid":8/; s/"state":"opened"/"state":"closed"/' "$T/mr7.json" > "$T/mr8.json"
+sed 's/"iid":7/"iid":10/; s/"draft":false/"draft":true/' "$T/mr7.json" > "$T/mr10.json"
+out=$(PATH="$T/gshim:$PATH" "$S/pr.sh" meta "$X" 7 . 2>&1)
+check_line "pr meta: repo" "repo=."
+check_line "pr meta: number" "number=7"
+check_line "pr meta: name" "name=mr-7"
+check_line "pr meta: state" "state=open"
+check_line "pr meta: draft" "draft=false"
+check_line "pr meta: base" "base=release"
+check_line "pr meta: head" "head=feature/x"
+check_line "pr meta: head oid" "head_oid=$xhead"
+# a URL picks its repo by the slug, so a repo on another host needs no CLI; a number still needs the CLI of each repo
+git -C "$X" remote set-url origin https://gitlab.example.com/g/xr.git
+git init -q "$T/xgh" && git -C "$T/xgh" remote add origin https://github.com/o/xgh.git
+mkdir -p "$T/nogh"
+for t in git jq sed tr grep awk mktemp head cat cp mv rm; do ln -s "$(command -v "$t")" "$T/nogh/$t"; done
+out=$(PATH="$T/gshim:$T/nogh" "$S/pr.sh" meta "$T" https://gitlab.example.com/g/xr/-/merge_requests/7 xr xgh 2>&1)
+check_line "pr meta: a URL skips a repo whose CLI is not installed" "head=feature/x"
+check_not "pr meta: a URL needs no CLI for a repo of another host" "FETCH FAILED"
+out=$(PATH="$T/gshim:$T/nogh" "$S/pr.sh" meta "$T" 7 xr xgh 2>&1)
+check "pr meta: a number needs the CLI of each repo" "FETCH FAILED: no gh for xgh"
+# a folder of its own: the check above needs no gh in $T/gshim; as gh, the shim prints only the fields of --json
+mkdir -p "$T/ghshim"
+cat > "$T/ghshim/gh" <<'SH'
+#!/bin/bash
+j="$(dirname "$0")/../pr$3.json"
+[ "$1 $2" = "pr view" ] && [ -f "$j" ] || { echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1; }
+f=; while [ "$#" -gt 0 ]; do [ "$1" = --json ] && f=$2; shift; done
+jq -c --arg f "$f" '. as $o | reduce ($f | split(","))[] as $k ({}; . + {($k): $o[$k]})' "$j"
+SH
+chmod +x "$T/ghshim/gh"
+printf '{"number":7,"title":"Add x","state":"OPEN","isDraft":false,"author":{"login":"bob"},"baseRefName":"release","headRefName":"feature/x","headRefOid":"%s","url":"https://github.com/o/xgh/pull/7","reviewDecision":"","statusCheckRollup":[],"body":"Fixes the timeout when the queue is empty."}\n' "$xhead" > "$T/pr7.json"
+out=$(PATH="$T/ghshim:$PATH" "$S/pr.sh" meta "$T" 7 xgh 2>&1)
+check_line "pr meta: head oid of a GitHub PR" "head_oid=$xhead"
+out=$(PATH="$T/gshim:$PATH" "$S/pr.sh" meta "$X" https://gitlab.example.com/g/xr/-/merge_requests/7 . 2>&1)
+check_line "pr meta: a merge request URL" "head=feature/x"
+git -C "$X" remote set-url origin "$T/xorigin.git"
+
+out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$X" 7 2>&1)
+check_line "ext plan: head" "head=feature/x"
+check_line "ext plan: ctx" "ctx=$XC"
+check_line "ext plan: worktree" "worktree=$XC/xr"
+check_not "ext plan: an open PR asks nothing" "ASK:"
+check_not "ext plan: an open PR does not stop" "STOP:"
+out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$X" 8 2>&1)
+check "ext plan: a closed PR" "ASK: CLOSED: the PR is closed"
+out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$X" 9 2>&1)
+check "ext plan: no such PR" "STOP: NO PR"
+[ "$(ls "$X/context/ext_reviews")" = feature_x ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext plan: a PR that does not exist made a folder"; }
+out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$X" 10 2>&1)
+check_line "ext plan: a draft PR" "draft=true"
+check_not "ext plan: a draft PR asks nothing" "ASK:"
+git clone -q "$T/xorigin.git" "$T/xr2" 2>/dev/null
+: > "$T/xr2/.gitignore"
+out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$T/xr2" 7 2>&1)
+check "ext plan: context is not ignored" "ASK: NOT IGNORED"
+[ ! -e "$T/xr2/context" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext plan: a clone that does not ignore context got a folder"; }
+echo '/context/' > "$T/xr2/.gitignore"
+out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$T/xr2" 7 2>&1)
+check_not "ext plan: /context/ is ignored" "ASK: NOT IGNORED"
+# the worktree takes the base name of the repo folder, and <ctx> already holds review/ and runs
+for n in review runs; do
+  git clone -q "$T/xorigin.git" "$T/$n" 2>/dev/null
+  out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$T/$n" 7 2>&1)
+  check "ext plan: a repo folder named $n" "STOP: REPO NAME: the repo folder $n has a name that the review folder uses"
+done
+out=$("$S/ext.sh" open "$T/review" . feature/x release 7 "$(xoid feature/x)" 2>&1)
+check "ext open: a repo folder named review" "STOP: REPO NAME: the repo folder review has a name that the review folder uses"
+[ ! -e "$T/review/context" ] && [ ! -e "$T/runs/context" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext plan or open: a repo folder named review or runs got a folder"; }
+# a case-insensitive file system takes Review for review; a folder of its own, because there $T/Review is $T/review
+mkdir -p "$T/caps"
+for n in Review Runs; do
+  git clone -q "$T/xorigin.git" "$T/caps/$n" 2>/dev/null
+  out=$(PATH="$T/gshim:$PATH" "$S/ext.sh" plan "$T/caps/$n" 7 2>&1)
+  check "ext plan: a repo folder named $n" "STOP: REPO NAME: the repo folder $n has a name that the review folder uses"
+done
+
+# a guard: the threads of the PR come from the detached worktree under the review folder
+out=$(PATH="$T/gshim:$PATH" "$S/pr.sh" fetch "$XC" "$XC" 7 xr 2>&1)
+check "pr fetch in the worktree: written" "written: review/mr-7.threads.md, review/mr-7.body.md"
+out=$(cat "$XC/review/mr-7.body.md" 2>/dev/null)
+check "pr fetch in the worktree: the PR body" "Fixes the timeout when the queue is empty."
+out=$(cat "$XC/review/mr-7.threads.md" 2>/dev/null)
+check "pr fetch in the worktree: the checkout is at the PR head" "the checkout of xr is at the PR head"
+
+# the runs of a review and the stop rule, on folders built by hand
+heading() { printf '\n## 2026-11-27 10:%s (round %s, full)\nreviewers: edge cases 0\ncommits: the whole change\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n' "$2" "$2" >> "$1/review/triage.md"; }
+row() { printf '| %s | xr/a.txt:1 (f) | edge cases | %s | %s | patch |  | %s |  |\n' "$2" "${5:-c}" "$3" "$4" >> "$1/review/triage.md"; }
+xstate() { out=$("$S/ext.sh" state "$1" 2>&1); }
+A="$T/xs/a"
+mkdir -p "$A/review" && echo 'run 1 round 1 head aaaaaaaaaaaa base origin/release' > "$A/runs"
+xstate "$A"
+check "ext state: the run" "run: 1, from round 1"
+check_line "ext state: the facts come first" "next: facts"
+"$S/ext.sh" mark "$A" facts >/dev/null 2>&1
+out=$(cat "$A/runs")
+check_line "ext mark: facts" "facts 1"
+xstate "$A"
+check_line "ext state: the first round of the run" "next: round 1, first of the run: auto"
+touch "$A/review/xr.diff" "$A/review/xr.reviewed.next" && echo 'No findings.' > "$A/review/edge-cases.md"
+echo 'No findings.' > "$A/review/simplicity.md" && touch -t 202601010000 "$A/review/simplicity.md"
+xstate "$A"
+check "ext state: a started round" "next: round 1 is started; this round's reports: edge-cases.md"
+check_not "ext state: a report of an earlier round is not ready" "simplicity.md"
+rm -f "$A/review/xr.reviewed.next"
+heading "$A" 1
+xstate "$A"
+check_line "ext state: a round with no row ends the run" "next: result review_result_v1.md"
+D="$T/xs/d"
+mkdir -p "$D/review" && printf 'run 1 round 1 head aaaaaaaaaaaa base origin/release\nfacts 1\n' > "$D/runs"
+heading "$D" 1 && row "$D" 1 medium "a.txt:1"
+xstate "$D"
+check_line "ext state: a new medium finding asks for one more round" "next: round 2, later: full"
+E="$T/xs/e"
+mkdir -p "$E/review" && cp "$D/runs" "$E/runs"
+heading "$E" 1 && row "$E" 1 medium "a.txt:1" 'zero \| odd'
+xstate "$E"
+check_line "ext state: an escaped pipe in a claim keeps the verdict in its column" "next: round 2, later: full"
+heading "$D" 2 && row "$D" 1 low "a.txt:1" && row "$D" 2 false "a.txt:1" && row "$D" 3 maybe-false "a.txt:1"
+row "$D" 4 medium "carried r1 #1" && row "$D" 5 high "raised T1"
+xstate "$D"
+check_line "ext state: low, false, maybe-false, carried and raised rows end the run" "next: result review_result_v1.md"
+touch "$D/review_result_v1.md"
+xstate "$D"
+check_line "ext state: a run with a result is done" "next: none, run 1 is done: review_result_v1.md"
+B="$T/xs/b"
+mkdir -p "$B/review" && printf 'run 1 round 1 head aaaaaaaaaaaa base origin/release\nfacts 1\nrun 2 round 5 head bbbbbbbbbbbb base origin/release\nfacts 2\n' > "$B/runs"
+touch "$B/review_result_v1.md"
+for r in 1 2 3 4; do heading "$B" "$r"; done
+for r in 5 6 7 8; do heading "$B" "$r"; row "$B" 1 high "a.txt:1"; done
+xstate "$B"
+check "ext state: four rounds of one run ask" "next: ask: 4 rounds ran in run 2, and round 8 found new high or medium findings"
+C="$T/xs/c"
+mkdir -p "$C/review" && cp "$B/runs" "$C/runs" && touch "$C/review_result_v1.md"
+for r in 1 2 3 4; do heading "$C" "$r"; done
+heading "$C" 5 && row "$C" 1 medium "a.txt:1"
+xstate "$C"
+check_line "ext state: the rounds of an earlier run do not count" "next: round 6, later: full"
+check_not "ext state: one round of the run does not ask" "ask"
+
+# open keeps the runs: a run that has no result continues, a result and a new head start the next run
+cd "$X" || exit 99
+git switch -q -c feature/y release && echo 'y line' > y.txt && g add y.txt && g commit -q -m y && g push -q origin feature/y 2>/dev/null
+git switch -q main
+YC="$X/context/ext_reviews/feature_y"
+out=$("$S/ext.sh" open "$X" . feature/y release 11 "$(xoid feature/y)" 2>&1)
+check_line "ext open: the first run" "run=1"
+out=$(cat "$YC/runs" 2>/dev/null)
+check_line "ext open: the run line" "run 1 round 1 head $(git -C "$X" rev-parse origin/feature/y) base origin/release pr 11 repo ."
+y1=$(git -C "$YC/xr" rev-parse HEAD 2>/dev/null)
+author git fetch -q; author git switch -q feature/y; echo second > "$T/xr-author/y2.txt"
+author g add y2.txt; author g commit -q -m y2; author g push -q origin feature/y
+out=$("$S/ext.sh" open "$X" . feature/y release 11 "$(xoid feature/y)" 2>&1)
+check "ext open: a run with no result continues" "run 1 continues at"
+check_line "ext open: the merge base of a run that continues" "merge_base=$(git -C "$X" merge-base "$y1" origin/release)"
+[ -n "$y1" ] && [ "$(git -C "$YC/xr" rev-parse HEAD)" = "$y1" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a run that continues moved the worktree"; }
+# the folder comes from the head branch only, so the runs of another PR with that head branch stop open
+runs0=$(cat "$YC/runs")
+out=$("$S/ext.sh" open "$X" . feature/y release 12 "$(xoid feature/y)" 2>&1)
+check_line "ext open: another PR with the same head branch stops a run with no result" "STOP: OTHER PR: $YC holds the review of PR 11 in repo ., not of PR 12 in repo .; remove its worktrees (git worktree remove) and the folder, then call again"
+[ "$(cat "$YC/runs")" = "$runs0" ] && [ "$(git -C "$YC/xr" rev-parse HEAD)" = "$y1" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: another PR changed the runs or moved the worktree"; }
+mkdir -p "$YC/review" && heading "$YC" 1 && heading "$YC" 2
+touch "$YC/review_result_v1.md"
+out=$("$S/ext.sh" open "$X" . feature/y release 11 "$(xoid feature/y)" 2>&1)
+check_line "ext open: the second run" "run=2"
+check_line "ext open: the head of the run before" "previous_head=$y1"
+[ "$(git -C "$YC/xr" rev-parse HEAD)" = "$(git -C "$T/xr-author" rev-parse HEAD)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: the second run did not move the worktree to the new PR head"; }
+out=$(cat "$YC/runs" 2>/dev/null)
+check "ext open: the second run line" "run 2 round 3 head"
+touch "$YC/review_result_v2.md"
+out=$("$S/ext.sh" open "$X" . feature/y release 11 "$(xoid feature/y)" 2>&1)
+check "ext open: a finished run on the same head" "NOTHING NEW: run 2 reviewed"
+out=$(cat "$YC/runs" 2>/dev/null)
+check_not "ext open: no run for the same head" "run 3"
+runs0=$(cat "$YC/runs")
+out=$("$S/ext.sh" open "$X" . feature/y release 12 "$(xoid feature/y)" 2>&1)
+check "ext open: a later PR with the same head branch stops after a result" "STOP: OTHER PR: $YC holds the review of PR 11 in repo ., not of PR 12 in repo ."
+git clone -q "$T/xorigin.git" "$X/sub" 2>/dev/null
+out=$("$S/ext.sh" open "$X" sub feature/y release 11 "$(xoid feature/y)" 2>&1)
+check "ext open: a PR of another repo with the same head branch and number stops" "STOP: OTHER PR: $YC holds the review of PR 11 in repo ., not of PR 11 in repo sub;"
+[ ! -e "$YC/sub" ] && [ "$(cat "$YC/runs")" = "$runs0" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a PR of another repo made a worktree or a run"; }
+rm -rf "$X/sub"
+# a PR merged with a merge commit: its base holds the PR head, so the diff against the merge base is empty. The host
+# makes the merge, so the author clone makes it here: only the fetch of open can bring it to $X
+author git switch -q -c feature/m origin/release; echo 'm line' > "$T/xr-author/m.txt"
+author g add m.txt; author g commit -q -m m; author g push -q origin feature/m
+author git switch -q -c stable origin/release; author g merge -q --no-ff -m 'Merge feature/m' feature/m; author g push -q origin stable
+! git -C "$X" rev-parse -q --verify refs/heads/stable >/dev/null && ! git -C "$X" rev-parse -q --verify refs/remotes/origin/stable >/dev/null && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: the clone has stable or origin/stable before open"; }
+out=$("$S/ext.sh" open "$X" . feature/m stable 13 "$(xoid feature/m)" 2>&1)
+check_line "ext open: a base that holds the PR head stops" "STOP: HEAD IN BASE: origin/stable already holds $(xoid feature/m | cut -c1-7), the PR head, so the PR has no change to review; for example, the PR is merged with a merge commit"
+[ ! -e "$X/context/ext_reviews/feature_m" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext open: a base that holds the PR head made a folder"; }
+
+# link: the host URL of a line at the reviewed head
+sha=$(git -C "$XC/xr" rev-parse HEAD)
+git -C "$X" remote set-url origin git@github.com:o/r.git
+out=$("$S/ext.sh" link "$XC" xr/a/b.go:12 xr/a/b.go:12-15 2>&1)
+check_line "ext link: github" "https://github.com/o/r/blob/$sha/a/b.go#L12"
+[ "$(printf '%s\n' "$out" | grep -cxF "https://github.com/o/r/blob/$sha/a/b.go#L12")" -eq 2 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: ext link: a range does not link its first line"; }
+git -C "$X" remote set-url origin https://gitlab.example.com/g/s/r.git
+out=$("$S/ext.sh" link "$XC" xr/a/b.go:12 2>&1)
+check_line "ext link: gitlab over https" "https://gitlab.example.com/g/s/r/-/blob/$sha/a/b.go#L12"
+git -C "$X" remote set-url origin https://gitlab.example.com:8443/g/s/r.git
+out=$("$S/ext.sh" link "$XC" xr/a/b.go:12 2>&1)
+check_line "ext link: gitlab over https with a port" "https://gitlab.example.com:8443/g/s/r/-/blob/$sha/a/b.go#L12"
+git -C "$X" remote set-url origin ssh://git@gitlab.example.com:2222/g/s/r.git
+out=$("$S/ext.sh" link "$XC" xr/a/b.go:12 2>&1)
+check_line "ext link: gitlab over ssh with a port" "https://gitlab.example.com/g/s/r/-/blob/$sha/a/b.go#L12"
+git -C "$X" remote set-url origin "$T/xorigin.git"
+
+# make:task stays: the review folder under context/ is no task of resolve.sh
+git clone -q "$T/xorigin.git" "$T/xt" 2>/dev/null
+git -C "$T/xt" switch -q -c T-9
+mkdir -p "$T/xt/context/T-9" "$T/xt/context/ext_reviews/feature_x/xr"
+printf '# T-9: t\n\n- **Kind**: feature\n- **Branch**: T-9\n' > "$T/xt/context/T-9/task.md"
+out=$("$S/resolve.sh" "$T/xt" 2>&1)
+check "make:task stays: the task" "task=T-9"
+check_not "make:task stays: the review folder is no task" "ext_reviews"
+check_not "make:task stays: one task" "SEVERAL TASKS"
+
+# not a script: the reviewer agents take the PR files in make:review
+out=$(cat "$S/../agents/spec-coverage.md" 2>&1)
+check "spec coverage agent: the task files in make:review" 'In make:review, the task files are the claims file, the PR description and facts.md.'
+check "spec coverage agent: claims in place of requirements" 'the report names `C<n>` where it names `R<n>`'
+out=$(cat "$S/../agents/diff-reviewer.md" 2>&1)
+check "diff reviewer agent: the task files in make:review" 'In make:review, the task files are the PR description, the claims file and facts.md: they take the place of spec.md and plan.md.'
+out=$(cat "$S/../agents/edge-case-hunter.md" 2>&1)
+check "edge cases agent: the claims files in make:review" 'In make:review, the claims files are the PR description, the claims file and facts.md.'
+check "edge cases agent: the root cause in make:review" 'For a bug, the root cause is the base lines that facts.md names.'
+
+# not a script: the review skill's frontmatter and text
+out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/review/SKILL.md" 2>&1)
+check_line "review skill: named review" "name: review"
+check_line "review skill: only a typed command starts it" "disable-model-invocation: true"
+check "review skill: may run ext.sh" 'scripts/ext.sh'
+out=$(cat "$S/../skills/review/SKILL.md" 2>&1)
+check "review skill: no argument asks for the PR" 'No argument: ask for the PR.'
+check "review skill: several PRs ask for a URL" '`STOP: SEVERAL PRS` is the exception: show its list, and ask for the URL of one PR.'
+check "review skill: the state of the run" '`ext.sh state'
+check "review skill: open gets the PR number and the PR head" '`<scripts>/ext.sh open "<project>" "<repo>" "<head>" "<base>" <number> <head oid>`'
+check "review skill: the facts pass is marked" '`ext.sh mark'
+check "review skill: numbered claims" 'C1.'
+check "review skill: round 1 reviewers" 'Round 1 of each run runs simplicity, conventions, spec coverage, edge cases and verification gaps, then the sweep.'
+check "review skill: the repo skills are rules files" '"Rules files": the CLAUDE.md and AGENTS.md of `<project>` and of `<worktree>`, the `.claude/skills/*/SKILL.md` files and the `.md` files under `.claude/commands/` of `<worktree>`, and `<rules>`.'
+check "review skill: the workspace of the review step is the review folder" '- `<workspace>` in `<review step>` is `<ctx>`.'
+check "review skill: each reviewer brief names the review folder as its workspace" '- Add "Workspace: <ctx>." to each brief.'
+check "review skill: a finding a thread holds" 'raised T<k>'
+check "review skill: the already raised group" '## Already raised'
+check "review skill: the result file" 'review_result_v<X>.md'
+check "review skill: the high group" '## High: critical bugs and blockers'
+check "review skill: no low row" 'No `low` row goes into the result.'
+check "review skill: host links" '`ext.sh link'
+check "review skill: the not confirmed group" '## Not confirmed: do not post'
+check "review skill: earlier comments" 'fixed, not fixed or thread resolved'
+check "review skill: a later run with no new commit to review writes its result" '`round: nothing to review` from run 2 on: no new commit of the PR needs a review, for example after a merge of the base or a rebase. Report the line, and go to stage 5.'
+check "review skill: a run with no changed text line against the merge base writes its result" '`round: nothing changed`, in each run: the diff against the merge base has no changed text line (a rename, a mode change and a binary file count as none). For example, the target already holds the PR head after a merge with a merge commit, or the commits of the PR cancel out. Report the line, write it in the header of the result, and go to stage 5.'
+check "review skill: only NO MERGE BASE and nothing to review stop run 1" '`NO MERGE BASE`, or `round: nothing to review` in run 1: report the line and stop.'
+check "review skill: before and after" '## Before and after'
+check "review skill: a claim with no spec coverage line" 'A claim of claims.md that has no line in `review/spec-coverage.md` gets a line under the table: `C<n>: not checked, no round of this run reviewed it`.'
+check "review skill: a run with no round writes no claims table" 'If the first round of the run gave `round: nothing changed`, write no table: `review/spec-coverage.md` is then from an earlier run. Each claim of claims.md then gets the line `C<n>: not checked, no round of this run reviewed it`.'
+check "review skill: no host write" 'Post, resolve or edit nothing on the host.'
+
 echo "passed $pass, failed $fail"
 exit "$fail"
