@@ -50,6 +50,8 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
    Verified claims produce nothing. In a delta round, check only the claims the delta touches.
 
+   In make:review, the claims files are the PR description, the claims file and facts.md. The PR description takes the place of the task file, and the claims file and facts.md take the place of spec.md and plan.md. For a bug, the root cause is the base lines that facts.md names.
+
 ## Output
 
 Write the findings to the report path of your brief, in one Write at the end. Your final message is one line and nothing else: `<n> findings: <path>`. What you checked goes into no message: the session reads the report.
