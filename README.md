@@ -1,6 +1,6 @@
 # make
 
-A plugin for Claude Code with two commands. `/make:show` writes a web page that explains a task's problem and solution, its open questions, or what you ask for. `/make:task` takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description.
+A plugin for Claude Code with three commands. `/make:show` writes a web page that explains a task's problem and solution, its open questions, or what you ask for. `/make:task` takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description. `/make:review` reviews the PR or MR of another developer with the reviewers of `/make:task` and writes the comments to leave.
 
 You type no step name. Each call runs the next step, and you start each step in a session of its own, with the model you want for it. Every step works from files and ends in files, so a step that died goes on in a new session. After spec, auto mode can run plan to record in one session, with a model and an effort for each step.
 
@@ -23,7 +23,7 @@ One option, set with `/plugin configure make@ai`: `worktree_root`, the folder th
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
-It needs `git` and `bash`. The `pr` and `comments` steps need `gh` (GitHub) or `glab` (GitLab), and `comments` needs `jq`.
+It needs `git` and `bash`. The `pr` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`.
 
 Optional: a language server for the repo's language. Three reviewers of the `review` step ask Claude Code's `LSP` tool who uses a changed name and where a call leads; it answers when a language-server plugin (`gopls-lsp`, `pyright-lsp`, `typescript-lsp` and others in the official marketplace) is enabled and its server is on `PATH`. Without one they search the code.
 
@@ -119,9 +119,22 @@ It writes one web page that explains what you pick, visual and interactive where
 
 The page goes to `context/show/<name>/index.html`. `<name>` is the task's id for its problem and solution, otherwise a few words from your request. It asks before it replaces a page. Everything is in that one file, except the libraries a page may load from a CDN when you open it; those parts need the network. It prints the path and opens the page only when you ask. Only the typed command starts it.
 
+## /make:review
+
+`/make:review <number or URL>` reviews the PR or MR of another developer with the reviewers of `/make:task`. It needs no task: the PR description, its numbered claims and the facts take the place of spec.md and plan.md.
+
+- It puts the PR head in a worktree with a detached HEAD, under `context/ext_reviews/<head branch, / as _>/`. Your checkout keeps its branch, HEAD and changes.
+- It reads all threads of the PR, open and resolved. A finding that a thread already holds goes under "Already raised".
+- It runs review rounds until a round finds no new `high` or `medium` finding. After 4 rounds of a run, it asks: one more round, or the result now.
+- It writes `review_result_v<X>.md`: Before and After diagrams, a table of the PR's claims, and the comments to leave. Each comment has a link to the line in the worktree, a link on the host and a draft for you to post.
+- It posts, resolves and edits nothing on the host.
+- After a new push to the PR, the next call starts run X+1 and marks each earlier comment as fixed or not. The same head again gives `NOTHING NEW`.
+
+A PR from a fork, and a PR whose target already holds its head, stop with a reason. Only the typed command starts it.
+
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the eleven agents the steps launch, `scripts/` the shell scripts behind them.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the eleven agents the steps launch, `scripts/` the shell scripts behind them.
 - `tests/scripts.sh`: runs the scripts against a throwaway git project.
 
 ## Status
