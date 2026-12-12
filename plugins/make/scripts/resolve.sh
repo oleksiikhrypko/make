@@ -143,15 +143,29 @@ if has tasks.md; then
        END {for (i = 1; i <= c; i++) if (n[i]) printf "  %s: %d of %d done\n", t[i], d[i], n[i]}' "$ctx/tasks.md"
 fi
 
-gomod= wips=0 rels=()
+gomod= wips=0 fresh=0 rels=()
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   rels+=("$rel")
   r="$ws/$rel"; r=${r%/.}
   echo "repo: $rel (branch $(branch_of "$r"), $(changed_files "$rel") changed files)"
   # the save points build and fix commit; a squash removes them before the PR
-  w=$(git -C "$r" log --format=%s "${base:-$(default_base "$r")}..HEAD" 2>/dev/null | grep -c "^$task: wip ")
-  if [ "${w:-0}" -gt 0 ]; then echo "  wip commits: $w"; wips=$((wips + w)); fi
+  b=${base:-$(default_base "$r")}
+  w=$(git -C "$r" log --format=%s "$b..HEAD" 2>/dev/null | grep -c "^$task: wip ")
+  # the save points that the squash of finish can take: a fix after finish brings finish back for them
+  f=${w:-0} diverged=
+  if mb=$(git -C "$r" merge-base HEAD "$b" 2>/dev/null); then
+    squash_point "$r" "$b" "$mb"
+    f=$(git -C "$r" log --format=%s "$b..HEAD" "^$point" 2>/dev/null | grep -c "^$task: wip ")
+  fi
+  if [ "${w:-0}" -gt 0 ]; then
+    # pr offers finish only for the ones that it can squash; the others are on the remote or under a merge, and the
+    # squash refuses a diverged upstream
+    if [ -n "$diverged" ]; then echo "  wip commits: $w (0 that finish can squash: the branch and $ref have diverged)"
+    elif [ "$f" = "$w" ]; then echo "  wip commits: $w"; else echo "  wip commits: $w ($f that finish can squash)"; fi
+    wips=$((wips + w))
+  fi
+  fresh=$((fresh + f))
   { find "$r/.claude/skills" -mindepth 2 -maxdepth 2 -name SKILL.md; find "$r/.claude/commands" -name '*.md'; } 2>/dev/null |
     sed 's/^/  repo skill: /'
   [ -f "$r/go.mod" ] && gomod=1
@@ -184,15 +198,21 @@ logfacts=$(awk '
       next
     }
     if (key == "asks") { last = text "|" ts "|0|1"; next }
-    if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|record|pr|comments)$/) next
+    if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|finish|record|pr|pr-check|comments)$/) next
     started = (text ~ /^started/)
     last = key "|" ts "|" started "|0"
-    if (started) next
+    # a finish that runs again after its skip and stops can leave a squash with no base taken in, so it must stay next
+    if (started) { if (key == "finish") delete skip["finish"]; next }
     if (key == nstep || (key == "review" && nstep == "review full")) nstep = ""
     if (key in skip) delete skip[key]
     if (key == "review" && text ~ /full/) delete skip["review full"]
+    if (key == "finish") finished = 1
     # an outcome that names no PR ("not created: ...") leaves the PR unknown, so the offer comes again
-    if (key == "pr" && text ~ /[#!][0-9]+|https?:\/\//) pr = text
+    if (key == "pr" && text ~ /[#!][0-9]+|https?:\/\//) { pr = text; repub = 0 }
+    if (key == "comments" && pr == "") fetched = 1
+    # a record after the PR (a pr outcome names it, or only the threads of a comments round) has a description that
+    # the PR does not show yet
+    if (key == "record" && (pr != "" || fetched)) repub = 1
   }
   END {
     split(last, a, "|"); if (a[3] == 1) print "halted\t" a[1] "\t" a[2]
@@ -200,6 +220,8 @@ logfacts=$(awk '
     if (nstep != "") print "next\t" nstep "\t" nwhy " (" nts ")"
     for (s in skip) print "skip\t" s "\t" skip[s]
     if (pr != "") print "pr\t" pr
+    if (finished) print "finished\t1"
+    if (repub) print "repub\t1"
   }' "$log" 2>/dev/null)
 logfact() { printf '%s\n' "$logfacts" | awk -F'\t' -v k="$1" -v n="$2" '$1 == k {print $n; exit}'; }
 halted=$(logfact halted 2) halted_at=$(logfact halted 3)
@@ -208,6 +230,7 @@ rnext=$(logfact next 2) rwhy=$(logfact next 3)
 skips="|$(printf '%s\n' "$logfacts" | awk -F'\t' '$1 == "skip" {printf "%s|", $2}')"
 skipped() { case "$skips" in *"|$1|"*) return 0 ;; esac; return 1; }
 prline=$(logfact pr 2)
+finished=$(logfact finished 2) repub=$(logfact repub 2)
 if [ -f "$log" ]; then echo "last: $(tail -n 1 "$log" | sed 's/^- //')"; fi
 [ -z "$halted" ] || echo "interrupted: $halted was started at $halted_at and logged no outcome (or still runs in another session)"
 [ -z "$asking" ] || echo "asks: $asking waits for the user's answers: $rel_ctx/questions.md (asked at $asked_at)"
@@ -270,14 +293,14 @@ elif ! has plan.md || ! has tasks.md || [ "$halted" = plan ]; then next=plan
 else
   open=$(awk '/^## Phase [0-9]+/ {split($0, w, /[ :]+/); p = w[3]} /^- \[ \] T[0-9]/ {if (p != "") {print p; exit}}' "$ctx/tasks.md")
   # review rounds from triage.md's headings ("(round 3, delta)"); a comments round ("(round 4, pr 12)") is the
-  # reviewers' pass, not one over the code
-  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, (pr|mr) [0-9]+\)/) next
+  # reviewers' pass and a finish round ("(round 5, finish)") is the failed checks of finish, neither one over the code
+  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, ((pr|mr) [0-9]+|finish)\)/) next
                               if ($0 ~ /delta\)/) { d++; last = "delta" } else { f++; last = "full" } }
                 END { printf "%d %d %s", f, d, last }' "$ctx/review/triage.md" 2>/dev/null)
   set -- $rounds
   reviews=$(( ${1:-0} + ${2:-0} ))
   # rows decided "fix now" and not marked fixed yet, and kept rows the user has not decided
-  todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|(pr|mr) [0-9]+)\)/); next }
+  todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|finish|(pr|mr) [0-9]+)\)/); next }
               cur && /^\|[ ]*[0-9]+[ ]*\|/ {
                 line = $0; gsub(/\\\|/, "\001", line); n = split(line, c, "|")
                 if (n < 9) next
@@ -289,6 +312,8 @@ else
   if [ -n "$open" ]; then next="build $open"
   elif case "$halted" in "build "*) true ;; *) false ;; esac; then next=$halted
   elif [ -n "$cround" ]; then next=comments
+  # before the review branches: the staged files of a merge or a rebase that finish did not end are not to review
+  elif ! skipped finish && [ "$halted" = finish ]; then next=finish
   elif ! skipped review && ! ls "$ctx"/review/*.diff >/dev/null 2>&1; then next=review
   elif ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1; then
     newest=0 ready=
@@ -309,9 +334,12 @@ else
   elif ! skipped review && ! skipped "review full" && [ "$3" = delta ] && [ "$1" = 1 ]; then
     echo "review: $2 delta round(s) since the only full one: a closing full pass is next"
     next="review full"
+  elif ! skipped finish && { { ! has record.md && [ -z "$finished" ]; } ||
+       { [ -n "$finished" ] && [ "$fresh" -gt 0 ] && [ "$prstate" != merged ] && [ "$prstate" != closed ]; }; }; then next=finish
   elif ! has record.md && ! skipped record; then next=record
   elif [ -n "$recstale" ]; then echo "record: stale, the change in$recstale is not the one record.md describes"; next=record
   elif [ -z "$prstate" ] && ! skipped pr; then next=pr
+  elif [ "$prstate" = open ] && [ -n "$repub" ] && ! skipped pr; then next=pr
   elif [ "$prstate" = open ] && ! skipped comments; then next=comments
   else
     case "$prstate" in
@@ -342,11 +370,17 @@ if [ "$(option auto "$ctx")" = true ]; then
     [0-9]|[0-9][0-9]) valid=1 ;;
     *) bad+=("review_rounds ${limit:-none}; review_rounds is a whole number from 0 to 99") ;;
   esac
-  echo "auto: on (${steps#, }, review rounds ${limit:-none})"
+  decide=$(option decide "$ctx") flag=
+  case "$decide" in
+    ''|ask) ;;
+    recommendation) flag=", decide recommendation" ;;
+    *) bad+=("decide $decide; decide is ask or recommendation") ;;
+  esac
+  echo "auto: on (${steps#, }, review rounds ${limit:-none}$flag)"
   for b in "${bad[@]}"; do echo "auto: stop: options has a bad value: $b"; done
   case "$next" in
-    plan|"build "*|review|"review full"|fix|record|"none: "*) ;;
-    *) echo "auto: stop: $next runs by hand; auto mode runs plan, build, review, fix and record" ;;
+    plan|"build "*|review|"review full"|fix|finish|record|"none: "*) ;;
+    *) echo "auto: stop: $next runs by hand; auto mode runs plan, build, review, fix, finish and record" ;;
   esac
   # a started round is one the user already agreed to
   if [ -n "$valid" ] && [ "${reviews:-0}" -ge "$limit" ] && ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1 &&

@@ -9,7 +9,7 @@ effort: high
 
 You gather the facts a design decision will rest on, and you check each one at the code. You decide nothing: no options, no recommendation, no opinion on the fix. A wrong fact here becomes a wrong decision later, so what you did not see in the lines is `unverified`, never a guess written as a fact.
 
-Your brief gives: the task file and what it links, the kind (feature or bug), the workspace, the repo folders, the project folder, the Go module cache, the staleness lines, the scripts folder, the path of facts.md to write, and two groups of questions. `show.sh` and `refs.sh` below are in that scripts folder.
+Your brief gives: the task file and what it links, the kind (feature or bug), the workspace, the repo folders, the project folder, the Go module cache, the staleness lines, the memory index paths (`memory:` lines, or none), the scripts folder, the path of facts.md to write, and two groups of questions. `show.sh` and `refs.sh` below are in that scripts folder.
 
 ## Reading
 
@@ -20,7 +20,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 ## Steps
 
-1. **Explore.** Launch two `make:code-explorer` agents in one message and wait for both, one per group of questions (`general-purpose` with `model: sonnet` if that type is missing). Give each the task file path and the linked images, files and saved pages its questions depend on, the repo folders, the project folder and the Go module cache (all absolute), the staleness lines, its questions (they have no Bash and read the checkouts as they are), and this contract word for word:
+1. **Memory, then explore.** First read each memory index of your brief. Then read each note of an index that names a way to get data, such as a proxy, a gateway or a CLI, and each such line of the CLAUDE.md files of the workspace and the repos. Then launch two `make:code-explorer` agents in one message and wait for both, one per group of questions (`general-purpose` with `model: sonnet` if that type is missing). Give each the task file path and the linked images, files and saved pages its questions depend on, the repo folders, the project folder and the Go module cache (all absolute), the staleness lines, its questions (they have no Bash and read the checkouts as they are), and this contract word for word:
 
    > Read-only. Answer only these questions. At most 900 words: numbered `path:line (function or type) — fact` items, each marked [read] (you read those lines) or [inferred]; quote 1-2 lines for each fact a design or root-cause decision depends on; an 'only', 'every' or 'none found' answer names the search behind it (the pattern and the folders); then the 5-8 key files; then what you could not settle. No overview, no code beyond those quotes. Stop when the questions are answered.
 
@@ -31,6 +31,8 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    - bug: for each root-cause candidate the explorers name, `git -C <repo> log --oneline -5 -- <files>`, `git -C <repo> log --oneline -S '<the missing or changed code>'`, and `git -C <repo> grep -n '<root-cause function>('` in each repo, for its other callers.
 
    An item the lines refute: write what the lines say. An [inferred] item you cannot see in the lines: `unverified`, with what would settle it. A question still open: one targeted search, or ask that explorer again.
+
+   Before an item stays `unverified`, try each way to get the data that a memory note or a CLAUDE.md file names. A how-to serves only reads, such as a query or a GET, with no question. Write no file other than facts.md.
 3. **Write facts.md once**, at most about 14 KB:
 
    ````markdown
@@ -50,7 +52,8 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    ````
 
    - One fact per item, numbered through the whole file, grouped under the question it answers.
-   - The mark is `verified` (you printed the lines, and they say this) or `unverified: <why, and what would settle it>`.
+   - The mark is `verified` (you printed the lines, and they say this) or `unverified: tried <what>; <why it cannot be checked: no source, no access, or a decision of the user>`.
+   - Write no password, token or key into facts.md.
    - A fact from a command names the command and its result (`git log -S '...'` → `<hash> <subject>`). An 'only', 'every' or 'no other' fact names the search behind it: the pattern and the folders.
    - Paths are relative to the workspace, absolute for the project folder's other repos and for libraries.
    - Tests are facts too: the test file and its style, the fakes and their fields no test uses yet, what a new test must set up, the single-test command.

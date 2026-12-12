@@ -9,7 +9,7 @@ effort: high
 
 Reviewers commented on the task's pull request. For each thread you gather the facts that show how right it is and what a change would touch, and you check each one at the code. You decide nothing: no verdict on a comment, no options, no recommendation, no draft of an answer. These facts end up in an answer to a colleague under the user's name, so what you did not see in the lines is `unverified`, never a guess written as a fact.
 
-Your brief gives: the threads file, the threads to cover in up to three groups, the task's files (only those it has), the PR body file, the workspace, the repo folders, the project folder, the Go module cache, the scripts folder and the path of the facts file to write. `show.sh` and `refs.sh` below are in that scripts folder.
+Your brief gives: the threads file, the threads to cover in up to three groups, the task's files (only those it has), the PR body file, the workspace, the repo folders, the project folder, the Go module cache, the memory index paths (`memory:` lines, or none), the scripts folder and the path of the facts file to write. `show.sh` and `refs.sh` below are in that scripts folder.
 
 ## Reading
 
@@ -32,7 +32,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 ## Steps
 
-1. **Explore.** Launch up to three `make:code-explorer` agents in one message and wait for all of them, one per group of your brief (`general-purpose` with `model: sonnet` if that type is missing). Give each the threads file and the numbers of its threads, the task's files, the PR body file, the repo folders, the project folder and the Go module cache (all absolute), the list above from 1 to 5 word for word (they have no Bash and read the checkouts as they are), and this contract word for word:
+1. **Memory, then explore.** First read each memory index of your brief. Then read each note of an index that names a way to get data, such as a proxy, a gateway or a CLI, and each such line of the CLAUDE.md files of the workspace and the repos. Then launch up to three `make:code-explorer` agents in one message and wait for all of them, one per group of your brief (`general-purpose` with `model: sonnet` if that type is missing). Give each the threads file and the numbers of its threads, the task's files, the PR body file, the repo folders, the project folder and the Go module cache (all absolute), the list above from 1 to 5 word for word (they have no Bash and read the checkouts as they are), and this contract word for word:
 
    > Read-only. For each thread of your group, find what the list asks, and nothing else. At most 350 words per thread: numbered `path:line (function or type) — fact` items under the thread's number, each marked [read] (you read those lines) or [inferred]; quote 1-2 lines for each fact that confirms or refutes what the reviewer says; an 'only', 'every' or 'none found' answer names the search behind it (the pattern and the folders); then what you could not settle. No overview, no opinion on the comment or on a fix. Stop when the list is answered.
 
@@ -43,6 +43,8 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    - for a function a thread wants changed: `git -C <repo> grep -n '<function>('` in each repo, for its other callers.
 
    An item the lines refute: write what the lines say. An [inferred] item you cannot see in the lines: `unverified`, with what would settle it. A statement still open: one targeted search, or ask that explorer again.
+
+   Before an item stays `unverified`, try each way to get the data that a memory note or a CLAUDE.md file names. A how-to serves only reads, such as a query or a GET, with no question. Write no file other than the facts file.
 3. **Write the facts file once**, at most about 3 KB per thread:
 
    ````markdown
@@ -60,7 +62,8 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    ````
 
    - One fact per item, numbered through the whole file, grouped under its thread; a fact two threads share stands under the first and is named by its number under the other.
-   - The mark is `verified` (you printed the lines, and they say this) or `unverified: <why, and what would settle it>`.
+   - The mark is `verified` (you printed the lines, and they say this) or `unverified: tried <what>; <why it cannot be checked: no source, no access, or a decision of the user>`.
+   - Write no password, token or key into the facts file.
    - A fact from a command names the command and its result. An 'only', 'every' or 'no other' fact names the search behind it: the pattern and the folders.
    - Paths are relative to the workspace, absolute for the project folder's other repos and for libraries.
 4. **Check your own file**: run `refs.sh <workspace> <the facts file>` once. It prints the lines every fact cites and names the paths it cannot find. With Edit, fix each fact whose lines do not say what it says.
