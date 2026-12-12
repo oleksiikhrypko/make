@@ -16,7 +16,7 @@
 #
 # round and refresh fetch each repo's base branch first, that branch alone: a branch that took the base in on the
 # remote (a merge or a rebase there, pulled without the base) would else show the base's commits as its own. A round
-# also says when the base is ahead of the branch, so that the step can ask whether to merge or rebase before it reviews.
+# also says when the base is ahead of the branch; the step reports that line, and finish takes in the base.
 #
 # A round after the first reviews the task's own commits one by one: those on the branch's first-parent line since
 # the base. What a merge brings in is not among them, only what the merge commit itself changed by hand
@@ -202,16 +202,15 @@ open_repo() {
   mb=$(git -C "$repo" merge-base HEAD "$baseref" 2>/dev/null) || { [ "$mode" = pending ] || echo "$name: NO MERGE BASE with $baseref"; return 1; }
 }
 
-# the line the step asks its merge-or-rebase question from: how far the base is ahead, and what a rebase would meet
+# the line the step reports: how far the base is ahead, and what a rebase would meet; finish takes in the base
 ahead_note() {
-  local behind up pushed=0 open
+  local behind ref pushed open
   behind=$(git -C "$repo" rev-list --count "HEAD..$baseref" 2>/dev/null)
   [ "${behind:-0}" -gt 0 ] || return 0
-  up=$(git -C "$repo" rev-parse -q --verify '@{u}' 2>/dev/null) && pushed=$(git -C "$repo" rev-list --count "$baseref..$up" 2>/dev/null)
-  open=$(git -C "$repo" status --porcelain -uno --ignore-submodules=dirty "${only[@]}" 2>/dev/null | grep -c .)
+  branch_counts "$repo" "$baseref" "$mb" "${only[@]}"
   printf '%s: %s is %s commit(s) ahead of the branch, newest %s' "$name" "$baseref" "$behind" \
     "$(git -C "$repo" log -1 --no-show-signature --format='%h %cs %s' "$baseref" 2>/dev/null | cut -c1-90)"
-  [ "${pushed:-0}" = 0 ] || printf '; %s of the branch'\''s commits are on its upstream' "$pushed"
+  [ "$pushed" = 0 ] || printf '; %s of the branch'\''s commits are on its upstream' "$pushed"
   [ "$open" = 0 ] || printf '; %s tracked file(s) changed and not committed' "$open"
   echo
 }
@@ -286,6 +285,17 @@ load_ledger() {
   fi
 }
 
+# a squash of the commits after the pushed ones has no patch id of a round: its content is that of a reviewed HEAD,
+# on a parent under it. Prints the round of that HEAD.
+same_as_reviewed() {
+  local wc r
+  awk '$1 == "w" && $4 ~ /^r/ { print $3, $4 }' "$led" | sort -u | while read -r wc r; do
+    if git -C "$repo" diff --quiet "$wc" "$1" "${only[@]}" 2>/dev/null && git -C "$repo" merge-base --is-ancestor "$1^" "$wc" 2>/dev/null; then
+      echo "$r"; break
+    fi
+  done
+}
+
 # every file the commit changes is as a finished round saw it uncommitted
 committed_as_reviewed() {
   git -C "$repo" -c core.quotePath=false diff-tree -r --no-renames --no-abbrev --no-commit-id "$1" "${only[@]}" 2>/dev/null |
@@ -321,6 +331,7 @@ find_units() {
     p=$(patch_id "$c")
     was=
     [ -z "$p" ] || was=$(awk -v k="$p" '$4 ~ /^r/ && (($1 == "c" && $3 == k) || ($1 == "w" && $2 == k)) { print $4; exit }' "$led")
+    [ -n "$was" ] || was=$(same_as_reviewed "$c")
     [ -n "$was" ] || { committed_as_reviewed "$c" && was=-; }
     [ -z "$was" ] || { printf '%s\t%s\t%s\t%s\n' "$c" "${p:--}" "$was" "$subj" >> "$tmp/$name.clean"; continue; }
     what=code

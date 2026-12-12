@@ -3,17 +3,18 @@
 #   step.sh started <ctx> <step>            a step begins
 #   step.sh done <ctx> <step> <outcome>     it ends, with its outcome in a few words
 #   step.sh next <ctx> <step> <reason>      the user's words changed what comes next
-#   step.sh skip <ctx> <step> <reason>      the user dropped a step: review, review full, record, pr, comments
+#   step.sh skip <ctx> <step> <reason>      the user dropped a step: review, review full, finish, record, pr, comments
 #   step.sh note <ctx> <text>               anything else worth a line
 #   step.sh asks <ctx> <step>               the step waits for the user's answers in <ctx>/questions.md
 #   step.sh mark <ctx> <repo>...            the change record.md and description.md describe; resolve.sh compares
 #   step.sh state <ctx>                     rewrite state.md only
-# <step> is start, spec, plan, build <N>, review, fix, record, pr or comments (next and skip also take "review full").
+# <step> is start, spec, plan, build <N>, review, fix, finish, record, pr, pr-check or comments (next and skip also take
+# "review full").
 # log.md only grows, one line per event. state.md is rewritten from the log and resolve.sh on every call: it is for
 # the user to read, no session reads it and nobody edits it; the state itself is what resolve.sh prints.
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 verb=$1 ctx=${2%/}
 [ -n "$verb" ] && [ -n "$ctx" ] || usage
 case "$ctx" in /*) ;; *) ctx="$PWD/$ctx" ;; esac
@@ -23,13 +24,13 @@ ws=${ctx%/*}; ws=${ws%/*}
 log="$ctx/log.md"
 stamp=$(date '+%F %H:%M')
 
-step_ok() { printf '%s' "$1" | grep -qE '^(start|spec|plan|build [0-9]+|review|fix|record|pr|comments)$'; }
+step_ok() { printf '%s' "$1" | grep -qE '^(start|spec|plan|build [0-9]+|review|fix|finish|record|pr|pr-check|comments)$'; }
 oneline() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 line() {
   [ -f "$log" ] || printf '# Log: %s\n\n' "$task" > "$log"
   printf -- '- %s %s: %s\n' "$stamp" "$1" "$2" >> "$log"
 }
-bad_step() { echo "step.sh: not a step: ${1:-(none)}; one of start, spec, plan, build <N>, review, fix, record, pr, comments"; exit 1; }
+bad_step() { echo "step.sh: not a step: ${1:-(none)}; one of start, spec, plan, build <N>, review, fix, finish, record, pr, pr-check, comments"; exit 1; }
 # no log line: a line after done changes the last: line, which the auto mode run checks
 auto_off() {
   [ "$(option auto "$ctx")" = true ] || return 0
@@ -84,7 +85,7 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
       ts = substr(k, 6, 11); k = substr(k, 18)
       i = index(k, ": "); if (!i) next
       key = substr(k, 1, i - 1); text = substr(k, i + 2)
-      if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|record|pr|comments)$/) next
+      if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|finish|record|pr|pr-check|comments)$/) next
       seen[key] = 1
       if (text ~ /^started/) { runs[key]++; if (!(key in first)) first[key] = ts; open[key] = 1 }
       else {
@@ -100,11 +101,12 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
       if (phases + 0 > maxb) maxb = phases + 0
       if (maxb == 0) order[++n] = "build"
       for (i = 1; i <= maxb; i++) order[++n] = "build " i
-      order[++n] = "review"; order[++n] = "fix"; order[++n] = "record"; order[++n] = "pr"; order[++n] = "comments"
+      order[++n] = "review"; order[++n] = "fix"; order[++n] = "finish"; order[++n] = "record"; order[++n] = "pr"
+      order[++n] = "pr-check"; order[++n] = "comments"
       nk = nxt; if (nk == "review full") nk = "review"
       for (i = 1; i <= n; i++) {
         k = order[i]
-        if (k == "start" && !(k in seen)) continue
+        if ((k == "start" || k == "pr-check") && !(k in seen)) continue
         if (k in seen) st = open[k] ? "started, not finished" : (k == nk ? "to continue" : "done")
         else st = (k == nk ? "next" : "")
         printf "| %s | %s | %s | %s | %s | %s |\n", k, st, runs[k], first[k], fin[k], cell(cut(result[k], 100))

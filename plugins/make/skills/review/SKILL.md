@@ -3,7 +3,7 @@ name: review
 description: Review the PR or MR of another developer by the review rules of make:task - check out the PR head in a worktree under context/ext_reviews/<branch>/, write the facts and the numbered claims of the PR, run review rounds until a round finds no new high or medium finding, and write review_result_v<X>.md with links to the code and the comments to leave. The threads of the colleagues count as known. Only a typed slash command starts it; a plain-text request does not.
 argument-hint: "[PR or MR number or URL]"
 disable-model-invocation: true
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ext.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/pr.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/review.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/refs.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/show.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/staleness.sh *)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ext.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/pr.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/review.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/refs.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/show.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/staleness.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *)
 ---
 
 # make:review
@@ -67,10 +67,10 @@ Each stage ends in a file. A call goes on from the first stage whose file is not
    - Write `<ctx>/claims.md`: the PR URL, the title and the head SHA. Then write one line `C1. <claim>` for each statement of the PR description that the code can show as true or false. Quote the claim.
    - In a later run, keep the earlier claims. Add claims only for new text of the description, with the next numbers.
    - If the description is short, it gives few claims. Write that in claims.md.
-   - Run `<scripts>/staleness.sh "<project>"` once. Keep its lines for the brief.
+   - Run `<scripts>/staleness.sh "<project>"` once, and `<scripts>/memory.sh "<project>" "<worktree>" "<each other repo of the project folder>"` once. Keep their lines for the brief.
    - Launch one `make:facts` agent and wait for its report. Use the brief of step 2 of `${CLAUDE_PLUGIN_ROOT}/skills/task/steps/spec.md`, each `<...>` filled in, paths absolute:
 
-     > Task file: <ctx>/claims.md; it links: <ctx>/review/<name>.body.md, the PR description. Kind: <bug or feature>. Workspace: <ctx>. Repo folders: <worktree>, <the other repos of the project folder>. Project folder: <project>. Go module cache: <... or none>. Staleness: <the staleness.sh lines>. Scripts: <scripts>. Write the facts to <ctx>/facts.md. The change is `git -C <worktree> diff <merge base> HEAD`. Questions, group A: <...>. Questions, group B: <...>.
+     > Task file: <ctx>/claims.md; it links: <ctx>/review/<name>.body.md, the PR description. Kind: <bug or feature>. Workspace: <ctx>. Repo folders: <worktree>, <the other repos of the project folder>. Project folder: <project>. Go module cache: <... or none>. Staleness: <the staleness.sh lines>. Memory: <the memory.sh lines, or none>. Scripts: <scripts>. Write the facts to <ctx>/facts.md. The change is `git -C <worktree> diff <merge base> HEAD`. Questions, group A: <...>. Questions, group B: <...>.
 
    - The kind is bug when the PR says that it fixes a defect. Else the kind is feature.
    - Group A: the change site and its tests; the consumers and the limits of what the PR changes, also in the other repos of the project folder.

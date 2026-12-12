@@ -34,6 +34,52 @@ branch_of() {
   printf '%s\n' "$b"
 }
 
+# the remote branch that holds the branch's pushed commits: its upstream, else origin/<branch>, which a push without
+# -u also writes. A new worktree tracks its base until the first push, and the base holds none of them.
+pushed_ref() {
+  local up b
+  # an upstream that is gone prints the literal @{u} and fails
+  up=$(git -C "$1" rev-parse -q --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || up=
+  if [ -n "$up" ] && [ "$up" != "$2" ]; then echo "$up"; return 0; fi
+  b=$(branch_of "$1")
+  [ -n "$b" ] && git -C "$1" rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null 2>&1 && echo "origin/$b"
+  return 0
+}
+
+# pushed_counts <repo> <base> <merge base> sets ref and pushed, the remote branch of pushed_ref and the branch's commits
+# on it
+pushed_counts() {
+  local repo=$1 base=$2 mb=$3
+  pushed=0 ref=$(pushed_ref "$repo" "$base")
+  [ -z "$ref" ] || pushed=$(( $(git -C "$repo" rev-list --count "$mb..HEAD") - $(git -C "$repo" rev-list --count HEAD --not "$ref" "$mb") ))
+}
+
+# squash_point <repo> <base> <merge base> sets ref and pushed, as pushed_counts; point, where the squash starts: the
+# merge base, else the pushed ref or the newest first-parent merge after it, so that a merge of the base stays a merge;
+# why, that point in words; diverged, when the pushed ref is not under HEAD (point is then that ref)
+squash_point() {
+  local repo=$1 m
+  pushed_counts "$@"
+  point=$3 why="the base" diverged=
+  [ "$pushed" -gt 0 ] || return 0
+  if git -C "$repo" merge-base --is-ancestor "$ref" HEAD; then
+    point=$(git -C "$repo" rev-parse "$ref") why="on the remote $ref"
+    m=$(git -C "$repo" rev-list --first-parent --merges -n 1 "$ref..HEAD")
+    [ -z "$m" ] || point=$m why="a merge"
+  else point=$ref diverged=1
+  fi
+}
+
+# branch_counts <repo> <base> <merge base> [<pathspec>...] sets behind, the base's commits that the branch does not
+# have; ref and pushed, as pushed_counts; open, the tracked files changed and not committed. A dirty submodule is not
+# counted, because a rebase ignores it.
+branch_counts() {
+  local repo=$1 base=$2 mb=$3; shift 3
+  behind=$(git -C "$repo" rev-list --count "HEAD..$base" 2>/dev/null)
+  pushed_counts "$repo" "$base" "$mb"
+  open=$(git -C "$repo" status --porcelain -uno --ignore-submodules=dirty "$@" 2>/dev/null | grep -c .)
+}
+
 # the repos at or below a folder, as paths relative to it (. is the folder itself); never inside a repo, nor in the
 # task files, node_modules or worktree(s) folders, which hold other tasks' checkouts
 scan_repos() {

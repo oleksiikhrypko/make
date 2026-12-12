@@ -165,10 +165,10 @@ out=$("$S/review.sh" rows "$C" r1 1); check "row whole" "claim: zero is special-
 out=$("$S/review.sh" decide "$C" "fix now" r1 1); check "decide" "r1 #1 [fix now]"
 out=$("$S/resolve.sh" "$F"); check "fix now counted" "1 finding(s) decided fix now"
 out=$("$S/review.sh" decide "$C" "did not hold 2026-11-24: TestAdd fails after the change" r1 1); check "decide: a failed proof" "r1 #1 [did not hold 2026-11-24: TestAdd fails after the change]"
-out=$("$S/resolve.sh" "$F"); check "a failed proof closes its row" "next: record"
+out=$("$S/resolve.sh" "$F"); check "a failed proof closes its row" "next: finish"
 out=$("$S/review.sh" rows "$C"); check_not "a failed proof: rows leaves out its row" "r1 #1"
 "$S/review.sh" decide "$C" "fixed 2026-11-19 abc1234" r1 1 >/dev/null
-out=$("$S/resolve.sh" "$F"); check "next record" "next: record"
+out=$("$S/resolve.sh" "$F"); check "next finish" "next: finish"
 
 printf 'package calc\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n\nfunc Sub(a, b int) int {\n\treturn a - b\n}\n' > "$F/app/calc.go"
 (cd "$F" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" wip "$F" T-1 "fix r1 #1" app app/calc.go >/dev/null)
@@ -182,7 +182,9 @@ out=$("$S/resolve.sh" "$F"); check "closing full pass" "next: review full"
 out=$("$S/resolve.sh" "$F"); check_line "asks: a waiting review keeps the closing full pass" "next: review full"
 sed -i.bak '/ asks: review$/d' "$C/log.md" && rm -f "$C/log.md.bak"
 "$S/step.sh" skip "$C" "review full" "the user: not needed" >/dev/null
-out=$("$S/resolve.sh" "$F"); check "skip line" "skip: review full — the user: not needed"; check "next record after skip" "next: record"
+out=$("$S/resolve.sh" "$F"); check "skip line" "skip: review full — the user: not needed"; check "next finish after skip" "next: finish"
+"$S/step.sh" skip "$C" finish "the user: no finish" >/dev/null
+out=$("$S/resolve.sh" "$F"); check "skip finish" "next: record"
 
 echo '# T-1: record' > "$C/record.md"
 out=$("$S/step.sh" mark "$C" app); check "mark" "app "
@@ -226,6 +228,18 @@ out=$("$S/show.sh" "$F/app/calc.go" 3 4); check "show" "3: func Add(a, b int) in
 printf 'See `app/calc.go:3` and calc.go:7-8.\n' > "$C/x.md"
 out=$("$S/refs.sh" "$F" "$C/x.md"); check "refs" ">3: func Add(a, b int) int {"; check "refs total" "2 citations in 1 files, 0 paths not resolved"
 out=$("$S/staleness.sh" "$F"); check "staleness" "behind origin/HEAD"; check_not "staleness: no signature line" "signature"
+
+# the memory index of a folder, and of a worktree's main checkout; the folder names follow ~/.claude/projects
+MH="$T/home"
+mkdir -p "$T/mem/my_app.v2"
+mem_index() { printf '%s/.claude/projects/%s/memory/MEMORY.md' "$MH" "$(printf '%s' "$1" | sed 's|[/_.]|-|g')"; }
+for p in "$T/mem/my_app.v2" "$T/proj/app"; do mkdir -p "$(dirname "$(mem_index "$p")")" && echo '- [a note](a.md)' > "$(mem_index "$p")"; done
+out=$(HOME="$MH" "$S/memory.sh" "$T/mem/my_app.v2" "$F/app" "$T/none")
+check_line "memory: the index of a folder" "memory: $(mem_index "$T/mem/my_app.v2")"
+check_line "memory: the index of a worktree's main checkout" "memory: $(mem_index "$T/proj/app")"
+check_not "memory: no line for a folder with no index" "none"
+out=$(cd "$F/app" && HOME="$MH" "$S/memory.sh" "" "$T/none")
+check_not "memory: an empty or missing folder is not the current folder" "memory:"
 
 # the workspace is the repo itself: context/ is inside it and is never the task's code
 W="$T/single"
@@ -388,7 +402,7 @@ out=$("$S/review.sh" round "$B" "$B/context/T-7" auto - . 2>&1)
 check "no remote: said" "ROOT: FETCH FAILED: origin/main may be stale"
 
 # squash: a branch cut from origin/main tracks it until its first push with -u. The base's new commits are not the
-# branch's, and only the branch's own commits that the upstream has stop a squash
+# branch's, and the branch's own commits that the upstream has stay as they are: the squash takes the commits after them
 Q="$T/sq"
 git clone -q "$T/base.git" "$Q" 2>/dev/null
 cd "$Q" || exit 99
@@ -405,9 +419,15 @@ check "squash: the base moved on, and the branch tracks it" "sq: squashing 2 com
 check_not "squash: the base's new commit is not the branch's" "NOT SQUASHED"
 [ "$(git rev-list --count origin/main..HEAD)" = 1 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the branch holds $(git rev-list --count origin/main..HEAD) commits after it"; }
 g push -q -u origin T-6 2>/dev/null
-echo '// three' >> steps.go && g commit -q -am "T-6: wip fix"
+echo '// three' >> steps.go && g commit -q -am "T-6: wip fix 1"
+echo '// four' >> steps.go && g commit -q -am "T-6: wip fix 2"
 out=$(squash "T-6: steps again")
-check "squash: refused for the branch's own pushed commit" "sq: NOT SQUASHED, 1 of this branch's commits are on its upstream"
+check "squash: only the commits after the upstream" "sq: squashing 2 commit(s)"
+[ "$(git rev-parse HEAD^)" = "$(git rev-parse '@{u}')" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the new commit is not on top of the upstream"; }
+mate git fetch -q origin; mate git switch -q T-6; (cd "$T/mate" && echo '// mate' >> steps.go); mate g commit -q -am "T-6: mate"; mate g push -q origin T-6; mate git switch -q main
+g fetch -q origin
+echo '// five' >> steps.go && g commit -q -am "T-6: wip fix 3"
+out=$(squash "T-6: diverged"); check "squash: refused when the upstream diverged" "sq: NOT SQUASHED, the branch and its upstream origin/T-6 have diverged"
 # a task branched from another ref names it: the squash stops there and leaves that ref's own commits alone
 git switch -q -c staging origin/main 2>/dev/null
 echo '// staging' >> steps.go && g commit -q -am "staging: one" && g push -q origin staging 2>/dev/null
@@ -417,6 +437,210 @@ echo '// six' >> steps.go && g commit -q -am "T-5: wip build 2"
 out=$(squash "T-5: steps" origin/staging)
 check "squash: a named base" "sq: squashing 2 commit(s)"
 git merge-base --is-ancestor origin/staging HEAD && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the named base's own commit is no longer under the branch"; }
+
+# finish: the squash, the rule of a rebase or a merge, and no review when the change stays the reviewed one
+FN="$T/fin" FC="$T/fin/context/T-14"
+git clone -q "$T/base.git" "$FN" 2>/dev/null
+cd "$FN" || exit 99
+user_settings
+git switch -q -c T-14 --no-track origin/main
+mkdir -p "$FC"
+printf '# T-14: finish\n\n- **Kind**: feature\n- **Branch**: T-14\n' > "$FC/task.md"
+printf '# Spec: x\n**Status**: checked 2026-12-12\n' > "$FC/spec.md"
+echo '# Plan' > "$FC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 finish\n\n- [X] T001 [R1] test\n' > "$FC/tasks.md"
+fin() { (cd "$FN" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" "$@" 2>&1); }
+fin_round() {
+  "$S/review.sh" round "$FN" "$FC" "$1" - . >/dev/null 2>&1
+  printf '\n## 2026-12-12 1%s:00 (round %s, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' "$2" "$2" >> "$FC/review/triage.md"
+  "$S/review.sh" done "$FC" >/dev/null
+}
+out=$(fin squash "$FN" . "T-14: x"); check "finish: no wip commit" "nothing to squash"
+check_not "finish: no wip commit, no stop" "NOT SQUASHED"
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: no wip commit, and HEAD moved"; }
+echo '// a' >> steps.go && fin wip "$FN" T-14 "build 1" . steps.go >/dev/null
+echo '// b' >> steps.go && fin wip "$FN" T-14 "build 2" . steps.go >/dev/null
+fin_round auto 1
+out=$("$S/resolve.sh" "$FN"); check_line "finish: after the review" "next: finish"
+echo '# T-14: record' > "$FC/record.md"
+"$S/step.sh" skip "$FC" pr "the user: no PR" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: an old task with wip commits keeps its step" "next: none: the PR is the user's to open (pr was skipped)"
+rm -f "$FC/record.md"; sed -i.bak '/ skip: pr — /d' "$FC/log.md" && rm -f "$FC/log.md.bak"
+# "no squash" keeps the wip commits: a done line alone brings finish back, a skip after it does not
+"$S/step.sh" done "$FC" finish "no squash" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: the wip commits that stay bring finish back" "next: finish"
+"$S/step.sh" skip "$FC" finish "the user: no squash" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: no squash, then a skip of finish" "next: record"
+# the user's words run finish again after the skip; a stop before its done line keeps finish next
+"$S/step.sh" started "$FC" finish >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a skip, then a finish that started again and logged no outcome" "next: finish"
+"$S/step.sh" skip "$FC" finish "the user: no finish" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a finish that started, then a skip" "next: record"
+sed -i.bak -e '/ finish: done — no squash$/d' -e '/ skip: finish — /d' -e '/ finish: started$/d' "$FC/log.md" && rm -f "$FC/log.md.bak"
+out=$(fin plan "$FN" . -)
+check "finish plan: the squash" "ROOT: squash: 2 commit(s)"
+check "finish plan: a base that did not move" "ROOT: action: none, the base did not move"
+printf 'package conf\n\nconst FromMain = 4\n' > "$T/mate/main4.go"
+mate g add main4.go; mate g commit -q -m "main: four"; mate g push -q origin main
+out=$(fin plan "$FN" . -)
+check "finish plan: the base moved on" "ROOT: origin/main is 1 commit(s) ahead of the branch"
+check "finish plan: rebase" "ROOT: action: rebase, no commit of the branch is on its upstream"
+fin squash "$FN" . "T-14: steps" >/dev/null
+g rebase -q origin/main >/dev/null 2>&1
+"$S/step.sh" done "$FC" finish "squashed 2, rebased" >/dev/null
+out=$("$S/resolve.sh" "$FN")
+check_line "finish: no review after a squash and a rebase" "next: record"
+check_not "finish: no review line" "review:"
+echo '# T-14: record' > "$FC/record.md"
+"$S/step.sh" mark "$FC" . >/dev/null
+"$S/step.sh" done "$FC" record "recorded" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish then record then pr" "next: pr"
+g push -q origin T-14 2>/dev/null
+echo '// c' >> steps.go && fin wip "$FN" T-14 "fix r1 #1" . steps.go >/dev/null
+echo '// d' >> steps.go && fin wip "$FN" T-14 "fix r1 #2" . steps.go >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a new commit is reviewed" "next: review"
+fin_round full 2
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a wip commit after finish brings it back" "next: finish"
+check_line "resolve: no squash count when finish can squash all wip commits" "  wip commits: 2"
+printf 'package conf\n\nconst FromMain = 5\n' > "$T/mate/main5.go"
+mate g add main5.go; mate g commit -q -m "main: five"; mate g push -q origin main
+out=$(fin plan "$FN" . -)
+check "finish plan: merge" "ROOT: action: merge, 1 of the branch's commits are on the remote"
+# the review line and the plan count the same way: a push with no -u, and a dirty submodule, which a rebase ignores
+cp -R "$FN" "$T/fin2"
+out=$("$S/review.sh" round "$T/fin2" "$T/fin2/context/T-14" full - . 2>&1)
+check "base ahead: the commits of a branch pushed with no -u" "1 of the branch's commits are on its upstream"
+(cd "$T/fin2" && g -c protocol.file.allow=always submodule add -q "$T/base.git" sub && g commit -q -m sub && echo '// dirty' >> sub/steps.go) >/dev/null 2>&1
+out=$("$S/commit.sh" plan "$T/fin2" . - 2>&1)
+check "finish plan: the merge, with a submodule" "ROOT: action: merge"
+check_not "finish plan: a dirty submodule is not a changed file" "tracked file(s) changed and not committed"
+"$S/step.sh" started "$FC" finish >/dev/null
+out=$(fin squash "$FN" . "T-14: fix"); check "finish: a squash after the pushed commit" "squashing 2 commit(s)"
+# the squash left no wip commit, so only the halted line keeps finish next until it takes in the base
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a finish that stopped after its squash stays next" "next: finish"
+# the base's files staged by a merge that is not done are not the task's change to review
+g merge -q --no-ff --no-commit origin/main >/dev/null 2>&1
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a finish that stopped inside a merge stays next" "next: finish"
+g merge --abort >/dev/null 2>&1
+g merge -q --no-edit origin/main >/dev/null 2>&1
+"$S/step.sh" done "$FC" finish "squashed 2, merged" >/dev/null
+out=$("$S/resolve.sh" "$FN")
+check_not "finish: no review after a clean merge" "review:"
+check_line "finish: record after a clean merge" "next: record"
+git reset -q --hard HEAD^
+g merge -q --no-commit origin/main >/dev/null 2>&1
+echo '// by hand' >> steps.go && git add steps.go && g commit -q --no-edit
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a merge with a change by hand is reviewed" "next: review"
+echo '// e' >> steps.go && fin wip "$FN" T-14 "fix r2 #1" . steps.go >/dev/null
+fin squash "$FN" . "T-14: after the merge" >/dev/null
+[ "$(git rev-list --merges -n 1 HEAD)" = "$(git rev-parse HEAD^)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: squash: the merge is gone"; }
+# a wip commit before a merge of the base stays after the squash, so it does not bring finish back
+echo '// f' >> steps.go && fin wip "$FN" T-14 "fix r2 #2" . steps.go >/dev/null
+printf 'package conf\n\nconst FromMain = 6\n' > "$T/mate/main6.go"
+mate g add main6.go; mate g commit -q -m "main: six"; mate g push -q origin main
+g fetch -q origin main && g merge -q --no-edit origin/main >/dev/null 2>&1
+echo '// g' >> steps.go && fin wip "$FN" T-14 "fix r2 #3" . steps.go >/dev/null
+fin_round full 3
+out=$(fin squash "$FN" . "T-14: after the second merge"); check "finish: the squash stops at the newest merge" "squashing 1 commit(s)"
+"$S/step.sh" done "$FC" finish "squashed 1, merged" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: a wip commit before a merge does not bring finish back" "next: record"
+# a merged or closed PR: a wip commit after finish does not bring finish back
+fin_round full 4
+printf 'package conf\n' > steps_test.go && fin wip "$FN" T-14 "fix r3 #1" . steps_test.go >/dev/null
+"$S/step.sh" mark "$FC" . >/dev/null
+"$S/step.sh" done "$FC" record "recorded" >/dev/null
+"$S/step.sh" done "$FC" pr "merged #9" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: not on the branch of a merged PR" "next: none: the PR is merged"
+"$S/step.sh" done "$FC" pr "closed #9" >/dev/null
+out=$("$S/resolve.sh" "$FN"); check_line "finish: not on the branch of a closed PR" "next: none: the PR is closed"
+
+# a remote branch with no commit of the branch: the squash goes back to the base, through a merge, so a wip commit
+# before the merge brings finish back
+F3="$T/fin3" F3C="$T/fin3/context/T-18"
+git clone -q "$T/base.git" "$F3" 2>/dev/null
+cd "$F3" || exit 99
+user_settings
+git switch -q -c T-18 --no-track origin/main && g push -q origin T-18 2>/dev/null
+mkdir -p "$F3C"
+printf '# T-18: finish\n\n- **Kind**: feature\n- **Branch**: T-18\n' > "$F3C/task.md"
+printf '# Spec: x\n**Status**: checked 2026-12-12\n' > "$F3C/spec.md"
+echo '# Plan' > "$F3C/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 finish\n\n- [X] T001 [R1] test\n' > "$F3C/tasks.md"
+"$S/step.sh" skip "$F3C" review "the user: no review" >/dev/null
+"$S/step.sh" done "$F3C" finish "nothing to squash" >/dev/null
+echo '// a' >> steps.go && g commit -q -am "T-18: wip fix r1 #1"
+printf 'package conf\n\nconst FromMain = 7\n' > "$T/mate/main7.go"
+mate g add main7.go; mate g commit -q -m "main: seven"; mate g push -q origin main
+g fetch -q origin main && g merge -q --no-edit origin/main >/dev/null 2>&1
+out=$("$S/resolve.sh" "$F3"); check_line "finish: a wip commit before a merge, and no commit of the branch on the remote" "next: finish"
+# wip commits on the remote stay after the squash, so they do not bring finish back
+g push -q origin T-18 2>/dev/null
+echo '// b' >> steps.go && g commit -q -am "T-18: wip fix r1 #2"
+out=$(cd "$F3" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" squash "$F3" . "T-18: fix" 2>&1)
+check "finish: the squash keeps the pushed wip commits" "squashing 1 commit(s)"
+"$S/step.sh" done "$F3C" finish "squashed 1" >/dev/null
+out=$("$S/resolve.sh" "$F3"); check_line "finish: pushed wip commits do not bring finish back" "next: record"
+check_line "resolve: the wip commits that finish cannot squash" "  wip commits: 1 (0 that finish can squash)"
+# a remote branch that diverged: a merge does not hide the wip commit under it, so finish comes back
+g push -q origin T-18 2>/dev/null
+mate git fetch -q origin; mate git switch -q T-18; (cd "$T/mate" && echo '// mate' >> steps.go); mate g commit -q -am "T-18: mate"; mate g push -q origin T-18; mate git switch -q main
+g fetch -q origin
+echo '// c' >> steps.go && g commit -q -am "T-18: wip fix r2 #1"
+printf 'package conf\n\nconst FromMain = 8\n' > "$T/mate/main8.go"
+mate g add main8.go; mate g commit -q -m "main: eight"; mate g push -q origin main
+g fetch -q origin main && g merge -q --no-edit origin/main >/dev/null 2>&1
+out=$("$S/resolve.sh" "$F3"); check_line "finish: a wip commit under a merge, on a branch that diverged from its remote" "next: finish"
+check_line "resolve: no wip commit that finish can squash on a branch that diverged" "  wip commits: 2 (0 that finish can squash: the branch and origin/T-18 have diverged)"
+# a remote branch that holds none of the branch's commits: the squash starts at the base, so the wip commits bring finish back
+mate git switch -q -C T-18 origin/main; (cd "$T/mate" && echo '// other' >> steps.go); mate g commit -q -am "T-18: other"; mate g push -q -f origin T-18; mate git switch -q main
+g fetch -q origin
+out=$("$S/resolve.sh" "$F3"); check_line "finish: a remote branch with none of the branch's commits" "next: finish"
+out=$(cd "$F3" && "$S/commit.sh" plan "$F3" . - 2>&1); check "finish plan: a remote branch with none of the branch's commits" "commit(s) after $(git rev-parse --short "$(git merge-base HEAD origin/main)") (the base)"
+
+# an upstream that is gone (the remote branch was deleted, then pruned): no commit of the branch is on the remote
+F4="$T/fin4" F4C="$T/fin4/context/T-19"
+git clone -q "$T/base.git" "$F4" 2>/dev/null
+cd "$F4" || exit 99
+user_settings
+git switch -q -c T-19 --no-track origin/main
+echo '// a' >> steps.go && g commit -q -am "T-19: wip build 1" && g push -q -u origin T-19 2>/dev/null
+g push -q origin --delete T-19 2>/dev/null && g fetch -q --prune origin
+mkdir -p "$F4C"
+printf '# T-19: finish\n\n- **Kind**: feature\n- **Branch**: T-19\n' > "$F4C/task.md"
+printf '# Spec: x\n**Status**: checked 2026-12-12\n' > "$F4C/spec.md"
+echo '# Plan' > "$F4C/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 finish\n\n- [X] T001 [R1] test\n' > "$F4C/tasks.md"
+"$S/step.sh" skip "$F4C" review "the user: no review" >/dev/null
+"$S/step.sh" done "$F4C" finish "no squash" >/dev/null
+out=$("$S/resolve.sh" "$F4" 2>&1)
+check_line "finish: a wip commit, and an upstream that is gone" "next: finish"
+check_not "resolve: an upstream that is gone is no error" "fatal"
+echo '// b' >> steps.go
+out=$("$S/commit.sh" plan "$F4" . - 2>&1)
+check "finish plan: an upstream that is gone, the squash from the base" "ROOT: squash: 1 commit(s) after $(git rev-parse --short origin/main) (the base)"
+check "finish plan: an upstream that is gone, the changed files" "ROOT: 1 tracked file(s) changed and not committed"
+check_not "finish plan: an upstream that is gone is no error" "fatal"
+
+# a hook that changes the content at the squash: the change is not the reviewed one, and review follows
+H="$T/hook" HC="$T/hook/context/T-15"
+git clone -q "$T/base.git" "$H" 2>/dev/null
+cd "$H" || exit 99
+user_settings
+git switch -q -c T-15 --no-track origin/main
+mkdir -p "$HC"
+printf '# T-15: hook\n\n- **Kind**: feature\n- **Branch**: T-15\n' > "$HC/task.md"
+printf '# Spec: x\n**Status**: checked 2026-12-12\n' > "$HC/spec.md"
+echo '# Plan' > "$HC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 hook\n\n- [X] T001 [R1] test\n' > "$HC/tasks.md"
+echo '// a' >> steps.go
+(cd "$H" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" wip "$H" T-15 "build 1" . steps.go >/dev/null)
+"$S/review.sh" round "$H" "$HC" auto - . >/dev/null 2>&1
+printf '# Review triage\n\n## 2026-12-12 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' > "$HC/review/triage.md"
+"$S/review.sh" done "$HC" >/dev/null
+printf '#!/bin/sh\necho "// hooked" >> steps.go && git add steps.go\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+(cd "$H" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" squash "$H" . "T-15: hook" >/dev/null)
+"$S/step.sh" done "$HC" finish "squashed" >/dev/null
+out=$("$S/resolve.sh" "$H"); check_line "finish: a hook that changes the content gives review" "next: review"
 
 # auto mode: <ctx>/options at auto: true adds auto: lines to the State block; with no file or auto: false it is as before
 A="$T/auto" AC="$T/auto/context/T-4"
@@ -449,6 +673,16 @@ printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: 
 out=$("$S/resolve.sh" "$A")
 check_line "auto: the Heavy set, the options" "auto: on (plan opus high, build opus high, review opus xhigh, fix opus xhigh, record opus medium, review rounds 4)"
 check_not "auto: the Heavy set is valid" "auto: stop:"
+presets true; echo 'decide: recommendation' >> "$AC/options"
+out=$("$S/resolve.sh" "$A")
+check_line "auto: the flag in the line" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium, review rounds 4, decide recommendation)"
+check_not "auto: decide recommendation is valid" "auto: stop:"
+presets true; echo 'decide: ask' >> "$AC/options"
+out=$("$S/resolve.sh" "$A")
+check_line "auto: ask is the line of today" "auto: on (plan opus high, build sonnet high, review opus high, fix opus high, record opus medium, review rounds 4)"
+check_not "auto: decide ask is valid" "auto: stop:"
+presets true; echo 'decide: maybe' >> "$AC/options"
+out=$("$S/resolve.sh" "$A"); check "auto: a bad decide" "auto: stop: options has a bad value: decide maybe"
 presets true
 mv "$AC/plan.md" "$T/plan.md"
 out=$("$S/resolve.sh" "$A"); check_line "auto: no plan, next" "next: plan"
@@ -568,7 +802,10 @@ rm -f "$AC/options"
 [ ! -e "$AC/options" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record creates an options file"; }
 presets true
 printf '\n## 2026-11-22 15:00 (round 6, full)\n' >> "$AC/review/triage.md"
-out=$("$S/resolve.sh" "$A"); check "auto: a last full round, next" "next: record"
+out=$("$S/resolve.sh" "$A"); check "auto: a last full round, next" "next: finish"
+check_not "auto: finish does not stop" "auto: stop:"
+"$S/step.sh" done "$AC" finish "squashed, nothing to rebase" >/dev/null
+out=$("$S/resolve.sh" "$A"); check "auto: after finish, next" "next: record"
 check_not "auto: record does not stop" "auto: stop:"
 check_not "auto: a last full round does not ask" "auto: ask:"
 "$S/step.sh" skip "$AC" record "the user: no record" >/dev/null
@@ -701,6 +938,61 @@ for s in plan fix record; do
   check "asks: auto, a waiting $s keeps auto on" "auto: on ("
 done
 
+# a task of an earlier version: record.md and a PR, no finish line; it keeps its step, and a new record gives pr again
+OT="$T/old" OTC="$T/old/context/T-16"
+mkdir -p "$OTC/review"
+printf '# T-16: old\n\n- **Kind**: feature\n- **Branch**: T-16\n' > "$OTC/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-23\n' > "$OTC/spec.md"
+echo '# Plan' > "$OTC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 old\n\n- [X] T001 [R1] test\n' > "$OTC/tasks.md"
+: > "$OTC/review/ROOT.diff"
+printf '# Review triage\n\n## 2026-11-23 10:00 (round 1, full)\n' > "$OTC/review/triage.md"
+echo '# T-16: record' > "$OTC/record.md"
+"$S/step.sh" done "$OTC" pr "created #3 https://example.test/pr/3" >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "old task: no finish line, next" "next: comments"
+"$S/step.sh" done "$OTC" record "updated" >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "pr after a new record" "next: pr"
+"$S/step.sh" done "$OTC" pr "updated #3 https://example.test/pr/3" >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "comments after the update" "next: comments"
+out=$("$S/step.sh" started "$OTC" pr-check 2>&1); check_not "pr-check is a step" "not a step"
+"$S/step.sh" done "$OTC" pr-check "the CI passed" >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "pr-check keeps next" "next: comments"
+"$S/step.sh" done "$OTC" record "updated again" >/dev/null
+"$S/step.sh" done "$OTC" pr "not updated: the user said not now — #3 https://example.test/pr/3" >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "comments after not now to the update" "next: comments"
+
+# a PR that only the fetched threads name: a record after its comments round gives pr, so pr pushes the new commits
+OT3="$T/old3" OT3C="$T/old3/context/T-18"
+mkdir -p "$OT3C/review"
+printf '# T-18: threads\n\n- **Kind**: feature\n- **Branch**: T-18\n' > "$OT3C/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-23\n' > "$OT3C/spec.md"
+echo '# Plan' > "$OT3C/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 threads\n\n- [X] T001 [R1] test\n' > "$OT3C/tasks.md"
+: > "$OT3C/review/ROOT.diff"
+printf '# Review triage\n\n## 2026-11-23 10:00 (round 1, full)\n' > "$OT3C/review/triage.md"
+echo '# T-18: record' > "$OT3C/record.md"
+"$S/step.sh" done "$OT3C" record "recorded" >/dev/null
+: > "$OT3C/review/pr-12.threads.md"
+"$S/step.sh" done "$OT3C" comments "round 2: pr 12" >/dev/null
+out=$("$S/resolve.sh" "$OT3"); check_line "threads: comments before a new record" "next: comments"
+"$S/step.sh" done "$OT3C" record "updated" >/dev/null
+out=$("$S/resolve.sh" "$OT3"); check_line "threads: pr after a record after comments" "next: pr"
+"$S/step.sh" done "$OT3C" pr "updated #12 https://example.test/pr/12" >/dev/null
+out=$("$S/resolve.sh" "$OT3"); check_line "threads: comments after the update" "next: comments"
+
+# a failed check of finish is a row under a finish heading: fix takes it, and the heading is no review round
+OT2W="$T/old2" OT2C="$T/old2/context/T-17"
+mkdir -p "$OT2C/review"
+printf '# T-17: finish row\n\n- **Kind**: feature\n- **Branch**: T-17\n' > "$OT2C/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-23\n' > "$OT2C/spec.md"
+echo '# Plan' > "$OT2C/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 finish row\n\n- [X] T001 [R1] test\n' > "$OT2C/tasks.md"
+: > "$OT2C/review/ROOT.diff"
+printf '# Review triage\n\n## 2026-12-12 10:00 (round 1, full)\n\n## 2026-12-12 11:00 (round 2, delta)\n\n## 2026-12-12 12:00 (round 3, finish)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | a.sh:1 (t) | finish check | the test fails after the rebase | high | patch | | bash t.sh: FAIL | fix t |\n' > "$OT2C/review/triage.md"
+out=$("$S/resolve.sh" "$OT2W"); check_line "a finish row is to fix" "next: fix"
+"$S/review.sh" decide "$OT2C" "fixed 2026-12-12 abc1234" r3 1 >/dev/null
+out=$("$S/resolve.sh" "$OT2W"); check_line "a finish heading is no review round" "next: review full"
+
 KSW="$T/asks-spec" KS="$T/asks-spec/context/T-11"
 mkdir -p "$KS"
 printf '# T-11: asks spec\n\n- **Kind**: feature\n- **Branch**: T-11\n' > "$KS/task.md"
@@ -785,6 +1077,20 @@ check "spec coverage agent: Out of scope" 'A hunk that does what Out of scope ex
 check "spec coverage agent: a file the build evidence explains" 'A file outside plan.md that `reports/build.md` explains is a finding only when its reason serves no requirement.'
 check "spec coverage agent: no numbered requirements" 'No numbered requirements in spec.md: nothing to check.'
 check "spec coverage agent: the credit line" 'Adapted from mattpocock/skills abeeaf9 (MIT, Copyright (c) 2026 Matt Pocock): skills/engineering/code-review/SKILL.md, the Spec sub-agent.'
+for f in facts comment-facts; do
+  out=$(cat "$S/../agents/$f.md" 2>&1)
+  check "$f agent: the brief gives the memory indexes" 'the memory index paths'
+  check "$f agent: try a recorded way before unverified" 'Before an item stays `unverified`, try each way to get the data that a memory note or a CLAUDE.md file names.'
+  check "$f agent: unverified says what was tried" '`unverified: tried <what>; <why it cannot be checked: no source, no access, or a decision of the user>`'
+  check "$f agent: a how-to only reads" 'A how-to serves only reads, such as a query or a GET, with no question.'
+done
+out=$(cat "$S/../agents/facts.md" 2>&1)
+check "facts agent: no secret in facts.md" 'Write no password, token or key into facts.md.'
+out=$(cat "$S/../agents/comment-facts.md" 2>&1)
+check "comment facts agent: no secret in the facts file" 'Write no password, token or key into the facts file.'
+out=$(cat "$S/../agents/spec-check.md" 2>&1)
+check "spec check agent: the brief gives the memory indexes" 'the memory index paths'
+check "spec check agent: an unverified fact that a named source could settle" '9. an `unverified` fact that a source named in a memory index or a CLAUDE.md file could settle;'
 out=$(cat "$S/../agents/diff-reviewer.md" 2>&1)
 check "diff reviewer agent: confirm before a report" 'Before you report code as unneeded or repeated, confirm that no caller, no requirement and no test needs it. Cite the lines that show it. If you cannot cite them, report no finding.'
 check "diff reviewer agent: a test of the task's change is not a need" "If you cannot cite them, report no finding. Do not count a test that the task's change adds as a need. Only a test that was there before the task's change counts."
@@ -870,8 +1176,13 @@ check_not "task skill: diff-reviewer not on sonnet" '`make:diff-reviewer` runs o
 check "task skill: six reviewers in round 1, three later" 'round 1: six reviewers on the whole change; later rounds: three on the commits no round has reviewed'
 check "task skill: the fix row takes the low rows in one session" '| `fix` | the user'"'"'s decision on the open rows; then all open `low` rows of review rounds in one session, or one other row; each fix a failing test first and a wip commit of its own | the decision |'
 check_not "task skill: not one finding per session" 'one finding per session'
-check "task skill: the offer asks three questions in one call" 'one AskUserQuestion call with three questions'
+check "task skill: the offer asks four questions in one call" 'one AskUserQuestion call with four questions'
 check_line "task skill: the form has review_rounds" '     review_rounds: 4'
+check_line "task skill: the form has decide" '     decide: ask'
+check "task skill: finish runs on the values of record" 'finish takes those of record'
+check "task skill: the flag answers the questions of the step agent" 'With `decide recommendation` on the `auto: on` line, answer the questions of the step agent yourself'
+check "task skill: the flag keeps three stops" 'Show the questions to the user as today when the answer changes the Decision or a requirement of spec.md, when it pushes, or when no answer keeps the requirements.'
+check "task skill: a question of a step agent has its options and a recommendation" 'Give each question its options and a recommendation.'
 check "task skill: a bad review_rounds asks for a whole number" 'for `review_rounds` a whole number from 0 to 99'
 check "task skill: on no the limit is not used" 'The limit answer is also not used.'
 check "task skill: no file before a valid limit" 'No file is written before the limit is valid.'
@@ -897,7 +1208,8 @@ check "task skill: no question after a redirect to spec" 'a `redirect:` line tha
 check "task skill: a new task from a task with a plan is related" 'from a task with a `has:` line for plan.md gets the `**Related**` line'
 check "task skill: the final report lists each decision with no question" 'The report lists each decision with no question'
 check "task skill: the final report greps the notes" 'grep -F '"'"' note: no question: '"'"' "<ctx>/log.md"'
-check "task skill: two greps of the log" 'record and the report at the end of an auto run each grep the log for one thing'
+check_not "task skill: not one grep of the log each" 'record and the report at the end of an auto run each grep the log for one thing'
+check "task skill: record greps the log for two things" 'record greps the log for two things: the `not checked` notes and the `no question:` notes'
 check "task skill: the file table has questions.md" '| `questions.md` | a step that waits for the user (rule 16) |'
 check "task skill: answers to questions.md are input" 'With an `asks:` line, words that answer the questions of `<ctx>/questions.md` are such input.'
 check "task skill: answers go to the waiting step, also after a redirect" 'Such words go to the step that waits, also when a `redirect:` line names another step.'
@@ -953,7 +1265,11 @@ check "task skill: in a step agent, a project rule does not change it" 'a projec
 check "task skill: in a step agent, a question of the step does not ask for the commit" 'does not also ask to approve the wip commit. After the answer, commit with no second question.'
 check_not "task skill: the brief does not carry the approval of the wip commits" "The user's yes to auto mode approved every wip commit of this run"
 check "task skill: the wip commit note has the no question form" '"no question: wip commit <label> in <repo> — <path:line of the project rule>"'
-check "task skill: rule 4, every other commit needs the question" 'Every other commit still needs the question: a revert, the final squash (`<scripts>/commit.sh squash`), anything by plain `git commit`.'
+check "task skill: rule 4, every other commit needs the question" 'Every other commit still needs the question: a revert, anything by plain `git commit`.'
+check "task skill: rule 4, finish needs no question" 'finish needs no question for its fetch, its squash (`<scripts>/commit.sh squash`), its rebase and its merge'
+check "task skill: rule 4, commit.sh plan fetches" '`<scripts>/commit.sh plan`'
+check "task skill: the finish row" '| `finish` |'
+check "task skill: finish can be dropped" 'for `review`, `review full`, `finish`, `record`, `pr` or `comments`'
 check "task skill: rule 4, NOT COMMITTED is reported" '`NOT COMMITTED` from the script: report its reason and go on; never work around it.'
 check "task skill: the offer says that a yes approves the wip commits" 'The text of the first question says: "A yes approves every wip commit of the run."'
 check_not "task skill: no offer at the end of spec" 'Offer auto mode at the end of spec'
@@ -978,9 +1294,9 @@ check_line "task skill: a call with words also gets the offer first" '- items 3 
 check "task skill: both answers go on with plan" 'Both "Auto mode" and "By hand" go on with plan.'
 check "task skill: a yes starts the run in this call" 'Then start the run (item 3) in this call.'
 check "task skill: words that ask for auto mode get the offer" 'Offer it also when plain words ask for auto mode'
-check "task skill: the offer without AskUserQuestion" 'Without AskUserQuestion, ask the same three questions in plain text, with the table of the sets.'
+check "task skill: the offer without AskUserQuestion" 'Without AskUserQuestion, ask the same four questions in plain text, with the table of the sets.'
 out=$(awk '$0 == "     ```text" {f = 1; next} f && $0 == "     ```" {exit} f' "$S/../skills/task/SKILL.md" | wc -l | tr -d ' ')
-check_line "task skill: the options form has seven lines" '7'
+check_line "task skill: the options form has eight lines" '8'
 out=$(cat "$S/../../../README.md")
 check "README: the Light set" '| Light | opus high | sonnet high | opus high | opus high | opus medium |'
 check "README: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
@@ -1007,9 +1323,10 @@ check_line "README: the cost of auto mode, one idea in one sentence" 'It costs m
 check_not "README: the offer is not at the end of spec" 'When spec ends, `/make:task` asks whether to go on in auto mode'
 check_not "README: the spec row does not wait for auto mode" 'then auto mode and its set'
 check "README: spec sends you to a new session" 'When spec ends, it sends you to a new session'
-check "README: the first call after spec asks" 'There, the first `/make:task` asks: auto mode or by hand, the set of values, and the review round limit.'
+check "README: the first call after spec asks" 'There, the first `/make:task` asks: auto mode or by hand, the set of values, the review round limit, and who answers the questions of the steps.'
+check "README: auto mode runs finish" 'On auto mode, that session runs plan, build, review, fix, finish and record.'
 check "README: the spec row waits for your answers" '| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |'
-check "README: the plan row waits for the offer" '| The first call after spec: auto mode or by hand, the set and the review round limit |'
+check "README: the plan row waits for the offer" '| The first call after spec: auto mode or by hand, the set, the review round limit and who answers the questions of the steps |'
 check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
 check "README: the mattpocock/skills source" '| [mattpocock/skills](https://github.com/mattpocock/skills) | commit abeeaf9 | MIT, Copyright (c) 2026 Matt Pocock |'
 check "README: the DietrichGebert/ponytail source" '| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | commit ebd8654 | MIT, Copyright (c) 2026 DietrichGebert |'
@@ -1019,8 +1336,14 @@ check "README: eleven agents" 'the eleven agents the steps launch'
 check "README: three reviewers ask LSP" 'Three reviewers of the `review` step ask Claude Code'"'"'s `LSP` tool'
 check_not "README: not two reviewers ask LSP" 'Two reviewers of the `review` step'
 check_not "README: not ten agents" 'the ten agents'
+check "README: the finish row" '| `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task'"'"'s tests and the build | By hand: one question at its start |'
+check "README: the review row waits for nothing" '| `review` | Fetches the base branch; reviewers find and judge; no code changes | — |'
+check "README: the record row" '| `record` | The outcome and the PR description, on the final history | — |'
+check "README: the pr row" '| `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always asks |'
+check "README: the pr-check row" '| `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start |'
 check "README: the fix row takes the low findings in one session" '| `fix` | Your decision; then all `low` findings of the review in one session, or one other finding; for each: a failing test, the fix, a commit | Your decision |'
 check_not "README: not one finding per session" 'One finding per session'
+check "README: the questions page row" '| `questions.html` | The open questions of spec as a page, with a reply to copy |'
 out=$(cat "$S/../NOTICE.md")
 check "NOTICE: the mattpocock/skills row" '[mattpocock/skills](https://github.com/mattpocock/skills), commit abeeaf9: `skills/engineering/code-review/SKILL.md`, the Spec sub-agent | MIT, Copyright (c) 2026 Matt Pocock: `licenses/mattpocock-skills-LICENSE.txt` |'
 check "NOTICE: the DietrichGebert/ponytail row" '[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), commit ebd8654: `skills/ponytail/SKILL.md` and `skills/ponytail-review/SKILL.md` | MIT, Copyright (c) 2026 DietrichGebert: `licenses/ponytail-LICENSE.txt` |'
@@ -1122,10 +1445,20 @@ check "fix step: a batch that stopped keeps its fixed rows" 'A batch that stoppe
 check_not "fix step: not one fix per session" 'One fix per session'
 check_not "fix step: not take it" 'take it, and ask about no other.'
 check "fix step: the first fix now row without a batch" 'the first `fix now` row of the list, with the rows the same defect caused'
-for f in spec plan build review fix record; do
+for f in spec plan build review fix finish record pr-check; do
   out=$(cat "$S/../skills/task/steps/$f.md")
   check "$f step: a question goes to questions.md" 'goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).'
 done
+out=$(cat "$S/../skills/task/steps/spec.md")
+check "spec step: the memory indexes, each repo folder quoted" '`<scripts>/memory.sh "<workspace>" "<the project folder: line, if there is one>" "<each repo folder>"`'
+check "spec step: an unverified fact goes back to the facts agent" 'Before you write the options, send each `unverified` fact that an option, a requirement or a question rests on back to the facts agent, with the sources to try.'
+out=$(grep -cF 'Memory: <the memory.sh lines, or none>.' "$S/../skills/task/steps/spec.md")
+check_line "spec step: the memory indexes in the facts brief and the check brief" '2'
+out=$(cat "$S/../skills/task/steps/comments.md")
+check "comments step: the memory indexes in the facts brief" 'Memory: <the memory.sh lines, or none>.'
+check "comments step: the memory indexes, each repo folder quoted" '`<scripts>/memory.sh "<workspace>" "<the project folder: line, if there is one>" "<each repo folder>"`'
+out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/task/SKILL.md")
+check "task skill: may run memory.sh" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *)'
 out=$(cat "$S/../skills/task/steps/spec.md")
 check "spec step: the questions of stages 4 and 5 wait" 'A question of stage 4 or 5 that this step waits on'
 check_not "spec step: no offer of auto mode" 'offer auto mode after the report'
@@ -1143,13 +1476,35 @@ check_not "spec step: not the claim that next stays spec" 'so that `next:` stays
 check "spec step: an answer that keeps the decision sets checked" 'Before that end, set `**Status**: checked <date>`, and do not run the check again.'
 check "spec step: only an answer that keeps the decision skips the check" 'On `asks: spec` after a question of this stage, the note is its answer: an answer that keeps the decision goes on as the last two sentences of stage 6 say, with no check again; an answer that changes it does stage 4 again, then this stage with the check.'
 check_not "spec step: not the check skipped for every answer at asks" 'go on as the last paragraph of stage 6 says, and do not run the check again.'
+check "spec step: the page when a question is open" 'Write `<ctx>/questions.html` when at least one question is open.'
+check "spec step: the page is a link, not opened" 'Print its absolute path as a link, and open nothing.'
+check "spec step: the page has a card per question" 'one card per question, with its answers as radio choices and the default checked'
+check "spec step: the page has a reply to copy" 'a reply text with a copy button'
+check "spec step: no page with no open question" 'With no open question, write no page.'
+check "spec step: stage 4 matches the reply" 'Match each numbered answer of the reply to an option of its question.'
+check "spec step: stage 4 asks again for no match" 'Ask again for an answer that matches no option'
+check "spec step: the reply marks the defaults" 'With only the defaults chosen, the reply names each default and marks it `(default)`.'
+check "spec step: an earlier task gets the page language question" 'A task.md with no `**Page language**` line'
+check "spec step: the page shows the problem and the options" 'Show the problem and the options of spec.md.'
+check "spec step: each answer says what it changes" 'Each answer says what it changes in the solution.'
+check "spec step: the line of the reply" 'its number and the full text of the chosen answer, or `Other: <the text>`'
+check "spec step: the page in the page language" 'Write the page in the page language of task.md'
+check "spec step: the page language line goes into task.md" 'into the header of task.md, before `**Created**`'
+out=$(cat "$S/../skills/task/steps/start.md")
+check "start: the page language line" '- **Page language**: <the answer>'
+check "start: the page language of the previous task" 'the page language of the newest task.md'
+check "start: English when no task has one" 'else English'
+out=$(cat "$S/../skills/task/SKILL.md")
+check "task skill: the file table has questions.html" '`questions.html`'
 out=$(cat "$S/../skills/task/steps/plan.md")
 check "plan step: goes on after asks" 'On `interrupted: plan` or `asks: plan`, go on from the first one that is missing.'
 check "plan step: no redo question after asks" 'and no `interrupted: plan` or `asks: plan`: ask first (rule 4)'
 out=$(cat "$S/../skills/task/steps/build.md")
 check "build step: goes on after asks" 'On `interrupted: build <N>` or `asks: build <N>`, or when the phase has ticked tasks'
 out=$(cat "$S/../skills/task/steps/review.md")
-check "review step: the note answers step 1" 'On `asks: review`, the note answers the question of step 1: act on it first.'
+check_not "review step: no note answers step 1" 'On `asks: review`, the note answers the question of step 1: act on it first.'
+check "review step: no question about the base" 'Ask nothing, and do not merge or rebase: finish takes in the base after the last round.'
+check "review step: asks no question" 'This step asks no question.'
 out=$(cat "$S/../skills/task/steps/build.md")
 check "build step: a deviation stops for the user" 'If the code has to differ from spec.md or plan.md, stop and say what and why.'
 check "build step: a guard or a branch starts the mutation step" 'When the phase adds a comparison, a limit, money, a security check, a guard or a branch, test the tests first'
@@ -1160,7 +1515,7 @@ check "build step: at most three mutations" 'for at most three new'
 out=$(cat "$S/../skills/task/steps/fix.md")
 check "fix step: the decision on the open rows is asked" 'ask once which to fix now, which later and which to leave as is'
 out=$(cat "$S/../skills/task/steps/review.md")
-check "review step: a base that moved on is asked" 'ask once for all such repos: merge the base into the branch, rebase the branch onto it, or review the branch as it is.'
+check_not "review step: a base that moved on is not asked" 'ask once for all such repos: merge the base into the branch, rebase the branch onto it, or review the branch as it is.'
 check "review step: spec coverage in round 1 only" '**spec coverage**, in round 1 only (a later round when the user asks for it): one `make:spec-coverage` agent.'
 check "review step: spec coverage writes its report" 'Write your report to <ctx>/review/spec-coverage.md.'
 check "review step: round 1 has six reports, the sweep included" '(round 1: all six)'
@@ -1178,7 +1533,7 @@ check "review step: a sweep that fails twice" 'A sweep that fails twice is `not 
 check "review step: a started round launches the sweep last" 'launch only the reviewers whose report is missing, the sweep last'
 check "review step: the fix step decides and fixes" 'This step finds and judges; it changes no code and asks for no decisions on findings. The decisions and the fixes are the work of the fix step, a step of its own. It'
 check "review step: the low findings in one fix session" 'It fixes the `low` findings in one session, each other finding in a session of its own. So'
-check "review step: the one question names this step" 'This step'"'"'s one question comes before the reviewers: whether to take in a base that moved on (step 1).'
+check_not "review step: no question before the reviewers" 'This step'"'"'s one question comes before the reviewers: whether to take in a base that moved on (step 1).'
 check_not "review step: no Its that can name the fix step" 'Its one question comes before the reviewers'
 check "review step: the next call after a kept row" 'When a row is kept, the next call is fix. It'
 check "review step: the next fix takes the low batch" 'It asks which rows to fix, takes the `low` rows decided `fix now` as one batch, or else one row, and stops. `'
@@ -1203,10 +1558,65 @@ check "review step: the patch route stays" '`patch`: caused by this change; its 
 check "review step: the plan route stays" '`plan`: caused by this change, and spec.md, plan.md or tasks.md should have prevented it'
 check "review step: the intent route stays" '`intent`: the task does not settle it'
 check "review step: the defer route stays" '`defer`: not caused by this change'
+out=$(cat "$S/../skills/task/steps/finish.md")
+check "finish step: one question by hand" 'This step asks no question, except one by hand before its first action (step 1).'
+check "finish step: no question in a step agent" 'In a step agent, ask nothing, and write the preview into the report.'
+check "finish step: the preview call" '`<scripts>/commit.sh plan "<workspace>" <the repo: line'"'"'s path> <the State block'"'"'s base: line, else ->`'
+check "finish step: the squash message title" '`<task>: <the title of task.md after the id>`'
+check "finish step: the squash message body" 'a blank line, and the What we change line of spec.md'"'"'s Overview'
+check "finish step: no stash, push or force push" 'Never stash, never push, and never force-push.'
+check "finish step: a conflict keeps both sides" 'Resolve each file in conflict so that the Requirements of spec.md and the change of the base both hold.'
+check "finish step: a conflict it cannot resolve" 'put the branch back where it was before the step'
+check "finish step: a failed check is a finish round" '(round <n>, finish)'
+check "finish step: no full suite" 'no full suite'
+check "finish step: a new triage file has its title" 'Append to `review/triage.md` (a new file starts with `# Review triage`)'
+check "finish step: a pipe inside a cell" 'one row per failure (a `|` inside a cell is written `\|`)'
+check "finish step: the route of a failed check" 'the route `patch` when the smallest fix is trivial and adds no public surface, else `plan`'
+check_not "finish step: no rules from another step file" '<skill>/steps/review.md'
+check "finish step: the abort puts the index and the tree back too" '`git -C <repo> reset -q --keep <the hash before the squash>`'
+check_not "finish step: no soft reset at the abort" 'reset -q --soft <the hash before the squash>'
+check "finish step: no squash logs a skip of finish after its done line" 'After the answer "no squash" of step 1, run `<scripts>/step.sh skip "<ctx>" finish "<the user'"'"'s words>"` after the done line.'
+check "finish step: a stop line does not close its stage" 'A section does not close its stage when it holds a `STOP`, `NOT SQUASHED` or `NOT COMMITTED` line.'
+check "finish step: a stop at Base opens Squash again" 'A `STOP` line under `## Base` also opens `## Squash` again: the abort of step 3 puts the branch back before the squash.'
+check "finish step: the resume redoes the stage that stopped" 'go on from the first stage that has no section, or that its section does not close. Write that section and the sections after it again.'
+check_not "finish step: no resume past a stop" 'go on from the first stage whose section is not there.'
+check "finish step: a changed tree writes its stop line" 'write `STOP: <n> tracked file(s) changed and not committed` under `## Base`'
+check "finish step: an abort writes its stop line" 'Write `STOP: <why>` under `## Base`'
 out=$(cat "$S/../skills/task/steps/comments.md")
 check "comments step: one row per fix session" 'takes one and stops'
 out=$(cat "$S/../skills/task/steps/record.md")
-check "record step: the squash is asked" 'ask the user whether to squash now and for the commit message (rule 4: this one needs the question)'
+check_not "record step: no squash" 'ask the user whether to squash now'
+check "record step: the claims of a description that exists" 'Given a description that exists, check each of its claims against the final change, and write again the parts that no longer hold.'
+check "record step: the decisions with no question" 'grep -F '"'"' note: no question: '"'"' "<ctx>/log.md"'
+out=$(cat "$S/../skills/task/steps/pr.md")
+check "pr step: update the PR on GitHub" '`gh pr edit <N> --title "<title>" --body-file "<the description file>"`'
+check "pr step: update the MR on GitLab" '`glab mr update <N> --title "<title>" --description-file "<the description file>"`'
+check "pr step: no force push" 'Never push with `--force` or `--force-with-lease` unless the user asks for it in words.'
+check "pr step: the outcome of an update" '`updated <#N or !N> <url>`'
+check "pr step: not now names the open PR" '`not now`: the outcome names each open PR: `not updated: the user said not now — <#N or !N> <url>`.'
+check "pr step: the update comes again after a record" 'The offer comes again after the next record, or on the user'"'"'s words.'
+check "pr step: the create offer after not now next to a PR" 'When another repo of this call has or got a PR, this repo does not get its create offer on the next call. The create offer comes again on the user'"'"'s words, or after the next record while the other PR is open. Tell the user so in the report.'
+check_not "pr step: no offer of the update on each call" '`not updated: the user said not now`, and the next call offers again.'
+check "pr step: the wip commits that finish keeps" 'A count in brackets, `(<n> that finish can squash)`, means that finish keeps the other wip commits: they are on the remote or under a merge of the base.'
+check "pr step: finish offered only when it can squash" 'With no count in brackets, or a count above 0, offer to run finish first. With a count of 0, offer no finish;'
+check_not "pr step: no finish offer for each wip commit" 'say how many, and that finish did not squash them; offer to run finish first;'
+check "pr step: a branch that diverged brings in the remote commits first" 'A count of 0 with `: the branch and <ref> have diverged` means that `<ref>` holds commits that the branch does not have. Say so, and say that the user must bring in those commits before finish can squash.'
+check "pr step: the create offer on the next call only with no other PR" '`not created: the user said not now`, and the next call offers again when no other repo of this call has or got a PR (step 3, step 5).'
+out=$(grep -cF 'The create offer comes again on the user'"'"'s words' "$S/../skills/task/steps/pr.md")
+check_line "pr step: the create offer after not now is written once" '1'
+out=$(cat "$S/../skills/task/steps/pr-check.md" 2>&1)
+check "pr-check step: only on the user's word" 'pr-check runs only when the user asks for it. It is never the `next:` step, and it never runs in auto mode.'
+check "pr-check step: one question at its start" 'Ask once: may it commit and push its fixes with no further question, and how many fix attempts (3, the default; 1; 5).'
+check "pr-check step: a wait of at most 30 minutes" 'Each wait lasts at most 30 minutes.'
+check "pr-check step: a fix only for a failure the PR causes" 'Fix a failed check only when the failure reproduces on the PR'"'"'s code and the same check passes on the base.'
+check "pr-check step: the notification" 'send a notification with PushNotification'
+check "pr-check step: its state file" '`<ctx>/reports/pr-check.md`'
+check "pr-check step: only a completed run of the base counts" '`gh run list --branch <the base branch> --workflow "<the workflow name>" --status completed --json conclusion,headSha --limit 1`, or `glab ci list --ref <the base branch> --scope finished -F json`; its newest completed run must be `success`.'
+out=$(cat "$S/../skills/task/SKILL.md")
+check "task skill: pr-check only by hand" 'pr-check runs only on the user'"'"'s words, and never in auto mode.'
+check "task skill: the pr-check row" '| `pr-check` |'
+check "task skill: the rule 4 answer of a step agent" 'also for rule 4 (a revert) and rule 12.'
+check_not "task skill: no squash or merge question of rule 4" 'rule 4 (a squash, a merge)'
 
 # make:review: another developer's PR in a worktree with a detached HEAD under context/ext_reviews/, against its
 # target branch; the user's clone keeps its branch, HEAD and changes
@@ -1533,7 +1943,10 @@ out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/.
 check_line "review skill: named review" "name: review"
 check_line "review skill: only a typed command starts it" "disable-model-invocation: true"
 check "review skill: may run ext.sh" 'scripts/ext.sh'
+check "review skill: may run memory.sh" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *)'
 out=$(cat "$S/../skills/review/SKILL.md" 2>&1)
+check "review skill: the memory indexes in the facts brief" 'Memory: <the memory.sh lines, or none>.'
+check "review skill: the memory indexes of each repo, each quoted" '`<scripts>/memory.sh "<project>" "<worktree>" "<each other repo of the project folder>"`'
 check "review skill: no argument asks for the PR" 'No argument: ask for the PR.'
 check "review skill: several PRs ask for a URL" '`STOP: SEVERAL PRS` is the exception: show its list, and ask for the URL of one PR.'
 check "review skill: the state of the run" '`ext.sh state'

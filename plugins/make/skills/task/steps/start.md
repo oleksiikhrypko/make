@@ -13,6 +13,7 @@ Stages and what closes each (rule 12): 1 the user's answer on where to work; 2 t
    - **Where**: a new worktree, or here, in this folder on the repos' current branches. Recommend the worktree when a repo is on its default branch or has changed files, and whenever the user may run another task beside this one. `repos: none`: there is nothing to make a worktree of; ask which folder holds the repo, or go on here.
    - **Which repos**, when the folder has several: the ones the task will change. Another one can be added later with this step's commands.
    - **The task's id**, when the input carries none: a ticket key in the text, the link or the branch is the id; otherwise propose a slug of 2-4 lowercase ASCII words from the title. The id names the task's folder and, by default, its branch. The id of a new block is `<id>-<slug>`. The `<id>` is the id of the earlier work: a ticket key in the text, the link or the branch, or the State block's `task=`. The `<slug>` is 1-3 lowercase ASCII words from the task text. An example is `ABC-123-pr-comments`.
+   - **Page language**: the language of the questions page that the spec step writes. The first answer is the page language of the newest task.md that has a `**Page language**` line, else English. Look for it in `<the session's folder>/context/*/task.md` and `<worktrees>/*/*/context/*/task.md`, newest by file time (`ls -t`). All other output of the flow keeps the language rules.
 
    With "here" and a repo on its default branch: say that the flow's wip commits refuse the default branch, and ask which branch to create there (`git -C <repo> switch -c <branch>`, on the user's yes) or whether to take the worktree after all.
 2. **The worktrees**, when the user chose them. Only `<scripts>/worktree.sh` creates them: another worktree skill or tool would lay the task's folder out differently. Per repo, nothing is created yet:
@@ -56,6 +57,7 @@ Stages and what closes each (rule 12): 1 the user's answer on where to work; 2 t
    - **Base**: <a base the user named; leave the line out for the remote's default branch>
    - **Project**: <the project folder, absolute; with "here" the workspace>
    - **Related**: <a new block or a new task from a task with a plan: the earlier plan.md and record.md that exist, absolute paths; else leave the line out>
+   - **Page language**: <the answer>
    - **Created**: <date>
 
    ## Task

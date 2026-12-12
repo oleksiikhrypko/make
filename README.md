@@ -23,7 +23,7 @@ One option, set with `/plugin configure make@ai`: `worktree_root`, the folder th
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
-It needs `git` and `bash`. The `pr` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`.
+It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`.
 
 Optional: a language server for the repo's language. Three reviewers of the `review` step ask Claude Code's `LSP` tool who uses a changed name and where a call leads; it answers when a language-server plugin (`gopls-lsp`, `pyright-lsp`, `typescript-lsp` and others in the official marketplace) is enabled and its server is on `PATH`. Without one they search the code.
 
@@ -33,12 +33,14 @@ Optional: a language server for the repo's language. Three reviewers of the `rev
 |---|---|---|
 | `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work, or, with an earlier plan, redo or a new block |
 | `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |
-| `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | The first call after spec: auto mode or by hand, the set and the review round limit |
+| `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | The first call after spec: auto mode or by hand, the set, the review round limit and who answers the questions of the steps |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
-| `review` | Fetches the base branch; reviewers find and judge; no code changes | The base moved on: merge it in, rebase onto it, or neither |
+| `review` | Fetches the base branch; reviewers find and judge; no code changes | — |
 | `fix` | Your decision; then all `low` findings of the review in one session, or one other finding; for each: a failing test, the fix, a commit | Your decision |
-| `record` | The outcome and the PR description | Squashing the wip commits |
-| `pr` | Offers to push the branch and open the PR or MR with the description | Always asks |
+| `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build | By hand: one question at its start |
+| `record` | The outcome and the PR description, on the final history | — |
+| `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always asks |
+| `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start |
 | `comments` | Fetches the review threads, checks each comment at the code, writes a report with options | — |
 
 `review` and `fix` alternate while findings are open or commits are not reviewed.
@@ -51,7 +53,7 @@ A step that waits for you writes its questions to `context/<task>/questions.md`.
 
 ## Auto mode
 
-When spec ends, it sends you to a new session, so that the run does not start in the context that spec filled. There, the first `/make:task` asks: auto mode or by hand, the set of values, and the review round limit. On auto mode, that session runs plan, build, review, fix and record. On by hand, it runs plan. Each step runs as a subagent with its own model and effort. The session stops only when a step needs you: a question, a decision, the squash, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
+When spec ends, it sends you to a new session, so that the run does not start in the context that spec filled. There, the first `/make:task` asks: auto mode or by hand, the set of values, the review round limit, and who answers the questions of the steps. On auto mode, that session runs plan, build, review, fix, finish and record. On by hand, it runs plan. Each step runs as a subagent with its own model and effort. finish runs on the values of record. The session stops only when a step needs you: a question, a decision, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
 
 In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question:
 - it fixes the `patch` and `plan` findings;
@@ -59,6 +61,8 @@ In auto mode, fix takes the `low` (cosmetic) findings of a review round without 
 - it decides the `intent` findings itself.
 
 It asks you about `medium` and `high` findings and about the PR's comments, as before. The report at the end lists each decision with no question.
+
+The fourth question is "Ask me" (the default) or "By recommendation". With "By recommendation", the session answers the questions of the steps itself, the open findings included. It takes the recommended answer that keeps the decision and the requirements of the spec, and logs each answer with its reason. It still asks you when an answer changes the decision or a requirement of the spec, when it pushes, or when no answer keeps the requirements. record lists these answers too.
 
 | Set | plan | build | review | fix | record |
 |---|---|---|---|---|---|
@@ -80,17 +84,18 @@ review: opus xhigh
 fix: opus high
 record: opus medium
 review_rounds: 4
+decide: ask
 ```
 
-The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. With a different value, the call stops before the step and names the value.
+The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. With a different value, the call stops before the step and names the value.
 
 The run stops:
 - after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
-- at a step that auto mode does not run: spec, pr and comments run by hand;
+- at a step that auto mode does not run: spec, pr, pr-check and comments run by hand;
 - before each review round after the `review_rounds` limit: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop;
 - when a step fails two times, when a review step leaves its round unfinished, when a fix step leaves as many open findings as before, or when no step is left.
 
-To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix or record.
+To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix, finish or record.
 
 It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers.
 
@@ -106,9 +111,10 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 | `facts.md` | The facts the decision rests on, each checked at its lines |
 | `spec.md` | The problem, the options, your answers, the decision, the requirements, the tests to write first |
 | `plan.md`, `tasks.md` | What changes where; the phases and their tasks |
-| `review/`, `reports/` | Review rounds and their findings; the evidence of test runs and checks |
+| `review/`, `reports/` | Review rounds and their findings; the evidence of test runs and checks; the reports of finish and pr-check |
 | `record.md`, `description.md` | The outcome; the PR description |
 | `questions.md` | The questions of a step that waits for you |
+| `questions.html` | The open questions of spec as a page, with a reply to copy |
 | `state.md`, `log.md` | The state as a table; one line per step start and end |
 
 `state.md` is for you to read. The plugin computes the state from the other files and git on every call.
