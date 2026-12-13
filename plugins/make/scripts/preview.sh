@@ -1,0 +1,147 @@
+#!/bin/bash
+# What the next step of a task will do, for the empty call of /make:task:
+#   preview.sh <workspace> <task>
+# It reads the task's files and git, and writes nothing. At most 12 lines; it always exits 0.
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+
+# the State block ends at next:; at next: spec, task.md follows it
+st=$("$here/resolve.sh" "$1" "$2" | sed -n '1,/^next: /p')
+if ! printf '%s\n' "$st" | grep -q '^task='; then
+  printf '%s\n' "$st" | sed -n 2p
+  exit 0
+fi
+value() { printf '%s\n' "$st" | sed -n "s/^$1//p" | head -n 1; }
+ws=$(value 'workspace=')
+ctx="$ws/$(value 'ctx=')"
+# Continue runs next:, also after a redirect away from an interrupted step; resolve.sh keeps an interrupted plan, build or finish as next:
+step=$(value 'next: ')
+rels=()
+while IFS= read -r rel; do rels+=("$rel"); done < <(printf '%s\n' "$st" | sed -n 's/^repo: \(.*\) (branch .*/\1/p')
+
+# the run of auto mode, from the step to record; with a bad value the session asks for a value with no preview
+if printf '%s\n' "$st" | grep -q '^auto: stop: options has a bad value'; then
+  echo "no preview: options has a bad value"
+  exit 0
+fi
+if [ -n "$(value 'auto: on ')" ] && [ -z "$(value 'auto: stop: ')" ]; then
+  case "$step" in
+    plan|"build "*|review|"review full"|fix|finish|record)
+      on=
+      for s in plan build review fix finish record; do
+        [ "$s" = "${step%% *}" ] && on=1
+        [ -n "$on" ] || continue
+        if [ "$s" = finish ]; then
+          read -r m e _ <<< "$(option record "$ctx")"
+          echo "finish: $m $e (the values of record)"
+        else
+          read -r m e _ <<< "$(option "$s" "$ctx")"
+          echo "$s: $m $e"
+        fi
+      done
+      echo "review rounds without a question: $(option review_rounds "$ctx")"
+      if [ "$(option decide "$ctx")" = recommendation ]; then
+        echo "the questions of the steps: the main session answers them by recommendation"
+      else
+        echo "the questions of the steps: you answer them"
+      fi
+      exit 0
+      ;;
+  esac
+fi
+
+cap() {
+  local items=$1 notes=$2 ni nn
+  ni=$(printf '%s' "$items" | grep -c '')
+  nn=$(printf '%s' "$notes" | grep -c '')
+  if [ $((ni + nn)) -gt 12 ]; then
+    printf '%s\n' "$items" | head -n $((11 - nn))
+    echo "and $((ni - 11 + nn)) more"
+  elif [ -n "$items" ]; then
+    printf '%s\n' "$items"
+  fi
+  [ -z "$notes" ] || printf '%s\n' "$notes"
+}
+
+# the row of the step in the step table of SKILL.md, the one source of its text
+table() {
+  local key=$step row
+  case "$step" in "build "*) key='build <N>' ;; esac
+  row=$(awk -v h="| \`$key\` | " 'index($0, h) == 1 {print; exit}' "$here/../skills/task/SKILL.md")
+  if [ -z "$row" ]; then echo "no preview for $step"; return; fi
+  printf '%s\n' "$row" | awk -v s="$step" -F' [|] ' '{ sub(/ [|]$/, "", $3); if ($3 == "—") $3 = "none"; print s ": " $2; print "stops for you: " $3 }'
+}
+
+# the given lines of the review.sh rows list, each with its fix cell; with drop, without the rows of a comments round
+with_fix() {
+  [ -n "$1" ] || return 0
+  "$here/review.sh" rows "$ctx" $(printf '%s\n' "$1" | sed -E 's/^r([0-9]+) #([0-9]+) .*/r\1 \2/') |
+    LIST="$1" awk -v drop="$2" '
+      /^r[0-9]+ #[0-9]+, / { id = $1 " " $2; sub(/,$/, "", id); comments[id] = ($0 ~ /, (pr|mr) [0-9]+\); review\/triage\.md:[0-9]+$/) }
+      /^  fix: / { fix[id] = substr($0, 8) }
+      END {
+        n = split(ENVIRON["LIST"], line, "\n")
+        for (i = 1; i <= n; i++) {
+          split(line[i], w, " "); id = w[1] " " w[2]
+          if (drop && comments[id]) continue
+          f = fix[id]; if (length(f) > 120) f = substr(f, 1, 120) "..."
+          print line[i] " — fix: " f
+        }
+      }'
+}
+
+case "$step" in
+  "build "*)
+    open=$(awk -v h="## Phase ${step#build }:" 'index($0, h) == 1 {f = 1; next} f && /^## / {exit} f && /^- \[ \] T/' "$ctx/tasks.md" 2>/dev/null)
+    if [ -n "$open" ]; then cap "$open" ""; else table; fi
+    ;;
+  fix)
+    # the rows that fix takes: steps/fix.md, This session's rows
+    list=$("$here/review.sh" rows "$ctx" | grep -E '^r[0-9]+ #')
+    batch=$(with_fix "$(printf '%s\n' "$list" | grep -F '[fix now] low,')" drop)
+    first=$(printf '%s\n' "$list" | grep -F '[fix now]' | head -n 1)
+    undecided=$(printf '%s\n' "$list" | grep -F '[no decision]')
+    if [ -n "$batch" ]; then
+      cap "$batch" ""
+    elif [ -n "$first" ]; then
+      cap "$(with_fix "$first" "")" "fix can add the rows that the same defect caused"
+    elif [ -n "$undecided" ]; then
+      cap "$undecided" "fix asks first which rows to fix now, later or leave"
+    else
+      table
+    fi
+    ;;
+  review|"review full")
+    # review goes on with a started round, and review.sh pending counts the commits of that round as reviewed
+    started=$(value 'review: ' | grep -E '^(round [0-9]+ is started|a round was started) ')
+    if [ -n "$started" ]; then cap "$started" ""; exit 0; fi
+    # the round as review.sh round counts it; the reviewers per round: steps/review.md
+    round=$(( $(grep -cE '^## [0-9]{4}-' "$ctx/review/triage.md" 2>/dev/null) + 1 ))
+    if [ "$round" = 1 ]; then first="round 1: the whole change, 6 reviewers"
+    elif [ "$step" = "review full" ]; then first="round $round: the whole change, 3 reviewers"
+    else first="round $round: 3 reviewers; review decides full or delta after its fetch"
+    fi
+    base=$(value 'base: ') pend=
+    [ "${#rels[@]}" = 0 ] || pend=$("$here/review.sh" pending "$ws" "$ctx" "${base:--}" "${rels[@]}" | grep -v '^pending: ')
+    if [ -z "$pend" ]; then cap "$first" "no commit with code waits for review"
+    else cap "$first"$'\n'"$pend" "the commits are as the base was at the last fetch"
+    fi
+    ;;
+  record)
+    # the file names of steps/record.md, as pr.sh reads them
+    files="record.md: the outcome of the task"
+    if [ "${#rels[@]}" -gt 1 ]; then
+      for rel in "${rels[@]}"; do files="$files"$'\n'"description.$(rname "$rel").md: the PR description of $rel"; done
+    else
+      files="$files"$'\n'"description.md: the PR description"
+    fi
+    cap "$files" "record fetches the base first"
+    ;;
+  *)
+    table
+    pr=$(value 'pr: ' | grep -oE '[#!][0-9]+' | paste -sd ' ' -)
+    [ -n "$pr" ] || pr=$(value 'pr: ' | grep -oE '(pr|mr)-[0-9]+' | paste -sd ' ' -)
+    [ "$step" != comments ] || [ -z "$pr" ] || echo "the PR: $pr"
+    ;;
+esac
+exit 0
