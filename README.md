@@ -47,7 +47,7 @@ Optional: a language server for the repo's language. Three reviewers of the `rev
 
 What you write after the command is input for the step (`/make:task 1: A, 2: defaults`) or a change of course (`/make:task skip the review`, `/make:task the decision changes to B`).
 
-`/make:task` with no words shows the state, the next step and whether that step needs your input. Then it asks: continue, or something else.
+`/make:task` with no words shows the state, the next step and whether that step needs your input. It also shows what the step will do, for example the tasks of a build phase or the rows that fix takes. Then it asks: Continue, or Not now. At `finish` and `pr`, when no step is interrupted, it runs the step at once, because the step asks its own question. In auto mode, finish is a step of the run.
 
 A step that waits for you writes its questions to `context/<task>/questions.md`. You can end the session and answer later, for example after `/make:show`: `/make:task 2 later`.
 

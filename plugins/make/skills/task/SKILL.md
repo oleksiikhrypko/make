@@ -3,7 +3,7 @@ name: task
 description: Take one task, a feature or a bug, from its text to a reviewed change with its record and PR description, one step per call - start, spec, plan, build per phase, review, fix, finish, record, pr, comments, and pr-check only on the user's word. No step name is typed - the task's state in context/<task>/ decides what runs, and plain words after the command are input for that step or change the course. After spec, an auto mode can run plan to record in one session, each step as a subagent with its own model and effort. With no task yet it starts one and asks first whether to work here or in a new worktree. Started only by typing the slash command; a plain-text request does not trigger it.
 argument-hint: "[the task | your answers | what you want next]"
 disable-model-invocation: true
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/step.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/show.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/staleness.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/refs.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/review.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/pr.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/describe.sh *)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/preview.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/step.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/show.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/staleness.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/refs.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/review.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/pr.sh *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/describe.sh *)
 ---
 
 # make:task
@@ -50,11 +50,14 @@ The arguments are plain words, not a command. Decide in this order:
    - a step that waits (an `asks:` line);
    - an `interrupted:` step (the question whether to go on with it).
 
-   With an `asks:` line, also show the questions as `<ctx>/questions.md` has them. Then ask one question: "continue" or "something else" (AskUserQuestion when the session has it). These rules apply to the answers:
+   With an `asks:` line, also show the questions as `<ctx>/questions.md` has them. Else, with no `interrupted:` line, at `next: finish` with no `auto: on` line, and at `next: pr`, run the step with no question. Its own question comes before it acts. Else run `<scripts>/preview.sh "<workspace>" <task>`: it prints what the `next:` step will do, and it writes nothing. Then ask one question: "Continue" or "Not now" (AskUserQuestion when the session has it). These rules apply to the question and its answers:
+   - The lines of preview.sh are the `preview` of the first answer. Without AskUserQuestion, show them as text above the question.
    - At `next: comments` the first answer is "analyze the PR's comments".
    - With an `asks:` line, the first answer is "answer the questions". Ask for the answers in plain text. The reply is the call's arguments (item 4).
-   - On continue: the step that `next:` names.
-   - On something else, the user's words become the call's arguments, and the decision goes on from item 4.
+   - With an `auto: on` line and no `auto: stop:` line, preview.sh prints the run. On Continue, the run starts (Auto mode, item 3) and asks no question between the steps. With an `auto: stop: options has a bad value` line, ask for a value with no preview.
+   - On Continue: the step that `next:` names.
+   - On Not now: run nothing and write nothing. Say what the next call runs.
+   - Words in the Other field, or a plain reply, become the call's arguments, and the decision goes on from item 4.
 
    `next: none`: show the state in a few lines and what the user can ask for (the PR's comments, a full review, an updated record); stop.
 4. Arguments that are input for the `next:` step (answers to its questions, a note, row numbers, a PR number): that step, with them as its note. With an `asks:` line, words that answer the questions of `<ctx>/questions.md` are such input. Such words go to the step that waits, also when a `redirect:` line names another step.
@@ -84,7 +87,7 @@ A call first asks the offer of auto mode (Auto mode, item 2) when all three are 
 - items 3 or 4 select plan.
 
 These rules apply to this offer:
-- The offer comes in place of item 3's question "continue" or "something else". With an `interrupted:` plan, it comes in place of the question whether to go on with it.
+- The offer comes in place of item 3's preview and of its question "Continue" or "Not now". With an `interrupted:` plan, it comes in place of the question whether to go on with it.
 - Both "Auto mode" and "By hand" go on with plan. The note of this call goes to plan in both modes.
 - On an "Other" answer to the first question, its words become the call's arguments, and the decision goes on from item 4. The offer does not come again in this call.
 

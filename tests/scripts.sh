@@ -1054,6 +1054,314 @@ out=$("$S/resolve.sh" "$T/block")
 check_line "block: spec after comments" "next: spec"
 check_not "block: no redirect after comments" "redirect:"
 
+# preview.sh: what the step will do, from the task's files, read only
+P="$T/preview" PC="$T/preview/context/T-20"
+git clone -q "$T/origin.git" "$P" 2>/dev/null
+git -C "$P" switch -q -c T-20
+mkdir -p "$PC"
+printf '# T-20: preview\n\n- **Kind**: feature\n- **Branch**: T-20\n' > "$PC/task.md"
+printf '# Spec\n\n**Status**: checked 2026-12-12\n' > "$PC/spec.md"
+printf '# Plan\n' > "$PC/plan.md"
+preview_tasks() {
+  printf '# Tasks\n\n## Phase 1: R1 one\n\n- [X] T001 [R1] Test in calc_test.go\n\n## Phase 2: R1 two\n\n- [X] T004 [R1] Test in calc_test.go\n'
+  printf '%s\n' '- [ ] T005 [R1] Test in calc_test.go: the sum' '- [ ] T006 [R1] Change calc.go' '- [ ] T007 [R1] Change notes.go'
+}
+{ preview_tasks; printf '\n## Phase 3: R1 three\n\n- [ ] T008 [R1] Change later.go\n'; } > "$PC/tasks.md"
+out=$("$S/resolve.sh" "$P" T-20)
+check_line "preview: the fixture is at build 2" "next: build 2"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: build, the first open task" "- [ ] T005 [R1] Test in calc_test.go: the sum"
+check_line "preview: build, the second open task" "- [ ] T006 [R1] Change calc.go"
+check_line "preview: build, the third open task" "- [ ] T007 [R1] Change notes.go"
+check_not "preview: build, no done task" "T004"
+check_not "preview: build, no task of the next phase" "T008"
+out=$("$S/preview.sh" "$P" nosuch)
+check "preview: no such task" "NO SUCH TASK: nosuch"
+
+{ preview_tasks | sed '/^- \[ \]/d'; for i in 05 06 07 08 09 10 11 12 13 14 15 16 17 18; do printf -- '- [ ] T0%s [R1] Change file%s.go\n' "$i" "$i"; done; } > "$PC/tasks.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: cap, the first open task" "- [ ] T005 [R1] Change file05.go"
+check_line "preview: cap, the 11th open task" "- [ ] T015 [R1] Change file15.go"
+check_not "preview: cap, no 12th open task" "T016"
+check_line "preview: cap, the count of the others" "and 3 more"
+check_not "preview: cap, no done task" "T004"
+out=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
+check_line "preview: cap, 12 lines" '12'
+{ preview_tasks | sed '/^- \[ \]/d'; for i in 05 06 07 08 09 10 11 12 13 14 15 16 17; do printf -- '- [ ] T0%s [R1] Change file%s.go\n' "$i" "$i"; done; } > "$PC/tasks.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: cap at 13 open tasks" "and 2 more"
+check_not "preview: cap at 13 open tasks, no 12th" "T016"
+{ preview_tasks | sed '/^- \[ \]/d'; for i in 05 06 07 08 09 10 11 12 13 14 15 16; do printf -- '- [ ] T0%s [R1] Change file%s.go\n' "$i" "$i"; done; } > "$PC/tasks.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: 12 open tasks, all shown" "- [ ] T016 [R1] Change file16.go"
+check_not "preview: 12 open tasks, no cap" "more"
+
+preview_tasks > "$PC/tasks.md"
+"$S/step.sh" started "$PC" "build 2" >/dev/null
+"$S/step.sh" next "$PC" plan "the test" >/dev/null
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: interrupted build 2" "interrupted: build 2 was started"
+check_line "preview: the redirect to plan" "next: plan"
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: next after a redirect, the step that Continue runs" 'plan: `plan.md`: what changes where'
+check_not "preview: next after a redirect, not the interrupted build 2" "T005"
+"$S/step.sh" done "$PC" plan "the test" >/dev/null
+out=$("$S/resolve.sh" "$P" T-20)
+check_line "preview: open tasks keep build 2 after the redirect" "next: build 2"
+preview_options() { printf 'auto: true\nplan: opus high\nbuild: sonnet high\nreview: opus xhigh\nfix: opus high\nrecord: opus medium\nreview_rounds: 4\n' > "$PC/options"; }
+preview_options
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: run, the build step" "build: sonnet high"
+check_line "preview: run, the review step" "review: opus xhigh"
+check_line "preview: run, the fix step" "fix: opus high"
+check_line "preview: run, finish takes the values of record" "finish: opus medium (the values of record)"
+check_line "preview: run, the record step" "record: opus medium"
+check_line "preview: run, the round limit" "review rounds without a question: 4"
+check_line "preview: run, you answer" "the questions of the steps: you answer them"
+check_not "preview: run, no step before next" "plan: "
+check_not "preview: run, no task line" "T005"
+echo 'decide: recommendation' >> "$PC/options"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: run, answers by recommendation" "the questions of the steps: the main session answers them by recommendation"
+sed 's/^plan: opus high$/plan: gpt high/' "$PC/options" > "$PC/options.new" && mv "$PC/options.new" "$PC/options"
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: the fixture has a bad options value" "auto: stop: options has a bad value: plan model gpt"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: run, a bad options value" "no preview: options has a bad value"
+check_not "preview: run, a bad options value, no task line" "T005"
+check_not "preview: run, a bad options value, no run" "review rounds without a question"
+rm -f "$PC/options"
+
+"$S/step.sh" done "$PC" "build 2" "the test" >/dev/null
+preview_tasks | sed 's/^- \[ \]/- [X]/' > "$PC/tasks.md"
+"$S/step.sh" started "$PC" "build 2" >/dev/null
+out=$("$S/resolve.sh" "$P" T-20)
+check_line "preview: an interrupted build 2 with no open task stays next" "next: build 2"
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: build with no open task, the table row" "build 2: one phase of"
+check_line "preview: build with no open task, where it stops" "stops for you: a deviation from the plan"
+"$S/step.sh" done "$PC" "build 2" "the test" >/dev/null
+mkdir -p "$PC/review"
+: > "$PC/review/ROOT.diff"
+preview_triage() {
+  printf '# Review triage\n\n## 2026-12-12 10:00 (round 2, delta)\nreviewers: edge cases 3\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n'
+  printf '| 1 | calc.go:4 (Add) | edge cases | one | low | patch | %s | calc.go:4 | fix one |\n' "$1"
+  printf '| 2 | calc.go:5 (Add) | edge cases | two | high | patch | %s | calc.go:5 | fix two |\n' "$2"
+  printf '| 3 | calc.go:6 (Add) | edge cases | three | low | plan | %s | calc.go:6 | fix three |\n' "$3"
+}
+preview_triage "fix now" "fix now" "fix now" > "$PC/review/triage.md"
+out=$("$S/resolve.sh" "$P" T-20)
+check_line "preview: the fixture is at fix" "next: fix"
+snap() { (cd "$PC" && find . -type f -exec cksum {} + | sort); git -C "$P" status --porcelain; }
+before=$(snap)
+out=$("$S/preview.sh" "$P" T-20)
+[ "$(snap)" = "$before" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: preview: the task folder or git status changed at next: fix"; }
+check_line "preview: fix, the batch, the first low row" "r2 #1 [fix now] low, patch: calc.go:4 (Add): one — fix: fix one"
+check_line "preview: fix, the batch, the second low row" "r2 #3 [fix now] low, plan: calc.go:6 (Add): three — fix: fix three"
+check_not "preview: fix, the batch, no high row" "r2 #2"
+long=$(printf 'x%.0s' $(seq 1 120))
+preview_triage "fix now" "fix now" "fix now" | sed -e "s/| fix one |/| ${long}y |/" -e "s/| fix three |/| ${long} |/" > "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: fix, a fix cell of 121 characters is cut at 120" "r2 #1 [fix now] low, patch: calc.go:4 (Add): one — fix: ${long}..."
+check_line "preview: fix, a fix cell of 120 characters is whole" "r2 #3 [fix now] low, plan: calc.go:6 (Add): three — fix: ${long}"
+preview_triage leave "fix now" leave > "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: fix, the first fix now row" "r2 #2 [fix now] high, patch: calc.go:5 (Add): two — fix: fix two"
+check_line "preview: fix, the same defect note" "fix can add the rows that the same defect caused"
+preview_triage "" "" "" > "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: fix, the first row with no decision" "r2 #1 [no decision] low, patch: calc.go:4 (Add): one"
+check_line "preview: fix, the second row with no decision" "r2 #2 [no decision] high, patch: calc.go:5 (Add): two"
+check_line "preview: fix, the third row with no decision" "r2 #3 [no decision] low, plan: calc.go:6 (Add): three"
+check_line "preview: fix, the asks first note" "fix asks first which rows to fix now, later or leave"
+check_not "preview: fix, no fix cell for a row with no decision" "— fix:"
+{ preview_triage "" "" ""; for i in 4 5 6 7 8 9 10 11 12; do printf '| %s | calc.go:%s (Add) | edge cases | row %s | low | patch |  | calc.go:%s | fix %s |\n' "$i" "$i" "$i" "$i" "$i"; done; } > "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: fix, cap with a note, the 10th row" "r2 #10 [no decision] low, patch: calc.go:10 (Add): row 10"
+check_not "preview: fix, cap with a note, no 11th row" "r2 #11 ["
+check_line "preview: fix, cap with a note, the count of the others" "and 2 more"
+lines=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
+out=$(printf '%s\n' "$out" | tail -n 1)
+check_line "preview: fix, cap with a note, the note is the last line" "fix asks first which rows to fix now, later or leave"
+out=$lines
+check_line "preview: fix, cap with a note, 12 lines" '12'
+{ preview_triage leave leave leave; printf '\n## 2026-12-12 11:00 (round 3, pr 12)\nreviewers: reviewer 1\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | calc.go:4 (Add) | reviewer | thread one | low | patch | fix now | calc.go:4 | A: answer the thread |\n'; } > "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: fix, a low row of a comments round is the first row, not a batch" "r3 #1 [fix now] low, patch: calc.go:4 (Add): thread one — fix: A: answer the thread"
+check_line "preview: fix, the same defect note at a comments round" "fix can add the rows that the same defect caused"
+sed 's/(round 3, pr 12)/(round 3, mr 12)/' "$PC/review/triage.md" > "$PC/review/triage.md.new" && mv "$PC/review/triage.md.new" "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: fix, a low row of an MR comments round is the first row, not a batch" "r3 #1 [fix now] low, patch: calc.go:4 (Add): thread one — fix: A: answer the thread"
+check_line "preview: fix, the same defect note at an MR comments round" "fix can add the rows that the same defect caused"
+preview_triage leave leave leave > "$PC/review/triage.md"
+"$S/step.sh" started "$PC" fix >/dev/null
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: interrupted fix" "interrupted: fix was started"
+check_line "preview: interrupted fix with no open row, next is finish" "next: finish"
+out=$("$S/preview.sh" "$P" T-20)
+check_not "preview: fix, no asks first note without an open row" "fix asks first"
+check "preview: interrupted fix with no open row, the step that Continue runs" "finish: after the last review round"
+check_not "preview: interrupted fix with no open row, not the fix step" "fix: the user's decision"
+preview_options
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: run from finish, finish takes the values of record" "finish: opus medium (the values of record)"
+check_not "preview: run from finish, no table row" "stops for you:"
+rm -f "$PC/options"
+"$S/step.sh" done "$PC" fix "the test" >/dev/null
+
+rm -rf "$PC/review"
+out=$("$S/resolve.sh" "$P" T-20)
+check_line "preview: the fixture is at review" "next: review"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review, round 1" "round 1: the whole change, 6 reviewers"
+check_line "preview: review, no commit" "no commit with code waits for review"
+check_not "preview: review, no fetch note without a commit" "last fetch"
+for i in 1 2 3 4; do echo "// $i" >> "$P/calc.go"; g -C "$P" commit -q -am "T-20: code $i"; done
+printf 'package calc\n' > "$P/extra_test.go"
+g -C "$P" add extra_test.go
+g -C "$P" commit -q -m "T-20: tests"
+before=$(snap)
+out=$("$S/preview.sh" "$P" T-20)
+[ "$(snap)" = "$before" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: preview: the task folder or git status changed at next: review"; }
+[ ! -e "$PC/review" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: preview: review.sh pending made the review folder"; }
+check "preview: review, the commits with code" "ROOT: 4 commits ("
+check "preview: review, at most 3 subjects" "T-20: code 3, and 1 more)"
+check_not "preview: review, no 4th subject" "T-20: code 4"
+check_not "preview: review, no commit of tests only" "T-20: tests"
+check_line "preview: review, the fetch note" "the commits are as the base was at the last fetch"
+printf -- '- **Base**: %s\n' "$(git -C "$P" log -n 1 --format=%H --grep='T-20: code 2')" >> "$PC/task.md"
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: review, the commits after the task's base" "ROOT: 2 commits ("
+check_not "preview: review, no commit before the task's base" "T-20: code 1"
+printf '# T-20: preview\n\n- **Kind**: feature\n- **Branch**: T-20\n' > "$PC/task.md"
+mkdir -p "$PC/review"
+: > "$PC/review/ROOT.diff"
+printf '# Review triage\n\n## 2026-12-12 10:00 (round 1, full)\nreviewers: edge cases 0\n' > "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review, a later round" "round 2: 3 reviewers; review decides full or delta after its fetch"
+git -C "$P" log --format='c %H - r2 %s' origin/main..HEAD > "$PC/review/ROOT.reviewed.next"
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: the fixture has a started round" "review: round 2 is started and its triage is not written"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review, a started round" "round 2 is started and its triage is not written; this round's reports: none"
+check_not "preview: review, a started round, no round line" "review decides full or delta"
+check_not "preview: review, a started round, no pending note" "no commit with code waits for review"
+: > "$PC/review/ROOT.reviewed.next"
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: the fixture has a started round and code after it" "review: a round was started and the code changed after it"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review, a started round and code after it" "a round was started and the code changed after it: the round starts again"
+check_not "preview: review, a started round and code after it, no commit list" "ROOT: "
+rm -f "$PC/review/ROOT.reviewed.next"
+"$S/step.sh" next "$PC" "review full" "the user: the whole change" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review full" "round 2: the whole change, 3 reviewers"
+check_not "preview: review full, no table row" "stops for you:"
+preview_options
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: run from review full, the review step" "review: opus xhigh"
+check_not "preview: run from review full, no step before review" "build: "
+rm -f "$PC/options"
+
+"$S/step.sh" next "$PC" record "the test" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: record, the outcome" "record.md: the outcome of the task"
+check_line "preview: record, one repo, one description" "description.md: the PR description"
+check_line "preview: record, the fetch" "record fetches the base first"
+R="$T/prevrec" RC="$T/prevrec/context/T-21"
+for repo in app lib; do
+  git clone -q "$T/origin.git" "$R/$repo" 2>/dev/null
+  git -C "$R/$repo" switch -q -c T-21
+done
+mkdir -p "$RC"
+printf '# T-21: preview of record\n\n- **Kind**: feature\n- **Branch**: T-21\n' > "$RC/task.md"
+printf '# Spec\n\n**Status**: checked 2026-12-12\n' > "$RC/spec.md"
+printf '# Plan\n' > "$RC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 one\n\n- [X] T001 [R1] Test in calc_test.go\n' > "$RC/tasks.md"
+"$S/step.sh" next "$RC" record "the test" >/dev/null
+out=$("$S/preview.sh" "$R" T-21)
+check_line "preview: record, the description of app" "description.app.md: the PR description of app"
+check_line "preview: record, the description of lib" "description.lib.md: the PR description of lib"
+check_not "preview: record, no single description with two repos" "description.md:"
+
+"$S/step.sh" next "$PC" spec "the test" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: spec, the table row" "spec: a facts agent with two explorers writes"
+check_line "preview: spec, where it stops" "stops for you: the answers"
+mv "$PC/spec.md" "$PC/spec.md.off"
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: with no spec.md, the fixture prints task.md after the State block" "--- end of task.md ---"
+echo 'auto: stop: options has a bad value: plan model gpt' >> "$PC/task.md"
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: spec, a stop line of task.md is no State line" "spec: a facts agent with two explorers writes"
+check_not "preview: spec, no stop from a task.md line" "no preview"
+sed '/^auto: stop: /d' "$PC/task.md" > "$PC/task.md.new" && mv "$PC/task.md.new" "$PC/task.md"
+mv "$PC/spec.md.off" "$PC/spec.md"
+"$S/step.sh" next "$PC" plan "the test" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: plan, the table row" "plan: \`plan.md\`: what changes where"
+check "preview: plan, where it stops" "stops for you: with no plan.md: auto mode or by hand"
+"$S/step.sh" done "$PC" pr "created #12 https://example.test/pr/12" >/dev/null
+"$S/step.sh" next "$PC" comments "the test" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: comments, the table row" "comments: the reviewers' threads"
+check_line "preview: comments, no stop" "stops for you: none"
+check_line "preview: comments, the PR" "the PR: #12"
+out=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
+check_line "preview: comments, 3 lines" '3'
+"$S/step.sh" done "$PC" pr "created !12 https://example.test/mr/12" >/dev/null
+"$S/step.sh" next "$PC" comments "the test" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: comments, the MR" "the PR: !12"
+"$S/step.sh" done "$PC" pr "created #12 https://example.test/pr/12, created !13 https://example.test/mr/13" >/dev/null
+"$S/step.sh" next "$PC" comments "the test" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: comments, the PR of each repo" "the PR: #12 !13"
+mkdir -p "$RC/review" && : > "$RC/review/pr-12.threads.md"
+"$S/step.sh" next "$RC" comments "the test" >/dev/null
+out=$("$S/resolve.sh" "$R" T-21)
+check_line "preview: the fixture has no pr log, only the fetched threads" "pr: pr-12 (from the fetched threads)"
+out=$("$S/preview.sh" "$R" T-21)
+check_line "preview: comments, the PR from the fetched threads" "the PR: pr-12"
+mv "$RC/review/pr-12.threads.md" "$RC/review/mr-12.threads.md"
+out=$("$S/preview.sh" "$R" T-21)
+check_line "preview: comments, the MR from the fetched threads" "the PR: mr-12"
+: > "$RC/review/pr-13.threads.md"
+out=$("$S/preview.sh" "$R" T-21)
+check_line "preview: comments, the PR of each repo from the fetched threads" "the PR: mr-12 pr-13"
+rm "$RC/review/pr-13.threads.md"
+
+"$S/step.sh" started "$PC" "build 2" >/dev/null
+preview_options
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: auto mode, interrupted build 2 at comments" "auto: stop: comments runs by hand"
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: auto mode, a stop line, the next step by hand" "comments: the reviewers' threads"
+check_not "preview: auto mode, a stop line, not the interrupted build 2" "build 2: "
+check_not "preview: auto mode, a stop line, no run" "review rounds without a question"
+rm -f "$PC/options"
+"$S/step.sh" done "$PC" "build 2" "the test" >/dev/null
+rm -rf "$PC/review"
+"$S/step.sh" next "$PC" fix "the test" >/dev/null
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: fix with no open row after a redirect, the table row" "fix: the user's decision on the open rows"
+"$S/step.sh" next "$PC" comments "the test" >/dev/null
+preview_options
+out=$("$S/resolve.sh" "$P" T-20)
+check "preview: auto mode at comments" "auto: stop: comments runs by hand"
+out=$("$S/preview.sh" "$P" T-20)
+check "preview: auto mode at comments, the comments row" "comments: the reviewers' threads"
+check_not "preview: auto mode at comments, no run" "review rounds without a question"
+rm -f "$PC/options"
+"$S/step.sh" done "$PC" comments "the test" >/dev/null
+"$S/step.sh" done "$PC" pr "merged #12" >/dev/null
+for s in review finish record; do "$S/step.sh" skip "$PC" "$s" "the test" >/dev/null; done
+out=$("$S/resolve.sh" "$P" T-20)
+check_line "preview: the fixture is at none" "next: none: the PR is merged"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: no preview for none" "no preview for none: the PR is merged"
+check_not "preview: the PR line only at comments" "the PR:"
+
 # not a script: the show skill's frontmatter, which lets only a typed /make:show start it
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/show/SKILL.md" 2>&1)
 check_line "show skill: named show" "name: show"
@@ -1245,13 +1553,23 @@ check "task skill: empty call, answer the questions" '"answer the questions"'
 check "task skill: in auto mode, the step of items 3 to 5 starts the run" 'else, that step is the first step of a run (Auto mode, item 3)'
 check "task skill: auto 3.3 is the question of the empty call" 'The question of an empty call (item 3) is this question.'
 check "task skill: empty call at next none" 'show the state in a few lines and what the user can ask for'
-check "task skill: empty call, something else goes on from item 4" "the user's words become the call's arguments, and the decision goes on from item 4"
-check_line "task skill: empty call, the question and its lead line" '   With an `asks:` line, also show the questions as `<ctx>/questions.md` has them. Then ask one question: "continue" or "something else" (AskUserQuestion when the session has it). These rules apply to the answers:'
+check "task skill: empty call, other words go on from item 4" "Words in the Other field, or a plain reply, become the call's arguments, and the decision goes on from item 4"
+check_line "task skill: empty call, the question and its lead line" '   With an `asks:` line, also show the questions as `<ctx>/questions.md` has them. Else, with no `interrupted:` line, at `next: finish` with no `auto: on` line, and at `next: pr`, run the step with no question. Its own question comes before it acts. Else run `<scripts>/preview.sh "<workspace>" <task>`: it prints what the `next:` step will do, and it writes nothing. Then ask one question: "Continue" or "Not now" (AskUserQuestion when the session has it). These rules apply to the question and its answers:'
 check_line "task skill: empty call at next comments, a list line" '   - At `next: comments` the first answer is "analyze the PR'"'"'s comments".'
 check_line "task skill: empty call, answer the questions, a list line" '   - With an `asks:` line, the first answer is "answer the questions". Ask for the answers in plain text. The reply is the call'"'"'s arguments (item 4).'
-check_line "task skill: empty call, continue, a list line" '   - On continue: the step that `next:` names.'
-check_line "task skill: empty call, something else, a list line" "   - On something else, the user's words become the call's arguments, and the decision goes on from item 4."
+check_line "task skill: empty call, Continue, a list line" '   - On Continue: the step that `next:` names.'
+check_line "task skill: empty call, other words, a list line" "   - Words in the Other field, or a plain reply, become the call's arguments, and the decision goes on from item 4."
 check_line "task skill: empty call at next none, a line of its own" '   `next: none`: show the state in a few lines and what the user can ask for (the PR'"'"'s comments, a full review, an updated record); stop.'
+check_line "task skill: empty call, the preview of the first answer, a list line" '   - The lines of preview.sh are the `preview` of the first answer. Without AskUserQuestion, show them as text above the question.'
+check_not "task skill: empty call, finish and pr come before the preview, not as a list line" '   - Apply this rule only with no `interrupted:` or `asks:` line.'
+check_line "task skill: empty call in auto mode, a list line" '   - With an `auto: on` line and no `auto: stop:` line, preview.sh prints the run. On Continue, the run starts (Auto mode, item 3) and asks no question between the steps. With an `auto: stop: options has a bad value` line, ask for a value with no preview.'
+check_line "task skill: empty call, Not now, a list line" '   - On Not now: run nothing and write nothing. Say what the next call runs.'
+check_not "task skill: no old answers of the empty call" '"continue" or "something else"'
+for f in "$S"/../skills/task/steps/*.md "$S/../skills/review/SKILL.md"; do
+  out=$(cat "$f")
+  check_not "$(basename "$(dirname "$f")")/$(basename "$f"): no preview question" 'preview.sh'
+done
+out=$(cat "$S/../skills/task/SKILL.md")
 check "task skill: rule 9, the one exception is auto mode" 'The one exception is for a step agent of auto mode (its brief says so) whose State block has an `auto: on` line.'
 check "task skill: rule 9, a project rule does not stop a wip commit" 'There, a project rule that asks for an approval per commit does not stop a wip commit of rule 4.'
 check "task skill: in a step agent, the wip commits bullet" "**The wip commits.** The \`auto: on\` line of the State block carries the user's approval of every wip commit of the run (rule 9)."
@@ -1279,7 +1597,7 @@ check "task skill: the offer comes at the first call after spec" 'Offer auto mod
 check "task skill: the first call at plan asks the offer" 'A call first asks the offer of auto mode (Auto mode, item 2) when all three are true:'
 check_line "task skill: the offer condition on next: plan and plan.md" '- the State block has `next: plan` and no `has:` line for plan.md;'
 check_line "task skill: the offer condition on auto: on" '- the State block has no `auto: on` line;'
-check "task skill: the offer in place of continue" 'in place of item 3'"'"'s question "continue" or "something else"'
+check "task skill: the offer in place of the preview and of continue" 'The offer comes in place of item 3'"'"'s preview and of its question "Continue" or "Not now".'
 check "task skill: the first question" '"Auto mode or by hand?"'
 check "task skill: the first question, its end rule and its text are three sentences" 'the no "By hand: plan in this session". Except at the first call after spec, "By hand" ends the call. The text of the first question says:'
 check "task skill: the by hand answer" '"By hand: plan in this session"'
@@ -1312,7 +1630,8 @@ check_line "README: low intent findings, a list line" '- it decides the `intent`
 check "README: answer later" 'You can end the session and answer later'
 check "README: an answer in a later call" '/make:task 2 later'
 check "README: the files table has questions.md" '| `questions.md` | The questions of a step that waits for you |'
-check "README: the empty call" '`/make:task` with no words shows the state, the next step and whether that step needs your input.'
+check "README: the empty call shows the preview" '`/make:task` with no words shows the state, the next step and whether that step needs your input. It also shows what the step will do, for example the tasks of a build phase or the rows that fix takes. Then it asks: Continue, or Not now. At `finish` and `pr`, when no step is interrupted, it runs the step at once, because the step asks its own question. In auto mode, finish is a step of the run.'
+check_not "README: no old answers" 'Then it asks: continue, or something else.'
 check_line "README: the form has review_rounds" 'review_rounds: 4'
 check "README: the review_rounds range" 'a whole number from 0 to 99'
 check "README: the default limit" '4 by default'
@@ -1459,6 +1778,7 @@ check "comments step: the memory indexes in the facts brief" 'Memory: <the memor
 check "comments step: the memory indexes, each repo folder quoted" '`<scripts>/memory.sh "<workspace>" "<the project folder: line, if there is one>" "<each repo folder>"`'
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/task/SKILL.md")
 check "task skill: may run memory.sh" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *)'
+check "task skill: may run preview.sh" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/preview.sh *)'
 out=$(cat "$S/../skills/task/steps/spec.md")
 check "spec step: the questions of stages 4 and 5 wait" 'A question of stage 4 or 5 that this step waits on'
 check_not "spec step: no offer of auto mode" 'offer auto mode after the report'
