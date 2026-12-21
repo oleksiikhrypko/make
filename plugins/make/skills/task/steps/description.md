@@ -64,7 +64,7 @@ Take bug or feature from the material's `kind:` line. Ask only when the commits 
 Limits:
 - 2-4 chain steps, 1-4 Fix bullets, 0-3 open items, one sentence each. The text fits in about 20 lines, the diagrams not counted.
 - The chain runs from the user's action to the failure and ends with what the user saw; when it matters, also with why the failure was silent or missed.
-- Evidence stands inside the chain, as the one log fact or number that proves a step (`in 9 of 11 runs`): no section of its own, and not every number.
+- Evidence stands inside the chain, as the one log fact or number that proves a step (`in 9 of 11 runs`): no section of its own, and not every number. The Evidence can be one fact of the latest passed proof run that record.md lists.
 - Tests: one line per test or per group of related tests (`TestA`, `TestB`: ...). Use the test names and subtest names in the material. Do not claim results ("passes").
 - No `file:line` lists, tables or measurement dumps. Use a number only when it carries the point. Keep a ref only when a reviewer needs it: the base commit that caused the bug, the other repo's PR. Never this branch's hashes, because a rebase changes them.
 - `previous:` description: keep its points that are still true, in this short shape, then replace the file.

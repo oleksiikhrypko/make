@@ -41,6 +41,7 @@ Optional: a language server for the repo's language. Three reviewers of the `rev
 | `record` | The outcome and the PR description, on the final history | — |
 | `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always asks |
 | `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start |
+| `proof` | Only when you ask, after a build phase: runs the change for real and keeps each run in `proofs/<date_time>/` | One question before a run |
 | `comments` | Fetches the review threads, checks each comment at the code, writes a report with options | — |
 
 `review` and `fix` alternate while findings are open or commits are not reviewed.
@@ -91,7 +92,7 @@ The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `me
 
 The run stops:
 - after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
-- at a step that auto mode does not run: spec, pr, pr-check and comments run by hand;
+- at a step that auto mode does not run: spec, pr, pr-check, proof and comments run by hand;
 - before each review round after the `review_rounds` limit: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop;
 - when a step fails two times, when a review step leaves its round unfinished, when a fix step leaves as many open findings as before, or when no step is left.
 
@@ -112,6 +113,7 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 | `spec.md` | The problem, the options, your answers, the decision, the requirements, the tests to write first |
 | `plan.md`, `tasks.md` | What changes where; the phases and their tasks |
 | `review/`, `reports/` | Review rounds and their findings; the evidence of test runs and checks; the reports of finish and pr-check |
+| `proofs/` | Each proof run: `summary.md` and `data/`, one folder per run |
 | `record.md`, `description.md` | The outcome; the PR description |
 | `questions.md` | The questions of a step that waits for you |
 | `questions.html` | The open questions of spec as a page, with a reply to copy |

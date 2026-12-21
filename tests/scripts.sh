@@ -198,6 +198,18 @@ out=$("$S/resolve.sh" "$F"); check "record stale" "record: stale, the change in 
 out=$(cd "$F" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" squash "$F" app "T-1: fix the sum"); check "squash" "T-1: fix the sum"
 check_not "squash: no signature line" "signature"
 out=$("$S/resolve.sh" "$F"); check "record current after squash" "next: pr"; check_not "no wip after squash" "wip commits"
+# a proof run makes no commit, so only the time of its summary.md shows that record.md does not list it (review r4 #2)
+mkdir -p "$C/proofs/2026-01-01_00-00-00" "$C/proofs/2026-01-03_00-00-00" "$C/proofs/notes"
+echo '- **Result**: passed' > "$C/proofs/2026-01-01_00-00-00/summary.md" && touch -t 202601010000 "$C/proofs/2026-01-01_00-00-00/summary.md"
+touch -t 202601020000 "$C/reports/record.at"
+out=$("$S/resolve.sh" "$F"); check_line "a proof run before the record keeps it current" "next: pr"
+echo '- **Result**: passed' > "$C/proofs/2026-01-03_00-00-00/summary.md" && touch -t 202601030000 "$C/proofs/2026-01-03_00-00-00/summary.md"
+echo '- **Result**: passed' > "$C/proofs/notes/summary.md"
+out=$("$S/resolve.sh" "$F"); check_line "a proof run after the record makes it stale" "record: stale, record.md does not list these proof runs: proofs/2026-01-03_00-00-00"
+check_line "next record (a proof run after it)" "next: record"
+"$S/step.sh" mark "$C" app >/dev/null
+out=$("$S/resolve.sh" "$F"); check_line "the mark after a proof run: the record is current" "next: pr"
+rm -rf "$C/proofs"
 
 "$S/step.sh" done "$C" pr "not created: the user said not now" >/dev/null
 out=$("$S/resolve.sh" "$F"); check "pr not created keeps the offer" "next: pr"
@@ -216,6 +228,7 @@ check "state title" "# T-1: Add returns the wrong sum"
 check "state table" "| spec | done | 1 |"
 check "state build" "| build 2 | done |"
 check "state next" "**Next**: none: the PR is merged"
+check_not "state: no proof row before a proof" "| proof |"
 out=$(cat "$C/log.md"); check "log line" "spec: done — option B, checked"
 
 out=$("$S/describe.sh" "$F" "$C" - app)
@@ -253,6 +266,10 @@ out=$(cd "$W" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT
 check "context left out" "ROOT: left out, not the task's code: context/T-2/task.md"; check "single wip" "T-2: wip build 1"
 out=$("$S/review.sh" round "$W" "$W/context/T-2" auto - .); check "single round" "round 1: full (first round)"
 out=$(cat "$W/context/T-2/review/ROOT.diff" "$W/context/T-2/review/ROOT.untracked"); check_not "context not in the diff" "context/"
+printf '# Review triage\n\n## 2026-12-21 15:30 (round 1, proof)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | calc.go:1 (Add) | proof run | R2 failed: the sum is wrong | high | patch | | proofs/2026-12-21_15-30-05/summary.md: seen 3 | fix Add |\n' > "$W/context/T-2/review/triage.md"
+out=$("$S/review.sh" round "$W" "$W/context/T-2" auto - .); check_line "a proof row before the first review round: the first round" "round 2: full (first round)"
+rm -f "$W/context/T-2/review/triage.md"
+out=$("$S/review.sh" round "$W" "$W/context/T-2" full - .); check_line "a full round asked for at the first review: the first round" "round 1: full (first round)"
 
 # two tasks in one workspace: the checked-out branch picks one
 mkdir -p "$W/context/T-3"
@@ -510,6 +527,7 @@ check "finish plan: merge" "ROOT: action: merge, 1 of the branch's commits are o
 cp -R "$FN" "$T/fin2"
 out=$("$S/review.sh" round "$T/fin2" "$T/fin2/context/T-14" full - . 2>&1)
 check "base ahead: the commits of a branch pushed with no -u" "1 of the branch's commits are on its upstream"
+check "base ahead: a full round asked for in a later round" "full (asked for)"
 (cd "$T/fin2" && g -c protocol.file.allow=always submodule add -q "$T/base.git" sub && g commit -q -m sub && echo '// dirty' >> sub/steps.go) >/dev/null 2>&1
 out=$("$S/commit.sh" plan "$T/fin2" . - 2>&1)
 check "finish plan: the merge, with a submodule" "ROOT: action: merge"
@@ -937,6 +955,9 @@ for s in plan fix record; do
   check_not "asks: auto, a waiting $s does not stop" "auto: stop:"
   check "asks: auto, a waiting $s keeps auto on" "auto: on ("
 done
+"$S/step.sh" asks "$K" proof >/dev/null
+out=$("$S/resolve.sh" "$KW"); check_line "asks: auto, a waiting proof is next" "next: proof"
+check "asks: auto, proof runs by hand" "auto: stop: proof runs by hand; auto mode runs plan, build, review, fix, finish and record"
 
 # a task of an earlier version: record.md and a PR, no finish line; it keeps its step, and a new record gives pr again
 OT="$T/old" OTC="$T/old/context/T-16"
@@ -960,6 +981,18 @@ out=$("$S/resolve.sh" "$OT"); check_line "pr-check keeps next" "next: comments"
 "$S/step.sh" done "$OTC" record "updated again" >/dev/null
 "$S/step.sh" done "$OTC" pr "not updated: the user said not now — #3 https://example.test/pr/3" >/dev/null
 out=$("$S/resolve.sh" "$OT"); check_line "comments after not now to the update" "next: comments"
+out=$("$S/step.sh" started "$OTC" proof 2>&1); check_not "proof is a step" "not a step"
+out=$("$S/resolve.sh" "$OT"); check "proof started and not done" "interrupted: proof was started"
+"$S/step.sh" done "$OTC" proof "passed: proofs/2026-12-21_15-30-05/summary.md" >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "proof keeps next" "next: comments"
+"$S/step.sh" asks "$OTC" proof >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "proof: a waiting proof is next" "next: proof"
+out=$("$S/preview.sh" "$OT" T-16)
+check "preview: the proof row" "proof: only on the user's words, after a build phase"
+check_line "preview: proof stops for one question" "stops for you: one question before a run"
+"$S/step.sh" done "$OTC" proof "not run: the user said no" >/dev/null
+out=$("$S/resolve.sh" "$OT"); check_line "proof: done clears the wait" "next: comments"
+out=$(cat "$OTC/state.md"); check "state: a proof row after a proof" "| proof | done |"
 
 # a PR that only the fetched threads name: a record after its comments round gives pr, so pr pushes the new commits
 OT3="$T/old3" OT3C="$T/old3/context/T-18"
@@ -992,6 +1025,10 @@ printf '# Review triage\n\n## 2026-12-12 10:00 (round 1, full)\n\n## 2026-12-12 
 out=$("$S/resolve.sh" "$OT2W"); check_line "a finish row is to fix" "next: fix"
 "$S/review.sh" decide "$OT2C" "fixed 2026-12-12 abc1234" r3 1 >/dev/null
 out=$("$S/resolve.sh" "$OT2W"); check_line "a finish heading is no review round" "next: review full"
+printf '\n## 2026-12-21 15:30 (round 4, proof)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | a.sh:1 (t) | proof run | R2 failed: the title stays | high | patch | | proofs/2026-12-21_15-30-05/summary.md: seen x | fix t |\n' >> "$OT2C/review/triage.md"
+out=$("$S/resolve.sh" "$OT2W"); check_line "a proof row is to fix" "next: fix"
+"$S/review.sh" decide "$OT2C" "leave" r4 1 >/dev/null
+out=$("$S/resolve.sh" "$OT2W"); check_line "a proof heading is no review round" "next: review full"
 
 KSW="$T/asks-spec" KS="$T/asks-spec/context/T-11"
 mkdir -p "$KS"
@@ -1216,6 +1253,11 @@ out=$("$S/preview.sh" "$P" T-20)
 check_line "preview: review, round 1" "round 1: the whole change, 6 reviewers"
 check_line "preview: review, no commit" "no commit with code waits for review"
 check_not "preview: review, no fetch note without a commit" "last fetch"
+mkdir -p "$PC/review"
+printf '# Review triage\n\n## 2026-12-21 15:30 (round 1, proof)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | calc.go:1 (Add) | proof run | R2 failed: the sum is wrong | high | patch | | proofs/2026-12-21_15-30-05/summary.md: seen 3 | fix Add |\n' > "$PC/review/triage.md"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review after a proof row, the first round has 6 reviewers" "round 2: the whole change, 6 reviewers"
+rm -rf "$PC/review"
 for i in 1 2 3 4; do echo "// $i" >> "$P/calc.go"; g -C "$P" commit -q -am "T-20: code $i"; done
 printf 'package calc\n' > "$P/extra_test.go"
 g -C "$P" add extra_test.go
@@ -1236,6 +1278,7 @@ check_not "preview: review, no commit before the task's base" "T-20: code 1"
 printf '# T-20: preview\n\n- **Kind**: feature\n- **Branch**: T-20\n' > "$PC/task.md"
 mkdir -p "$PC/review"
 : > "$PC/review/ROOT.diff"
+: > "$PC/review/ROOT.reviewed"
 printf '# Review triage\n\n## 2026-12-12 10:00 (round 1, full)\nreviewers: edge cases 0\n' > "$PC/review/triage.md"
 out=$("$S/preview.sh" "$P" T-20)
 check_line "preview: review, a later round" "round 2: 3 reviewers; review decides full or delta after its fetch"
@@ -1362,6 +1405,116 @@ out=$("$S/preview.sh" "$P" T-20)
 check_line "preview: no preview for none" "no preview for none: the PR is merged"
 check_not "preview: the PR line only at comments" "the PR:"
 
+# title.sh: the session title of a /make:task prompt, as the plugin's UserPromptSubmit hook
+HW="$T/titlehook"
+git clone -q "$T/origin.git" "$HW" 2>/dev/null
+git -C "$HW" switch -q -c T-20
+mkdir -p "$HW/context/T-20"
+printf '# T-20: hook\n\n- **Kind**: feature\n- **Branch**: T-20\n' > "$HW/context/T-20/task.md"
+out=$("$S/resolve.sh" "$HW"); check_line "title: the fixture is at spec" "next: spec"
+H2="$T/titlehook2"
+for t in T-21 T-22; do
+  mkdir -p "$H2/context/$t" && printf '# %s: hook\n\n- **Kind**: feature\n- **Branch**: %s\n' "$t" "$t" > "$H2/context/$t/task.md"
+done
+H3="$T/titlehook3"
+mkdir -p "$H3"
+title() { out=$(printf '%s' "$2" | CLAUDE_PROJECT_DIR="$1" "$S/title.sh" 2>&1); rc=$?; }
+quiet() {
+  if [ -z "$out" ] && [ "$rc" = 0 ]; then pass=$((pass + 1))
+  else fail=$((fail + 1)); echo "FAIL: $1: expected no output and exit 0, got exit $rc"; printf '%s\n' "$out" | sed 's/^/    | /' | head -n 40
+  fi
+}
+J='{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","sessionTitle":"T-20: spec"}}'
+title "$HW" '{"session_id":"s","hook_event_name":"UserPromptSubmit","prompt":"/make:task"}'
+check_line "title: /make:task at spec" "$J"
+title "$HW" '{"session_id":"s","prompt":"src/a.go\n/make:task 1 2"}'
+check_line "title: a VS Code prefix and a newline" "$J"
+title "$HW" '{"prompt": "/make:task\tauto mode on", "cwd": "/x"}'
+check_line "title: a tab after the command, spaces in the JSON" "$J"
+printf 'next: the task text\n' >> "$HW/context/T-20/task.md"
+title "$HW" '{"prompt":"/make:task"}'
+check_line "title: a next: line of task.md after the State block is not the step" "$J"
+out=$("$S/resolve.sh" "$P"); check_line "title: the preview fixture is at none" "next: none: the PR is merged"
+title "$P" '{"prompt":"/make:task"}'
+check_line "title: next none gives the task alone" '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","sessionTitle":"T-20"}}'
+title "$HW" '{"prompt":"hello"}'; quiet "title: no /make:task"
+title "$HW" '{"prompt":"say \"/make:task\" now"}'; quiet "title: the command inside a line"
+title "$HW" '{"prompt":"/make:taskx"}'; quiet "title: another command"
+title "$HW" '{"session_title":"a \"prompt\":\"/make:task\"","prompt":"hello"}'; quiet "title: an escaped prompt key in another value"
+title "$H2" '{"prompt":"/make:task"}'; quiet "title: two tasks"
+title "$H3" '{"prompt":"/make:task"}'; quiet "title: no task"
+title "$HW" '{"prompt":"/make:task'; quiet "title: bad JSON, no closing quote"
+title "$HW" 'not json /make:task'; quiet "title: not JSON"
+out=$(printf '%s' '{"prompt":"/make:task"}' | env -u CLAUDE_PROJECT_DIR "$S/title.sh" 2>&1); rc=$?
+quiet "title: no CLAUDE_PROJECT_DIR"
+out=$(jq -r '.hooks.UserPromptSubmit[0].hooks[0] | .type + " " + .command' "$S/../hooks/hooks.json" 2>&1)
+check_line "hooks.json: a UserPromptSubmit command of the plugin" 'command "${CLAUDE_PLUGIN_ROOT}"/scripts/title.sh'
+out=$(jq -r 'keys | join(",")' "$S/../hooks/hooks.json" 2>&1)
+check_line "hooks.json: the top-level hooks key" 'hooks'
+mkdir -p "$T/slowgit" "$T/slowtmp"
+printf '#!/bin/sh\nsleep 10\n' > "$T/slowgit/git"
+chmod +x "$T/slowgit/git"
+s=$SECONDS
+out=$(printf '%s' '{"prompt":"/make:task"}' | CLAUDE_PROJECT_DIR="$HW" TMPDIR="$T/slowtmp" PATH="$T/slowgit:$PATH" "$S/title.sh" 2>&1); rc=$?
+el=$((SECONDS - s))
+quiet "title: a slow git gives no title"
+[ "$el" -lt 9 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: title: a slow git ends in less than 9 s (took $el s)"; }
+out=$(ls -A "$T/slowtmp" 2>&1); rc=$?; quiet "title: a slow git leaves no temp file"
+big=$(yes 'a \"q\" \\ b\n' | head -n 51200 | tr -d '\n')
+s=$SECONDS
+title "$HW" "{\"prompt\":\"/make:task\\n$big\"}"
+el=$((SECONDS - s))
+check_line "title: a prompt of 700 KB gives the title" "$J"
+[ "$el" -lt 5 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: title: a prompt of 700 KB ends in less than 5 s (took $el s)"; }
+big=$(head -c 41943040 /dev/zero | tr '\0' a)
+s=$SECONDS
+# the case of title.sh is slow only in a UTF-8 locale, so the test does not take the locale of its runner
+out=$(printf '%s' "{\"prompt\":\"$big\"}" | LC_ALL=C.UTF-8 CLAUDE_PROJECT_DIR="$HW" "$S/title.sh" 2>&1); rc=$?
+el=$((SECONDS - s))
+quiet "title: a prompt of 40 MB with no /make:task gives no title"
+[ "$el" -lt 5 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: title: a prompt of 40 MB with no /make:task ends in less than 5 s (took $el s)"; }
+title "$HW" '{"prompt":"a\\n/make:task"}'; quiet "title: an escaped backslash before n is not a new line"
+title "$HW" '{"prompt":"a\\\n/make:task"}'; check_line "title: an escaped backslash, then a new line" "$J"
+title "$HW" '{"prompt":"say \"hi\"\n/make:task"}'; check_line "title: an escaped quote before the command line" "$J"
+mkdir -p "$T/noisy"
+for c in sed sleep; do printf '#!/bin/sh\necho "noise of %s" >&2\nexec "%s" "$@"\n' "$c" "$(command -v "$c")" > "$T/noisy/$c"; done
+chmod +x "$T/noisy/sed" "$T/noisy/sleep"
+out=$(printf '%s' '{"prompt":"/make:task"}' | CLAUDE_PROJECT_DIR="$HW" PATH="$T/noisy:$PATH" "$S/title.sh" 2>&1); rc=$?
+if [ "$out" = "$J" ] && [ "$rc" = 0 ]; then pass=$((pass + 1))
+else fail=$((fail + 1)); echo "FAIL: title: the stderr of resolve.sh and of the watchdog is not in the output, got exit $rc"; printf '%s\n' "$out" | sed 's/^/    | /' | head -n 40
+fi
+mkdir -p "$T/lsgit" "$T/titletmp"
+printf '#!/bin/sh\nls "$TMPDIR" >> "%s"\nexec "%s" "$@"\n' "$T/titletmp.seen" "$(command -v git)" > "$T/lsgit/git"
+chmod +x "$T/lsgit/git"
+printf '%s' '{"prompt":"/make:task"}' | CLAUDE_PROJECT_DIR="$HW" TMPDIR="$T/titletmp" PATH="$T/lsgit:$PATH" "$S/title.sh" >/dev/null
+out=$(cat "$T/titletmp.seen")
+check "title: the temp file has the mw- prefix of the plugin's scripts" 'mw-title.'
+out=$(ls -A "$T/titletmp" 2>&1); rc=$?; quiet "title: a run leaves no temp file"
+
+# proofs.sh: the proof runs of a task, newest first, read only
+PW="$T/proofs" PRC="$T/proofs/context/T-30"
+mkdir -p "$PRC/proofs/2026-12-21_15-30-05/data" "$PRC/proofs/2026-12-21_16-00-00/data" "$PRC/proofs/notes" "$PRC/proofs/2026-12-20_09-00-00"
+printf '# T-30: proofs\n\n- **Kind**: feature\n- **Branch**: T-30\n' > "$PRC/task.md"
+printf '# Proof: T-30 2026-12-21 15:30:05\n\n- **Result**: passed\n- **Commit**: . d2a033b, 0 uncommitted files\n- **Where**: local\n' > "$PRC/proofs/2026-12-21_15-30-05/summary.md"
+printf '# Proof: T-30 2026-12-20 09:00:00\n\n- **Where**: local\n' > "$PRC/proofs/2026-12-20_09-00-00/summary.md"
+before=$(cd "$PW" && find . -type f -exec cksum {} + | sort)
+out=$("$S/proofs.sh" "$PRC" 2>&1)
+check_line "proofs: the newest run, interrupted" '2026-12-21 16:00:00: interrupted, no summary.md — context/T-30/proofs/2026-12-21_16-00-00/'
+check_line "proofs: the run with its result and commit" '2026-12-21 15:30:05: passed, . d2a033b, 0 uncommitted files — context/T-30/proofs/2026-12-21_15-30-05/summary.md'
+check_line "proofs: a summary with no Result or Commit field" '2026-12-20 09:00:00: unknown, unknown — context/T-30/proofs/2026-12-20_09-00-00/summary.md'
+if [ "$(printf '%s\n' "$out" | head -n 1)" = '2026-12-21 16:00:00: interrupted, no summary.md — context/T-30/proofs/2026-12-21_16-00-00/' ] &&
+  [ "$(printf '%s\n' "$out" | tail -n 1)" = '2026-12-20 09:00:00: unknown, unknown — context/T-30/proofs/2026-12-20_09-00-00/summary.md' ]; then pass=$((pass + 1))
+else fail=$((fail + 1)); echo "FAIL: proofs: newest first"; printf '%s\n' "$out" | sed 's/^/    | /' | head -n 40
+fi
+check_not "proofs: a folder of another name is no run" 'notes'
+if [ "$(cd "$PW" && find . -type f -exec cksum {} + | sort)" = "$before" ]; then pass=$((pass + 1))
+else fail=$((fail + 1)); echo "FAIL: proofs: the task folder changed"
+fi
+PRC2="$T/proofs/context/T-31"
+mkdir -p "$PRC2"
+printf '# T-31: no proofs\n\n- **Kind**: feature\n- **Branch**: T-31\n' > "$PRC2/task.md"
+out=$("$S/proofs.sh" "$PRC2" 2>&1); check_line "proofs: no runs" 'proofs: none'
+
 # not a script: the show skill's frontmatter, which lets only a typed /make:show start it
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/show/SKILL.md" 2>&1)
 check_line "show skill: named show" "name: show"
@@ -1481,7 +1634,7 @@ check "task skill: the Heavy set" '| Heavy | opus high | opus high | opus xhigh 
 check "task skill: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
 check "task skill: the reviewers' values" 'All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage` and `make:sweep` run at their own effort, high.'
 check_not "task skill: diff-reviewer not on sonnet" '`make:diff-reviewer` runs on sonnet.'
-check "task skill: six reviewers in round 1, three later" 'round 1: six reviewers on the whole change; later rounds: three on the commits no round has reviewed'
+check "task skill: six reviewers in the first round, three later" 'the first round: six reviewers on the whole change; later rounds: three on the commits no round has reviewed'
 check "task skill: the fix row takes the low rows in one session" '| `fix` | the user'"'"'s decision on the open rows; then all open `low` rows of review rounds in one session, or one other row; each fix a failing test first and a wip commit of its own | the decision |'
 check_not "task skill: not one finding per session" 'one finding per session'
 check "task skill: the offer asks four questions in one call" 'one AskUserQuestion call with four questions'
@@ -1663,6 +1816,10 @@ check "README: the pr-check row" '| `pr-check` | Only when you ask: watches the 
 check "README: the fix row takes the low findings in one session" '| `fix` | Your decision; then all `low` findings of the review in one session, or one other finding; for each: a failing test, the fix, a commit | Your decision |'
 check_not "README: not one finding per session" 'One finding per session'
 check "README: the questions page row" '| `questions.html` | The open questions of spec as a page, with a reply to copy |'
+out=$(cat "$S/../../../README.md")
+check "README: the proof row" '| `proof` | Only when you ask, after a build phase: runs the change for real and keeps each run in `proofs/<date_time>/` | One question before a run |'
+check "README: proof runs by hand" 'spec, pr, pr-check, proof and comments run by hand'
+check "README: the proofs row" '| `proofs/` | Each proof run: `summary.md` and `data/`, one folder per run |'
 out=$(cat "$S/../NOTICE.md")
 check "NOTICE: the mattpocock/skills row" '[mattpocock/skills](https://github.com/mattpocock/skills), commit abeeaf9: `skills/engineering/code-review/SKILL.md`, the Spec sub-agent | MIT, Copyright (c) 2026 Matt Pocock: `licenses/mattpocock-skills-LICENSE.txt` |'
 check "NOTICE: the DietrichGebert/ponytail row" '[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), commit ebd8654: `skills/ponytail/SKILL.md` and `skills/ponytail-review/SKILL.md` | MIT, Copyright (c) 2026 DietrichGebert: `licenses/ponytail-LICENSE.txt` |'
@@ -1764,7 +1921,7 @@ check "fix step: a batch that stopped keeps its fixed rows" 'A batch that stoppe
 check_not "fix step: not one fix per session" 'One fix per session'
 check_not "fix step: not take it" 'take it, and ask about no other.'
 check "fix step: the first fix now row without a batch" 'the first `fix now` row of the list, with the rows the same defect caused'
-for f in spec plan build review fix finish record pr-check; do
+for f in spec plan build review fix finish record pr-check proof; do
   out=$(cat "$S/../skills/task/steps/$f.md")
   check "$f step: a question goes to questions.md" 'goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).'
 done
@@ -1814,6 +1971,7 @@ out=$(cat "$S/../skills/task/steps/start.md")
 check "start: the page language line" '- **Page language**: <the answer>'
 check "start: the page language of the previous task" 'the page language of the newest task.md'
 check "start: English when no task has one" 'else English'
+check "start: renames the session when task.md is written" 'When task.md is written, rename the session to `<id>: start` as rule 3 of SKILL.md says.'
 out=$(cat "$S/../skills/task/SKILL.md")
 check "task skill: the file table has questions.html" '`questions.html`'
 out=$(cat "$S/../skills/task/steps/plan.md")
@@ -1836,9 +1994,11 @@ out=$(cat "$S/../skills/task/steps/fix.md")
 check "fix step: the decision on the open rows is asked" 'ask once which to fix now, which later and which to leave as is'
 out=$(cat "$S/../skills/task/steps/review.md")
 check_not "review step: a base that moved on is not asked" 'ask once for all such repos: merge the base into the branch, rebase the branch onto it, or review the branch as it is.'
-check "review step: spec coverage in round 1 only" '**spec coverage**, in round 1 only (a later round when the user asks for it): one `make:spec-coverage` agent.'
+check "review step: spec coverage in the first round only" '**spec coverage**, in the first round only (a later round when the user asks for it): one `make:spec-coverage` agent.'
+check "review step: simplicity and conventions in the first round only" '**simplicity** and **conventions**, in the first round only (a later round when the user asks for them)'
+check "review step: the first round is the one with no finished round, at any number" 'The first round is the round with no finished round before it: no `review/<repo>.reviewed` file, and `review.sh` prints `(first round)`. A proof row can take round 1, so the first round can have a higher number.'
 check "review step: spec coverage writes its report" 'Write your report to <ctx>/review/spec-coverage.md.'
-check "review step: round 1 has six reports, the sweep included" '(round 1: all six)'
+check "review step: the first round has six reports, the sweep included" '(the first round: all six)'
 check "review step: the sweep brief gives the round's reports" 'The round'"'"'s reports: <the report files of the reviewers above>.'
 check "review step: every reviewer on opus" 'Every reviewer runs on opus, as its definition says (rule 13), whatever model this session runs on.'
 check_not "review step: not on the session's model" "they run on the session's model, the user's choice for this step"
@@ -1932,11 +2092,85 @@ check "pr-check step: a fix only for a failure the PR causes" 'Fix a failed chec
 check "pr-check step: the notification" 'send a notification with PushNotification'
 check "pr-check step: its state file" '`<ctx>/reports/pr-check.md`'
 check "pr-check step: only a completed run of the base counts" '`gh run list --branch <the base branch> --workflow "<the workflow name>" --status completed --json conclusion,headSha --limit 1`, or `glab ci list --ref <the base branch> --scope finished -F json`; its newest completed run must be `success`.'
+out=$(cat "$S/../skills/task/steps/proof.md" 2>&1)
+check "proof step: only on the user's word" 'proof runs only when the user asks for it. It is never the `next:` step, and an auto run never launches it.'
+check "proof step: by hand with auto mode on" 'With auto mode on, it runs by hand in this call.'
+check "proof step: after a build phase" 'In the State block, look for a phase line whose two numbers are the same, for example `3 of 3 done`. Without one, say that proof runs after at least one build phase is done.'
+check "proof step: the lookup" '`<scripts>/proofs.sh "<ctx>"`'
+check "proof step: the lookup shows the lines of proofs.sh as they are" 'run `<scripts>/proofs.sh "<ctx>"`, show its lines as they are, and stop.'
+check "proof step: the memory indexes" '`<scripts>/memory.sh "<workspace>" "<the project folder: line, if there is one>" "<each repo folder>"`'
+check "proof step: a recorded recipe is read, not started" 'Read it, and do not start it (rule 1).'
+check "proof step: a recipe from the user" 'With no recipe, the question also asks how to run the project. summary.md keeps the answer, and the memory does not change.'
+check "proof step: a control run" 'A recipe with a control run gets one.'
+check "proof step: one question before a run" 'Ask once.'
+check "proof step: on no nothing is written" 'On no, make no run folder and no row.'
+check "proof step: a command that the question did not show" 'A command that the question did not show needs a new question (rule 4).'
+check "proof step: the run folder" '`<ctx>/proofs/<YYYY-MM-DD_HH-MM-SS>/summary.md`'
+check "proof step: the stamp" "date '+%Y-%m-%d_%H-%M-%S'"
+check "proof step: the data folder" '`data/<n>-<a short name>.log`'
+check "proof step: a run that cannot start" 'A run that cannot start (VPN off, docker down) ends as `not run` with the reason, and gives no row.'
+check "proof step: a failed requirement is a proof round" '(round <n>, proof)'
+check "proof step: the review folder before the first review round" 'Run `mkdir -p "<ctx>/review"` first: proof can run before the first review round makes that folder.'
+check "proof step: round 1 with no triage.md" 'or 1 when triage.md does not exist;'
+check "proof step: the next step after a row" 'After a row, `next:` is fix when no build phase is open and a review round is done (R13).'
+check "proof step: the recipe sources in order" 'the `## Recipe` of the newest summary.md that proofs.sh lists'
+check "proof step: CLAUDE.md and AGENTS.md" 'the CLAUDE.md and AGENTS.md of the workspace and of each repo'
+check "proof step: what the question shows" 'Show the recipe and its source, the commands and the environment. Also show what the run touches and the requirements of spec.md that the run checks.'
+check "proof step: the lookup and the stops write nothing" 'The lookup and the stops of stage 1 make no rename, no log line and no file.'
+check "proof step: a different step in work stops proof" 'Then look for the lines below in the State block. With one of them, name its step, and stop: that step goes first.'
+check "proof step: stop on an interrupted or waiting step" '- an `interrupted:` or `asks:` line of a step other than proof: the `started` line of proof clears that line, and stage 3 writes questions.md again;'
+check "proof step: stop on a started review round" '- a `review:` line that says that a round was started or is started: proof and that round can take the same round number;'
+check "proof step: stop on a started comments round" '- a `comments:` line: proof and that round can take the same round number.'
+stops=$(printf '%s\n' "$out" | grep -nF -- '- a `comments:` line: proof and that round' | cut -d: -f1)
+started=$(printf '%s\n' "$out" | grep -nF -- '<scripts>/step.sh started "<ctx>" proof' | cut -d: -f1)
+if [ -n "$stops" ] && [ -n "$started" ] && [ "$stops" -lt "$started" ]; then pass=$((pass + 1))
+else fail=$((fail + 1)); echo "FAIL: proof step: the stops come before the started line"
+fi
+check "proof step: an interrupted run" 'On `interrupted: proof`, the newest run folder with no summary.md stays as it is. Start again at stage 2, with a new question.'
+check "proof step: an answer goes on with the run" 'On `asks: proof`, the note is the answer to stage 3: go on at stage 4 with the recipe of questions.md.'
+check "proof step: summary result" '- **Result**: passed | failed | not run'
+check "proof step: summary commit" '- **Commit**: <repo> <short HEAD>, <n> uncommitted files; <repo> ...'
+check "proof step: summary where" '- **Where**: <local, docker, a test environment, and the host>'
+check "proof step: summary requirements" '| Requirement | Result | Seen |'
+check "proof step: summary uncommitted" '## Uncommitted'
+check "proof step: summary heading" '# Proof: <task> <YYYY-MM-DD HH:MM:SS>'
+check "proof step: summary data" '## Data'
+check "proof step: the result of a requirement" 'The Result of a requirement is `passed`, `failed` or `not proven`.'
+check "proof step: screenshots of a UI" 'When the change has a UI and the session has a screenshot tool, use that tool. For each requirement that the UI shows, save a screenshot to `data/`.'
+check "proof step: the memory notes to open" 'Read each index. Open only the notes whose index lines name a run, a local environment, a test setup or a check;'
+check "proof step: the number cell of a proof row" '- the number of the row in this round, from 1;'
+check "proof step: the reviewer cell of a proof row" '- the reviewer `proof run`;'
+check "proof step: the claim cell of a proof row" '- the claim `<R#> failed: <what the run showed>`;'
+check "proof step: the route cell of a proof row" '- the route `patch` when the smallest fix is trivial and adds no public surface, else `plan`;'
+out=$(cat "$S/../skills/task/steps/record.md")
+check "record step: reads the proof runs" '`<scripts>/proofs.sh "<ctx>"`'
+check "record step: the proof runs section" '## Proof runs'
+check "record step: a proof run after the record makes it stale" 'A `record: stale` line in the State block: commits or proof runs came after the record was written; update both files for them'
+out=$(cat "$S/../skills/task/steps/description.md")
+check "description: a fact of the latest passed proof run" 'The Evidence can be one fact of the latest passed proof run that record.md lists.'
 out=$(cat "$S/../skills/task/SKILL.md")
 check "task skill: pr-check only by hand" 'pr-check runs only on the user'"'"'s words, and never in auto mode.'
 check "task skill: the pr-check row" '| `pr-check` |'
 check "task skill: the rule 4 answer of a step agent" 'also for rule 4 (a revert) and rule 12.'
 check_not "task skill: no squash or merge question of rule 4" 'rule 4 (a squash, a merge)'
+out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../skills/task/SKILL.md")
+check "task skill: allowed-tools has the rename tool" 'mcp__claude-vscode__renameSession'
+check "task skill: allowed-tools has proofs.sh" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/proofs.sh *)'
+out=$(cat "$S/../skills/task/SKILL.md")
+check "task skill: rule 3 renames in the main session" 'In the main session, rename the session before the step'"'"'s first action.'
+check "task skill: rule 3 loads the rename tool" 'Load `mcp__claude-vscode__renameSession` with ToolSearch.'
+check "task skill: rule 3 the title and isAskedFor" 'Call it with the name `<task>: <step>`, for example `T-20: build 2` or `T-20: review full`, and `isAskedFor: true`.'
+check "task skill: no rename tool, no message" 'With no such tool, rename nothing and say nothing about it.'
+check "task skill: a step agent never renames" 'A step agent never renames the session.'
+check "task skill: start renames when task.md is written" 'start renames the session when it writes task.md (start.md, stage 3).'
+check "task skill: auto 3.5 renames before the launch" 'Rename the session to `<task>: <step>` as rule 3 says, before the launch.'
+check "task skill: a step agent does not rename" '- Do not rename the session: the main session renames it before your launch (item 3.5).'
+check "task skill: the description names proof" 'and pr-check and proof only on the user'"'"'s word'
+check "task skill: the proofs row of the file table" '| `proofs/` | proof | each run of proof: `<YYYY-MM-DD_HH-MM-SS>/summary.md` and `data/` |'
+check "task skill: proof only by hand" 'proof runs only on the user'"'"'s words, also with auto mode on, and never in an auto run.'
+check "task skill: proof runs as today with auto on" 'the step that they select is spec, pr, pr-check, proof or comments'
+check "task skill: proof runs by hand" 'pr, pr-check, proof and comments run by hand, as today.'
+check "task skill: the proof row" '| `proof` |'
 
 # make:review: another developer's PR in a worktree with a detached HEAD under context/ext_reviews/, against its
 # target branch; the user's clone keeps its branch, HEAD and changes
@@ -2274,6 +2508,7 @@ check "review skill: open gets the PR number and the PR head" '`<scripts>/ext.sh
 check "review skill: the facts pass is marked" '`ext.sh mark'
 check "review skill: numbered claims" 'C1.'
 check "review skill: round 1 reviewers" 'Round 1 of each run runs simplicity, conventions, spec coverage, edge cases and verification gaps, then the sweep.'
+check "review skill: the first round of the review step is round 1 of the run" 'The first round of `<review step>` is round 1 of the run: round `<m>` when `<m>` is `<n>`.'
 check "review skill: the repo skills are rules files" '"Rules files": the CLAUDE.md and AGENTS.md of `<project>` and of `<worktree>`, the `.claude/skills/*/SKILL.md` files and the `.md` files under `.claude/commands/` of `<worktree>`, and `<rules>`.'
 check "review skill: the workspace of the review step is the review folder" '- `<workspace>` in `<review step>` is `<ctx>`.'
 check "review skill: each reviewer brief names the review folder as its workspace" '- Add "Workspace: <ctx>." to each brief.'
