@@ -477,9 +477,8 @@ done
 
 kind=full why=
 if [ "$full" = 0 ]; then echo "round: nothing changed against the base"; rm -f "$out"/*.reviewed.next; exit 0
+elif [ "$known" = 0 ]; then why="first round"
 elif [ "$want" = full ]; then why="asked for"
-elif [ "$known" = 0 ] && [ "$round" = 1 ]; then why="first round"
-elif [ "$known" = 0 ]; then why="no finished round has reviewed these repos"
 elif [ "$units" = 0 ]; then
   cut -f1 "$tmp/notes"
   echo "round: nothing to review since round $((round - 1)), every commit of the task is reviewed"

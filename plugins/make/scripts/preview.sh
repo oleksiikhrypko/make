@@ -115,9 +115,12 @@ case "$step" in
     # review goes on with a started round, and review.sh pending counts the commits of that round as reviewed
     started=$(value 'review: ' | grep -E '^(round [0-9]+ is started|a round was started) ')
     if [ -n "$started" ]; then cap "$started" ""; exit 0; fi
-    # the round as review.sh round counts it; the reviewers per round: steps/review.md
+    # the round as review.sh round counts it; the reviewers per round: steps/review.md. The first round is the one
+    # with no list of a finished round, as for review.sh: a proof row before it can take round 1
     round=$(( $(grep -cE '^## [0-9]{4}-' "$ctx/review/triage.md" 2>/dev/null) + 1 ))
-    if [ "$round" = 1 ]; then first="round 1: the whole change, 6 reviewers"
+    known=
+    for rel in "${rels[@]}"; do [ -f "$ctx/review/$(rname "$rel").reviewed" ] && known=1; done
+    if [ -z "$known" ]; then first="round $round: the whole change, 6 reviewers"
     elif [ "$step" = "review full" ]; then first="round $round: the whole change, 3 reviewers"
     else first="round $round: 3 reviewers; review decides full or delta after its fetch"
     fi

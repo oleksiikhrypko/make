@@ -66,4 +66,6 @@ Stages and what closes each (rule 12): 1 the user's answer on where to work; 2 t
    ```
 
    With several `earlier plan:` lines, the `**Related**` line names each plan and the record.md beside each that exists.
+
+   When task.md is written, rename the session to `<id>: start` as rule 3 of SKILL.md says.
 4. Log and report: `<scripts>/step.sh done "<the task's folder>" start "<worktree or here; the repos; the branch>"`. When a new block asks for the PR's comments and works here, run `<scripts>/step.sh next "<the task's folder>" comments "<the user's words>"`. A worktree has a new branch with no PR, so there the next step stays spec. Report the task's folder, the branch and the base, per repo what was created, the files copied in one line per kind (`.claude/`: N copied, M kept; `CLAUDE.md`; `AGENTS.md`; `.env` files by name; each `UNIGNORED` file), and the kind you took the task for. With a worktree: ask whether to open the feature folder in the editor (`code "<feature>"`), never open it unasked, and never the repo subfolder: a task can span several repos, and they should show in one window. `Not checked:` as rule 3 says. Then `Next: in a new session started in <the feature folder, or this folder>, /make:task`: it runs spec, or comments after the `next` line above.

@@ -198,7 +198,7 @@ logfacts=$(awk '
       next
     }
     if (key == "asks") { last = text "|" ts "|0|1"; next }
-    if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|finish|record|pr|pr-check|comments)$/) next
+    if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|finish|proof|record|pr|pr-check|comments)$/) next
     started = (text ~ /^started/)
     last = key "|" ts "|" started "|0"
     # a finish that runs again after its skip and stops can leave a squash with no base taken in, so it must stay next
@@ -278,13 +278,18 @@ esac
 [ -z "$prline" ] || echo "pr: $prline"
 
 # record.md and description.md describe the change as step.sh mark saw it
-recstale=
+recstale= recproof=
 if has record.md && [ -f "$ctx/reports/record.at" ]; then
   for rel in "${rels[@]}"; do
     r="$ws/$rel"; r=${r%/.}
     now=$(change_id "$r" "$rel" "$base")
     was=$(awk -v r="$rel" '$1 == r {print $2; exit}' "$ctx/reports/record.at")
     [ "${now:--}" = "${was:--}" ] || recstale="$recstale $rel"
+  done
+  # a proof run makes no commit, so the change id does not show it; the run folders are those of proofs.sh
+  at=$(mtime "$ctx/reports/record.at")
+  for s in "$ctx"/proofs/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]-[0-9][0-9]-[0-9][0-9]/summary.md; do
+    [ -f "$s" ] && [ "$(mtime "$s")" -gt "$at" ] && { run=${s%/summary.md}; recproof="$recproof proofs/${run##*/}"; }
   done
 fi
 
@@ -293,14 +298,15 @@ elif ! has plan.md || ! has tasks.md || [ "$halted" = plan ]; then next=plan
 else
   open=$(awk '/^## Phase [0-9]+/ {split($0, w, /[ :]+/); p = w[3]} /^- \[ \] T[0-9]/ {if (p != "") {print p; exit}}' "$ctx/tasks.md")
   # review rounds from triage.md's headings ("(round 3, delta)"); a comments round ("(round 4, pr 12)") is the
-  # reviewers' pass and a finish round ("(round 5, finish)") is the failed checks of finish, neither one over the code
-  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, ((pr|mr) [0-9]+|finish)\)/) next
+  # reviewers' pass, a finish round ("(round 5, finish)") is the failed checks of finish and a proof round
+  # ("(round 6, proof)") is the failed requirements of a proof run, none of them over the code
+  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, ((pr|mr) [0-9]+|finish|proof)\)/) next
                               if ($0 ~ /delta\)/) { d++; last = "delta" } else { f++; last = "full" } }
                 END { printf "%d %d %s", f, d, last }' "$ctx/review/triage.md" 2>/dev/null)
   set -- $rounds
   reviews=$(( ${1:-0} + ${2:-0} ))
   # rows decided "fix now" and not marked fixed yet, and kept rows the user has not decided
-  todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|finish|(pr|mr) [0-9]+)\)/); next }
+  todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|finish|proof|(pr|mr) [0-9]+)\)/); next }
               cur && /^\|[ ]*[0-9]+[ ]*\|/ {
                 line = $0; gsub(/\\\|/, "\001", line); n = split(line, c, "|")
                 if (n < 9) next
@@ -337,7 +343,10 @@ else
   elif ! skipped finish && { { ! has record.md && [ -z "$finished" ]; } ||
        { [ -n "$finished" ] && [ "$fresh" -gt 0 ] && [ "$prstate" != merged ] && [ "$prstate" != closed ]; }; }; then next=finish
   elif ! has record.md && ! skipped record; then next=record
-  elif [ -n "$recstale" ]; then echo "record: stale, the change in$recstale is not the one record.md describes"; next=record
+  elif [ -n "$recstale$recproof" ]; then
+    [ -z "$recstale" ] || echo "record: stale, the change in$recstale is not the one record.md describes"
+    [ -z "$recproof" ] || echo "record: stale, record.md does not list these proof runs:$recproof"
+    next=record
   elif [ -z "$prstate" ] && ! skipped pr; then next=pr
   elif [ "$prstate" = open ] && [ -n "$repub" ] && ! skipped pr; then next=pr
   elif [ "$prstate" = open ] && ! skipped comments; then next=comments

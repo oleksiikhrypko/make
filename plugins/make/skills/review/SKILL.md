@@ -79,7 +79,7 @@ Each stage ends in a file. A call goes on from the first stage whose file is not
    - Do not read the material of the explorers, and do not check the facts yourself.
    - If the facts agent fails two times, stop and say so. The user decides.
    - Then run `ext.sh mark "<ctx>" facts`. The `facts <X>` line in `runs` closes this stage.
-4. **The rounds** (`next: round <m> ...`). Read `<review step>` and do its steps 1-3, with the changes below. Round `<m>` is round 1 of the run when `<m>` is `<n>`.
+4. **The rounds** (`next: round <m> ...`). Read `<review step>` and do its steps 1-3, with the changes below. The first round of `<review step>` is round 1 of the run: round `<m>` when `<m>` is `<n>`.
    - Round 1 of each run runs simplicity, conventions, spec coverage, edge cases and verification gaps, then the sweep. A later round runs edge cases, verification gaps and the sweep.
    - Step 1: `<scripts>/review.sh round "<ctx>" "<ctx>" <auto or full> "origin/<base>" "<wt>"`. Use `auto` for `next: round <m>, first of the run: auto`, and `full` for `next: round <m>, later: full`.
    - An "ahead" line of review.sh: do not merge or rebase, and do not ask. Write the line in the result.
