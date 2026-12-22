@@ -3,20 +3,23 @@
 #   review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>...   diffs, the commits to review, known findings
 #   review.sh pending <workspace> <ctx> <base|-> <repo>...             what no finished round has reviewed (the State block)
 #   review.sh refresh <workspace> <ctx> <base|-> <repo>...             only <repo>.diff and .untracked, as the code is now
-#   review.sh done <ctx>                                               the round's triage is written
+#   review.sh outside <workspace> <ctx> <base|-> <repo>...             the exact change for the outside review, which starts
+#                                                                      or goes on; known findings
+#   review.sh traces <workspace> <ctx> <base|-> <repo>...              what changed in the repos since that start
+#   review.sh done <ctx> [outside]                                     the round's triage is written, or the outside review's
 #   review.sh rows <ctx>                                               triage.md's open rows, one line each
 #   review.sh rows <ctx> r<round> <#>... [r<round> <#>...]             those rows whole
 #   review.sh decide <ctx> <decision> r<round> <#>... [...]            sets the decision cell of those rows
 #   review.sh fixcell <ctx> <fix> r<round> <#>... [...]                sets their fix cell (another option was chosen)
-#   review.sh low <ctx>                                                the low rows of review rounds with no decision:
+#   review.sh low <ctx>                                                the low rows of review and outside rounds with no decision:
 #                                                                      patch and plan get fix now, defer gets later;
 #                                                                      logs the note of each row that it sets
 # <ctx> is the task's folder, <workspace>/context/<task>. <repo> is a repo: line's path (. is the workspace itself);
 # <base> only when the task branched from another ref than origin/HEAD.
 #
-# round and refresh fetch each repo's base branch first, that branch alone: a branch that took the base in on the
-# remote (a merge or a rebase there, pulled without the base) would else show the base's commits as its own. A round
-# also says when the base is ahead of the branch; the step reports that line, and finish takes in the base.
+# round, refresh and outside fetch each repo's base branch first, that branch alone: a branch that took the base in
+# on the remote (a merge or a rebase there, pulled without the base) would else show the base's commits as its own.
+# A round also says when the base is ahead of the branch; the step reports that line, and finish takes in the base.
 #
 # A round after the first reviews the task's own commits one by one: those on the branch's first-parent line since
 # the base. What a merge brings in is not among them, only what the merge commit itself changed by hand
@@ -32,16 +35,23 @@
 # commits again. A commit or file that changes only tests waits for the next round and does not make review stale.
 # Nothing here changes the index, HEAD or the working tree: a round reads uncommitted work through tree objects
 # written with a temporary index. The fetch moves only the base's remote-tracking ref.
+#
+# outside.next is the state of the repos at the start of the outside review, one line each, tab-separated:
+# "round <n>", then "head <repo> <branch> <HEAD>" and "file <repo> <blob> <blob in HEAD> <path>" for a file that is
+# not committed.
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 mode=$1
 [ "$#" -gt 0 ] && shift
 
 if [ "$mode" = done ]; then
-  for f in "${1%/}"/review/*.reviewed.next; do
-    [ -e "$f" ] || continue
-    mv -f "$f" "${f%.next}"
-  done
+  if [ "$2" = outside ]; then rm -f "${1%/}/review/outside.next"
+  else
+    for f in "${1%/}"/review/*.reviewed.next; do
+      [ -e "$f" ] || continue
+      mv -f "$f" "${f%.next}"
+    done
+  fi
   # a finding that got no row is lost to fix: the newest round's reviewers: line against the rows of its table
   awk '
     /^## [0-9]/ { said = -1; rows = 0; next }
@@ -102,7 +112,7 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
       BEGIN { val = ENVIRON["VAL"]; gsub(/\|/, "\\|", val) }
       /^## [0-9]/ { heading($0) }
       /^\|[ ]*[0-9]+[ ]*\|/ && mode == "low" {
-        if ((kind == "full" || kind == "delta") && cells($0) >= 8 && c[5] == "low" && c[7] == "") {
+        if ((kind == "full" || kind == "delta" || kind == "outside") && cells($0) >= 8 && c[5] == "low" && c[7] == "") {
           v = c[6] ~ /^(patch|plan)/ ? "fix now" : (c[6] ~ /^defer/ ? "later" : "")
           if (v != "") {
             $0 = setcell($0, 7, v); cells($0); print brief(); changed++
@@ -177,8 +187,8 @@ fi
 feature=${1%/} work=${2%/}
 case "$mode" in
   round) want=$3 base=$4; [ "$#" -ge 4 ] && shift 4 ;;
-  refresh|pending) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
-  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh <workspace> <ctx> <base|-> <repo>... | done <ctx> | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx>"; exit 0 ;;
+  refresh|pending|outside|traces) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
+  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx>"; exit 0 ;;
 esac
 [ "$base" = - ] && base=
 [ -d "$feature" ] && [ -n "$work" ] && [ "$#" -gt 0 ] || { echo "review.sh: give the workspace, the task folder and the repos"; exit 0; }
@@ -190,12 +200,17 @@ tab=$(printf '\t')
 zero=0000000000000000000000000000000000000000
 tests='(_test\.go|_test\.py|\.test\.[jt]sx?|\.spec\.[jt]sx?)$|(^|/)(tests?|__tests__|testdata)/|(^|/)test_[^/]*\.py$'
 
-# sets repo, name, only, baseref and mb for $rel; in the workspace itself (.) the task files are not the task's code.
-# A round and a refresh fetch the base first; pending runs on every call of the skill and does not
-open_repo() {
+# sets repo, name and only for $rel; in the workspace itself (.) the task files are not the task's code
+at_repo() {
   repo="$feature/$rel"; repo=${repo%/.}
   name=$(rname "$rel")
   own_spec "$rel"; only=("${own[@]}")
+}
+
+# at_repo, and baseref and mb. A round, a refresh and the outside review fetch the base first; pending runs on every
+# call of the skill and does not
+open_repo() {
+  at_repo
   baseref=${base:-$(sed -n 's/^b \([^ ]*\) .*/\1/p' "$out/$name.reviewed" 2>/dev/null | tail -n 1)}
   baseref=${baseref:-$(default_base "$repo")}
   [ "$mode" = pending ] || fetch_base "$repo" "$baseref" || echo "$name: FETCH FAILED: $baseref may be stale"
@@ -215,10 +230,9 @@ ahead_note() {
   echo
 }
 
-untracked() {
-  # a repo inside this one is listed as its folder (svc/), not as a file
-  git -C "$repo" -c core.quotePath=false ls-files --others --exclude-standard "${only[@]}" | grep -v '/$'
-}
+# a repo inside this one is listed as its folder (svc/), not as a file
+others() { git -C "$repo" -c core.quotePath=false ls-files --others --exclude-standard "${only[@]}"; }
+untracked() { others | grep -v '/$'; }
 
 write_diff() {
   git -C "$repo" -c core.quotePath=false -c diff.ignoreSubmodules=dirty diff "${plain_diff[@]}" "$mb" "${only[@]}" > "$out/$name.diff"
@@ -254,18 +268,34 @@ chain() { git -C "$repo" rev-list --reverse --first-parent --parents "$mb..HEAD"
 # the same patch at another hash (a rebase, a cherry-pick, a squash of a reviewed state) has the same id
 patch_id() { git -C "$repo" diff-tree -p -U0 --binary --no-renames --no-ext-diff --no-textconv "$@" "${only[@]}" 2>/dev/null | git patch-id --stable | cut -d' ' -f1; }
 
+# one id for the commit of a repo inside this one and for what is not committed there. --git-dir keeps git from the
+# repo around a plain folder
+inner_state() {
+  local inner=(git --no-optional-locks --git-dir="$1/.git" --work-tree="$1")
+  { "${inner[@]}" rev-parse -q --verify HEAD
+    "${inner[@]}" status --porcelain -uall
+    "${inner[@]}" ls-files -z --others --exclude-standard | (cd "$1" && xargs -0 cksum)
+    "${inner[@]}" diff "${plain_diff[@]}" HEAD; } 2>/dev/null | git hash-object --stdin
+}
+
 # the files that differ from HEAD and are not committed, new ones included, as "<blob><tab><blob in HEAD><tab><path>";
 # the zero blob is a file that is not there. Nothing is written into the repo; one run reads each repo once.
+# A symlink to no regular file goes to <repo>.links alone, in the same form: it is no code for a review round. For the
+# outside review, a repo inside this one and a submodule go there too, each with its inner_state. The other modes do not
+# look into them: that is slow for a large submodule, and pending runs on every call of the skill.
 dirty() {
-  local head p
+  local head p submodules=dirty
+  case "$mode" in outside|traces) submodules=none ;; esac
   if [ ! -f "$tmp/$name.dirty" ]; then
-    { git -C "$repo" -c core.quotePath=false diff --raw --no-abbrev --no-renames --ignore-submodules=dirty HEAD "${only[@]}" 2>/dev/null |
+    { git -C "$repo" -c core.quotePath=false -c status.showUntrackedFiles=all diff --raw --no-abbrev --no-renames --ignore-submodules="$submodules" HEAD "${only[@]}" 2>/dev/null |
         awk -F'\t' '{ split($1, m, " "); print m[3] "\t" $2 }'
-      untracked | sed "s/^/$zero$tab/"; } | sort -u > "$tmp/dirty.all"
-    : > "$tmp/dirty.have"; : > "$tmp/dirty.gone"
+      others | sed "s/^/$zero$tab/"; } | sort -u > "$tmp/dirty.all"
+    : > "$tmp/dirty.have"; : > "$tmp/dirty.gone"; : > "$tmp/$name.links"
     while IFS="$tab" read -r head p; do
       if [ -f "$repo/$p" ]; then printf '%s\t%s\n' "$head" "$p" >> "$tmp/dirty.have"
-      elif [ ! -e "$repo/$p" ] && [ ! -L "$repo/$p" ]; then printf '%s\t%s\t%s\n' "$zero" "$head" "$p" >> "$tmp/dirty.gone"
+      elif [ -L "$repo/$p" ]; then printf '%s\t%s\t%s\n' "$(readlink "$repo/$p" | git hash-object --stdin)" "$head" "$p" >> "$tmp/$name.links"
+      elif [ ! -e "$repo/$p" ]; then printf '%s\t%s\t%s\n' "$zero" "$head" "$p" >> "$tmp/dirty.gone"
+      elif [ "$submodules" = none ]; then printf '%s\t%s\t%s\n' "$(inner_state "$repo/$p")" "$head" "$p" >> "$tmp/$name.links"
       fi
     done < "$tmp/dirty.all"
     { cat "$tmp/dirty.gone"
@@ -354,6 +384,60 @@ summary() {
       if (u) s = s (s == "" ? "" : ", ") u " uncommitted file" (u > 1 ? "s" : "")
       print s }' "$tmp/$name.units"
 }
+
+# the earlier rounds' findings, one line each, a carried copy left out; a line ends with what triage needs to carry
+# the row: its verdict and route, its round and number, its decision
+known_findings() {
+  [ -f "$out/triage.md" ] || return 0
+  awk "$rowlib"'
+    /^## [0-9]/ { heading($0); next }
+    /^\|[ ]*[0-9]+[ ]*\|/ {
+      if (cells($0) < 7 || c[8] ~ /^carried/) next
+      printf "- %s — %s [%s %s, r%d #%s, %s]\n", c[2], cut(c[4], 180), c[5], c[6], round, c[1], (c[7] == "" ? "no decision" : c[7])
+    }' "$out/triage.md" > "$out/known.md"
+  echo "known findings: $(wc -l < "$out/known.md" | tr -d ' ') -> review/known.md"
+}
+
+snapshot_all() {
+  for rel in "$@"; do
+    at_repo
+    printf 'head\t%s\t%s\t%s\n' "$rel" "$(branch_of "$repo")" "$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)"
+    { dirty; cat "$tmp/$name.links"; } | REL="$rel" awk '{ print "file\t" ENVIRON["REL"] "\t" $0 }'
+  done
+}
+
+# what differs from outside.next now. A command can switch a repo to another branch. That repo is then no repo: line
+# of the State block. So the repos of outside.next are compared too
+differences() {
+  local repos=("$@") known
+  while IFS= read -r rel; do
+    for known in "$@"; do [ "$known" = "$rel" ] && continue 2; done
+    repos+=("$rel")
+  done < <(awk -F'\t' '$1 == "head" { print $2 }' "$out/outside.next")
+  snapshot_all "${repos[@]}" > "$tmp/now"
+  awk -F'\t' '
+    function or_none(v) { return v == "" ? "none" : v }
+    $1 == "round" { next }
+    $1 == "head" && NR == FNR { branch[$2] = $3; head[$2] = $4; next }
+    $1 == "head" {
+      if ($3 != branch[$2]) printf "%s: the branch was %s, is %s\n", $2, or_none(branch[$2]), or_none($3)
+      if ($4 != head[$2]) printf "%s: HEAD was %s, is %s\n", $2, or_none(head[$2]), or_none($4)
+      next
+    }
+    { path = ($2 == "." ? "" : $2 "/") $5 }
+    NR == FNR { blob[path] = $3; next }
+    { still[path] = 1 }
+    !(path in blob) { print ($4 ~ /^0+$/ ? "new: " : "changed: ") path; next }
+    blob[path] != $3 { print "changed: " path }
+    END { for (path in blob) if (!(path in still)) print "gone, or as in HEAD again: " path }' "$out/outside.next" "$tmp/now"
+}
+
+if [ "$mode" = traces ]; then
+  [ -f "$out/outside.next" ] || { echo "traces: no review/outside.next, the outside step has not started"; exit 0; }
+  differences "$@" > "$tmp/differences"
+  if [ -s "$tmp/differences" ]; then cat "$tmp/differences"; else echo "traces: none"; fi
+  exit 0
+fi
 
 if [ "$mode" = pending ]; then
   code=0 only_tests=0
@@ -450,6 +534,51 @@ write_next() {
 }
 
 round=$(( $(grep -cE '^## [0-9]{4}-' "$out/triage.md" 2>/dev/null) + 1 ))
+
+if [ "$mode" = outside ]; then
+  # a stop between the heading and done leaves outside.next. A review round after the start gives the heading a higher
+  # number than the start has
+  closed=$(awk -F'\t' '
+    NR == FNR { if ($1 == "round") start = $2; next }
+    start && /^## [0-9]/ && match($0, /\(round [0-9]+, outside\)/) && substr($0, RSTART + 7) + 0 >= start { heading = $0 }
+    END { print heading }' "$out/outside.next" "$out/triage.md" 2>/dev/null)
+  [ -z "$closed" ] || { echo "outside: this start is closed, triage.md has its heading: $closed"; exit 0; }
+  failed=
+  : > "$tmp/change"; : > "$tmp/differences"
+  for rel in "$@"; do
+    open_repo || { failed=1; continue; }
+    dirty > "$tmp/open"
+    [ ! -s "$tmp/open" ] && git -C "$repo" diff --quiet "$mb" HEAD "${only[@]}" 2>/dev/null && continue
+    { printf '%s: %s\n  commits: %s...%s\n' "$rel" "$repo" "$mb" "$(git -C "$repo" rev-parse HEAD)"
+      awk -F'\t' '{ print "  not committed, " ($2 ~ /^0+$/ ? "new: " : "changed: ") $3 }' "$tmp/open"; } >> "$tmp/change"
+  done
+  [ -z "$failed" ] || { echo "outside: not started, a repo has no merge base"; exit 0; }
+  reports=(outside-errors.md outside-code-review.md)
+  if [ ! -s "$tmp/change" ]; then
+    (cd "$out" && rm -f "${reports[@]}" outside.next)
+    echo "outside: round $round, nothing changed against the base"; exit 0
+  fi
+  state=
+  if [ -f "$out/outside.next" ]; then
+    differences "$@" > "$tmp/differences"
+    state=" goes on, the code did not change"
+    [ ! -s "$tmp/differences" ] || state=" starts again, the code changed after its start:"
+  fi
+  if [ -z "$state" ] || [ -s "$tmp/differences" ]; then
+    # the old reports go first: a stop between the two leaves no report that the new start would take as its own
+    (cd "$out" && rm -f "${reports[@]}")
+    { printf 'round\t%s\n' "$round"; snapshot_all "$@"; } > "$out/outside.next"
+  fi
+  echo "outside: round $round$state"
+  sed 's/^/  /' "$tmp/differences"
+  cat "$tmp/change"
+  known_findings
+  left=
+  for f in "${reports[@]}"; do [ -s "$out/$f" ] || left="$left $f"; done
+  echo "reports to write:${left:- none}"
+  exit 0
+fi
+
 full=0 delta=0 units=0 known=0 failed=
 : > "$tmp/notes"
 for rel in "$@"; do
@@ -490,16 +619,6 @@ if [ "$kind" = delta ]; then awk -F'\t' '{ print $1 ($2 == "" ? "" : " -> " $2) 
 else cut -f1 "$tmp/notes"; rm -f "$out"/*.delta.diff
 fi
 
-# the earlier rounds' findings, one line each, a carried copy left out; a line ends with what triage needs to carry
-# the row: its verdict and route, its round and number, its decision
-if [ -f "$out/triage.md" ]; then
-  awk "$rowlib"'
-    /^## [0-9]/ { heading($0); next }
-    /^\|[ ]*[0-9]+[ ]*\|/ {
-      if (cells($0) < 7 || c[8] ~ /^carried/) next
-      printf "- %s — %s [%s %s, r%d #%s, %s]\n", c[2], cut(c[4], 180), c[5], c[6], round, c[1], (c[7] == "" ? "no decision" : c[7])
-    }' "$out/triage.md" > "$out/known.md"
-  echo "known findings: $(wc -l < "$out/known.md" | tr -d ' ') -> review/known.md"
-fi
+known_findings
 echo "round $round: $kind ($why)"
 exit 0

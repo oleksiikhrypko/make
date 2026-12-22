@@ -23,7 +23,7 @@ One option, set with `/plugin configure make@ai`: `worktree_root`, the folder th
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
-It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`.
+It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin needs `python3`.
 
 Optional: a language server for the repo's language. Three reviewers of the `review` step ask Claude Code's `LSP` tool who uses a changed name and where a call leads; it answers when a language-server plugin (`gopls-lsp`, `pyright-lsp`, `typescript-lsp` and others in the official marketplace) is enabled and its server is on `PATH`. Without one they search the code.
 
@@ -37,6 +37,7 @@ Optional: a language server for the repo's language. Three reviewers of the `rev
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
 | `review` | Fetches the base branch; reviewers find and judge; no code changes | — |
 | `fix` | Your decision; then all `low` findings of the review in one session, or one other finding; for each: a failing test, the fix, a commit | Your decision |
+| `outside` | One time, after the last clean review round: two commands of other plugins look for silent failures and bugs in the finished change; each finding is checked at the code and goes to `fix` | — |
 | `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build | By hand: one question at its start |
 | `record` | The outcome and the PR description, on the final history | — |
 | `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always asks |
@@ -52,11 +53,27 @@ What you write after the command is input for the step (`/make:task 1: A, 2: def
 
 A step that waits for you writes its questions to `context/<task>/questions.md`. You can end the session and answer later, for example after `/make:show`: `/make:task 2 later`.
 
+When a change has a UI and the session has no screenshot tool, `proof` offers to install `playwright` or `chrome-devtools-mcp`.
+
+## The outside review
+
+After the last clean review round and before `finish`, the `outside` step runs one time for a task. It runs two commands of other plugins at the same time:
+- `/pr-review-toolkit:review-pr errors` looks for silent failures;
+- the built-in `/code-review xhigh` looks for bugs.
+
+make checks each finding at the code, as in a review round. On the two real changes of a trial, the two commands took 11 and 18 minutes.
+
+The first command needs the plugin `pr-review-toolkit`. When it is not installed, `start` offers to install it. A no holds for this task. Without the plugin, the step runs `/code-review` alone, and its report says `not checked: silent failures`.
+
+`/make:task without outside review` drops the step. `/make:task without review` drops the review rounds and this step. `/make:task run the outside review again` runs it again.
+
+Use the permission mode `auto` for this step. In `default` and `acceptEdits`, the commands ask for approval, and an auto run waits there.
+
 ## Auto mode
 
-When spec ends, it sends you to a new session, so that the run does not start in the context that spec filled. There, the first `/make:task` asks: auto mode or by hand, the set of values, the review round limit, and who answers the questions of the steps. On auto mode, that session runs plan, build, review, fix, finish and record. On by hand, it runs plan. Each step runs as a subagent with its own model and effort. finish runs on the values of record. The session stops only when a step needs you: a question, a decision, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
+When spec ends, it sends you to a new session, so that the run does not start in the context that spec filled. There, the first `/make:task` asks: auto mode or by hand, the set of values, the review round limit, and who answers the questions of the steps. On auto mode, that session runs plan, build, review, fix, outside, finish and record. On by hand, it runs plan. Each step runs as a subagent with its own model and effort. outside runs on the values of review. finish runs on the values of record. The session stops only when a step needs you: a question, a decision, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
 
-In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question:
+In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question, and those of the outside review:
 - it fixes the `patch` and `plan` findings;
 - it sets the `defer` findings to later;
 - it decides the `intent` findings itself.
@@ -88,17 +105,17 @@ review_rounds: 4
 decide: ask
 ```
 
-The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. With a different value, the call stops before the step and names the value.
+The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. After the outside review, the count starts again from zero. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. With a different value, the call stops before the step and names the value.
 
 The run stops:
 - after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
 - at a step that auto mode does not run: spec, pr, pr-check, proof and comments run by hand;
-- before each review round after the `review_rounds` limit: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop;
+- before each review round after the `review_rounds` limit: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop. No more review also drops the outside review, when it did not run yet;
 - when a step fails two times, when a review step leaves its round unfinished, when a fix step leaves as many open findings as before, or when no step is left.
 
-To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix, finish or record.
+To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix, outside, finish or record.
 
-It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers.
+It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers. After the outside review, the count starts again, so a run can have up to two times that number with no question.
 
 This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 
@@ -147,7 +164,7 @@ A PR from a fork, and a PR whose target already holds its head, stop with a reas
 
 ## Status
 
-The scripts pass `tests/scripts.sh`. The flow as a whole has not been run on a real task yet.
+The scripts pass `tests/scripts.sh`. The flow is in use on real tasks.
 
 ## License
 

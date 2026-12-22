@@ -94,6 +94,7 @@ kind=$(lower "$(field Kind "$tf" | awk '{print $1}')")
 case "$kind" in bug|feature) ;; *) kind=feature ;; esac
 base=$(field Base "$tf" | awk '{print $1}')
 project=$(field Project "$tf")
+plugins=$(field Plugins "$tf")
 echo "task=$task"
 echo "ctx=$rel_ctx"
 echo "kind: $kind"
@@ -101,6 +102,7 @@ echo "task file: $rel_ctx/task.md"
 [ -z "$branch" ] || echo "branch: $branch"
 [ -z "$base" ] || echo "base: $base"
 [ -z "$project" ] || echo "project folder: $project"
+[ -z "$plugins" ] || echo "plugins: $plugins"
 others=$(printf '%s' "$tasks" | awk -F'\t' -v t="$task" '$1 != t {print $1}' | paste -sd, - | sed 's/,/, /g')
 [ -z "$others" ] || echo "other tasks: $others"
 
@@ -177,11 +179,15 @@ if [ -n "$gomod" ] && command -v go >/dev/null 2>&1; then
 fi
 
 # log.md: "- <date> <time> <key>: <text>"; a step writes "started" first and "done — <outcome>" last, so a step whose
-# newest line is "started" died (or still runs in another session); "next" and "skip" lines are the user's redirections;
+# newest line is "started" died (or still runs in another session); "next" and "skip" lines are the user's redirections,
+# and a "skip" of the step that a "next" line names clears that line; a "skip" of review also drops review full and outside;
+# outside runs between two steps, so its "next" line keeps the step of an earlier "next" line for after it;
 # an "asks: <step>" line is a step that waits for the user's answers, until a newer "started" or "done" line of any step
 # or a "skip" of that step
 log="$ctx/log.md"
 logfacts=$(awk '
+  function settles(by, s) { return by == s || (by == "review" && s == "review full") }
+  function back() { nstep = kept; nwhy = kwhy; nts = kts; kept = "" }
   { k = $0; sub(/^- /, "", k)
     if (k !~ /^[0-9-]+ [0-9:]+ /) next
     ts = substr(k, 1, 16); k = substr(k, 18)
@@ -192,18 +198,27 @@ logfacts=$(awk '
       step = text; sub(/ — .*$/, "", step)
       why = ""; j = index(text, " — ")
       if (j) { why = substr(text, j); sub(/^ — /, "", why) }
-      if (key == "next") { nstep = step; nwhy = why; nts = ts } else { skip[step] = why " (" ts ")" }
+      if (key == "next") {
+        if (step != "outside") kept = ""
+        else if (nstep != "outside") { kept = nstep; kwhy = nwhy; kts = nts }
+        nstep = step; nwhy = why; nts = ts
+        next
+      }
+      skip[step] = why " (" ts ")"
       split(last, w, "|")
-      if (key == "skip" && w[4] == 1 && (step == w[1] || (w[1] == "review" && step == "review full"))) last = ""
+      if (w[4] == 1 && (step == w[1] || (w[1] == "review" && step == "review full"))) last = ""
+      if (settles(step, kept)) kept = ""
+      if (settles(step, nstep) || (step == "review" && nstep == "outside")) back()
       next
     }
     if (key == "asks") { last = text "|" ts "|0|1"; next }
-    if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|finish|proof|record|pr|pr-check|comments)$/) next
+    if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|outside|finish|proof|record|pr|pr-check|comments)$/) next
     started = (text ~ /^started/)
     last = key "|" ts "|" started "|0"
     # a finish that runs again after its skip and stops can leave a squash with no base taken in, so it must stay next
     if (started) { if (key == "finish") delete skip["finish"]; next }
-    if (key == nstep || (key == "review" && nstep == "review full")) nstep = ""
+    if (settles(key, kept)) kept = ""
+    if (settles(key, nstep)) back()
     if (key in skip) delete skip[key]
     if (key == "review" && text ~ /full/) delete skip["review full"]
     if (key == "finish") finished = 1
@@ -299,14 +314,17 @@ else
   open=$(awk '/^## Phase [0-9]+/ {split($0, w, /[ :]+/); p = w[3]} /^- \[ \] T[0-9]/ {if (p != "") {print p; exit}}' "$ctx/tasks.md")
   # review rounds from triage.md's headings ("(round 3, delta)"); a comments round ("(round 4, pr 12)") is the
   # reviewers' pass, a finish round ("(round 5, finish)") is the failed checks of finish and a proof round
-  # ("(round 6, proof)") is the failed requirements of a proof run, none of them over the code
-  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, ((pr|mr) [0-9]+|finish|proof)\)/) next
+  # ("(round 6, proof)") is the failed requirements of a proof run, none of them over the code; an outside round
+  # ("(round 7, outside)") is the commands of other plugins, and the count for the round limit starts again after it
+  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, outside\)/) { o = 1; s = 0; next }
+                              if ($0 ~ /\(round [0-9]+, ((pr|mr) [0-9]+|finish|proof)\)/) next
+                              s++
                               if ($0 ~ /delta\)/) { d++; last = "delta" } else { f++; last = "full" } }
-                END { printf "%d %d %s", f, d, last }' "$ctx/review/triage.md" 2>/dev/null)
+                END { printf "%d %d %d %d %s", f, d, s, o, last }' "$ctx/review/triage.md" 2>/dev/null)
   set -- $rounds
-  reviews=$(( ${1:-0} + ${2:-0} ))
+  reviews=${3:-0} outside=${4:-0}
   # rows decided "fix now" and not marked fixed yet, and kept rows the user has not decided
-  todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|finish|proof|(pr|mr) [0-9]+)\)/); next }
+  todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|outside|finish|proof|(pr|mr) [0-9]+)\)/); next }
               cur && /^\|[ ]*[0-9]+[ ]*\|/ {
                 line = $0; gsub(/\\\|/, "\001", line); n = split(line, c, "|")
                 if (n < 9) next
@@ -337,9 +355,10 @@ else
     "$here/review.sh" rows "$ctx" 2>/dev/null | awk 'NR <= 12 { print "  " $0 } END { if (NR > 12) print "  and " NR - 12 " more: review.sh rows" }'
     next=fix
   elif ! skipped review && review_stale; then echo "review: stale, $stale"; next=review
-  elif ! skipped review && ! skipped "review full" && [ "$3" = delta ] && [ "$1" = 1 ]; then
+  elif ! skipped review && ! skipped "review full" && [ "$5" = delta ] && [ "$1" = 1 ]; then
     echo "review: $2 delta round(s) since the only full one: a closing full pass is next"
     next="review full"
+  elif ! skipped review && ! skipped outside && [ "${outside:-0}" = 0 ] && ! has record.md && [ -z "$finished$prstate" ]; then next=outside
   elif ! skipped finish && { { ! has record.md && [ -z "$finished" ]; } ||
        { [ -n "$finished" ] && [ "$fresh" -gt 0 ] && [ "$prstate" != merged ] && [ "$prstate" != closed ]; }; }; then next=finish
   elif ! has record.md && ! skipped record; then next=record
@@ -388,15 +407,17 @@ if [ "$(option auto "$ctx")" = true ]; then
   echo "auto: on (${steps#, }, review rounds ${limit:-none}$flag)"
   for b in "${bad[@]}"; do echo "auto: stop: options has a bad value: $b"; done
   case "$next" in
-    plan|"build "*|review|"review full"|fix|finish|record|"none: "*) ;;
-    *) echo "auto: stop: $next runs by hand; auto mode runs plan, build, review, fix, finish and record" ;;
+    plan|"build "*|review|"review full"|fix|outside|finish|record|"none: "*) ;;
+    *) echo "auto: stop: $next runs by hand; auto mode runs plan, build, review, fix, outside, finish and record" ;;
   esac
   # a started round is one the user already agreed to
   if [ -n "$valid" ] && [ "${reviews:-0}" -ge "$limit" ] && ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1 &&
      case "$next" in review|"review full") true ;; *) false ;; esac; then
-    echo "auto: ask: $reviews review rounds ran, and auto mode runs $limit without a question; ask the user before one more"
+    after=
+    [ "${outside:-0}" = 0 ] || after=" after the outside review"
+    echo "auto: ask: $reviews review rounds ran$after, and auto mode runs $limit without a question; ask the user before one more"
     awk '/^## [0-9]/ { cur = 0
-                       if (match($0, /\(round [0-9]+, (full|delta)\)/)) { cur = ++k; name[k] = substr($0, RSTART + 1, RLENGTH - 2) }
+                       if (match($0, /\(round [0-9]+, (full|delta|outside)\)/)) { cur = ++k; name[k] = substr($0, RSTART + 1, RLENGTH - 2) }
                        next }
          cur && /^\|[ ]*[0-9]+[ ]*\|/ {
            line = $0; gsub(/\\\|/, "\001", line); n = split(line, c, "|")

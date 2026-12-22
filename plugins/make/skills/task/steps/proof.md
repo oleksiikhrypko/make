@@ -4,7 +4,7 @@ Prove the change on a real run of the project, or list the earlier runs. proof r
 
 Each run is a folder, `<ctx>/proofs/<YYYY-MM-DD_HH-MM-SS>/`, with `summary.md` and `data/` (rule 12). Stages and the files that close each: 3 `<ctx>/questions.md`; 4 the run folder and its `data/` files; 5 `<ctx>/proofs/<YYYY-MM-DD_HH-MM-SS>/summary.md`; 6 the rows in `<ctx>/review/triage.md`. Stages 1 and 2 write no file.
 
-A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16). On `asks: proof`, the note is the answer to stage 3: go on at stage 4 with the recipe of questions.md. On `interrupted: proof`, the newest run folder with no summary.md stays as it is. Start again at stage 2, with a new question.
+A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16). On `asks: proof`, the note is the answer to stage 3: go on at stage 4 with the recipe of questions.md. When questions.md says that the run waits for a tool, look for the tool first. With the tool, go on at stage 4. Without it, ask again: offer the run without screenshots, and no install. On `interrupted: proof`, the newest run folder with no summary.md stays as it is. Start again at stage 2, with a new question.
 
 **The lookup.** Words that only ask about earlier runs (`when did proof last run`): run `<scripts>/proofs.sh "<ctx>"`, show its lines as they are, and stop.
 
@@ -27,11 +27,21 @@ The lookup and the stops of stage 1 make no rename, no log line and no file.
    A recipe with a control run gets one. For example, a note can tell you to run the released version and the new version on the same input, and to compare the output.
 
    Do not use the full test suite of the project as a proof. Pick the requirements of spec.md that the run can show, each with the value that the run must show.
+
+   **A screenshot tool.** When the change has a UI, look for a tool that takes screenshots, in the tool list and with ToolSearch (`take_screenshot`). Examples are `mcp__plugin_playwright_playwright__browser_take_screenshot` and `mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_screenshot`. With such a tool, offer nothing. With none, run `<scripts>/plugin.sh state playwright chrome-devtools-mcp`. The question of stage 3 then also offers one of the two plugins:
+   - When one of them is `on`, the question says that the plugin is on and gives this session no tool, and it offers no install.
+   - With `not checked:`, or with a no for these plugins in the `plugins:` line, offer no install. The question gives the reason.
+   - `playwright` needs node 20 or newer and a browser. `chrome-devtools-mcp` needs Chrome and node `^20.19.0 || ^22.12.0 || >=23`. Say so in the question.
+   - The install is for all projects of the user. Show the command: `claude plugin install <plugin>@claude-plugins-official`. With a `catalog:` line, also show `claude plugin marketplace add anthropics/claude-plugins-official`: one yes covers both. For `off`, show `claude plugin enable <plugin>@claude-plugins-official` in place of the install.
 3. **One question.** Show the recipe and its source, the commands and the environment. Also show what the run touches and the requirements of spec.md that the run checks. What the run touches: files, databases, shared environments and remote services. Write the question to questions.md first, with the recipe, and run `<scripts>/step.sh asks "<ctx>" proof` (rule 16). Ask once.
 
    On no, make no run folder and no row. Run `<scripts>/step.sh done "<ctx>" proof "not run: the user said no"`, and stop.
 
    The yes covers only the commands that the question showed. A command that the question did not show needs a new question (rule 4).
+
+   The answer on a plugin of stage 2, when the user wants the run:
+   - On yes to a plugin, run `<scripts>/plugin.sh add <plugin>`. Write to questions.md that the run waits for a session with the tool. Then run `<scripts>/step.sh asks "<ctx>" proof` again. Then stop. Say that a new session or `/reload-plugins` gives the tool. With `FAILED`, put the error text into the report, and go on as after a no. The entry is then `<plugin>: install failed (<date>)`.
+   - On no to the plugin, write `playwright, chrome-devtools-mcp: no (<date>)` to the `**Plugins**` line of task.md, and do the run. With no such line, add `- **Plugins**: <the entry>` before `**Created**`. With an entry on it, add `; ` and the new entry at its end.
 4. **The run.** Make the run folder:
 
    ```bash
@@ -43,7 +53,7 @@ The lookup and the stops of stage 1 make no rename, no log line and no file.
    Keep the stamp: a shell variable does not survive to the next Bash call (rule 5).
    - For each repo, write down `git -C <repo> rev-parse --short HEAD` and `git -C <repo> status --porcelain`, for the summary.
    - Run each command of the recipe, the control run too, with its output in `data/<n>-<a short name>.log`, for example `data/1-build.log`.
-   - When the change has a UI and the session has a screenshot tool, use that tool. For each requirement that the UI shows, save a screenshot to `data/`.
+   - When the change has a UI and the session has a screenshot tool, use that tool. For each requirement that the UI shows, save a screenshot to `data/`. Without a screenshot tool, summary.md names each requirement that the UI shows and that has no screenshot.
    - For each requirement, write down the value that the run showed, with the data file that holds it.
 
    A run that cannot start (VPN off, docker down) ends as `not run` with the reason, and gives no row.

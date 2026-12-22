@@ -165,6 +165,8 @@ out=$("$S/review.sh" rows "$C" r1 1); check "row whole" "claim: zero is special-
 out=$("$S/review.sh" decide "$C" "fix now" r1 1); check "decide" "r1 #1 [fix now]"
 out=$("$S/resolve.sh" "$F"); check "fix now counted" "1 finding(s) decided fix now"
 out=$("$S/review.sh" decide "$C" "did not hold 2026-11-24: TestAdd fails after the change" r1 1); check "decide: a failed proof" "r1 #1 [did not hold 2026-11-24: TestAdd fails after the change]"
+out=$("$S/resolve.sh" "$F"); check "the last row is closed, the outside review is next" "next: outside"
+printf '\n## 2026-11-19 10:30 (round 2, outside)\nreviewers: review-pr errors 0, code-review xhigh 0\ncommits: the whole change\n' >> "$C/review/triage.md"
 out=$("$S/resolve.sh" "$F"); check "a failed proof closes its row" "next: finish"
 out=$("$S/review.sh" rows "$C"); check_not "a failed proof: rows leaves out its row" "r1 #1"
 "$S/review.sh" decide "$C" "fixed 2026-11-19 abc1234" r1 1 >/dev/null
@@ -174,8 +176,8 @@ printf 'package calc\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n\nfunc Sub(
 (cd "$F" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" wip "$F" T-1 "fix r1 #1" app app/calc.go >/dev/null)
 out=$("$S/resolve.sh" "$F"); check "review stale" "review: stale, not reviewed yet: app: 1 commit"; check "next review again" "next: review"
 check "review stale: the commit's subject" "T-1: wip fix r1 #1)"
-out=$("$S/review.sh" round "$F" "$C" auto - app); check "delta or full round" "round 2:"
-printf '\n## 2026-11-19 11:00 (round 2, delta)\nreviewers: simplicity not in this round, conventions not in this round, edge cases 0, verification gaps 0\ncommits: app x\n' >> "$C/review/triage.md"
+out=$("$S/review.sh" round "$F" "$C" auto - app); check "delta or full round" "round 3:"
+printf '\n## 2026-11-19 11:00 (round 3, delta)\nreviewers: simplicity not in this round, conventions not in this round, edge cases 0, verification gaps 0\ncommits: app x\n' >> "$C/review/triage.md"
 "$S/review.sh" done "$C"
 out=$("$S/resolve.sh" "$F"); check "closing full pass" "next: review full"
 "$S/step.sh" asks "$C" review >/dev/null
@@ -183,6 +185,7 @@ out=$("$S/resolve.sh" "$F"); check_line "asks: a waiting review keeps the closin
 sed -i.bak '/ asks: review$/d' "$C/log.md" && rm -f "$C/log.md.bak"
 "$S/step.sh" skip "$C" "review full" "the user: not needed" >/dev/null
 out=$("$S/resolve.sh" "$F"); check "skip line" "skip: review full — the user: not needed"; check "next finish after skip" "next: finish"
+check_not "a commit and a clean round do not bring the outside review back" "next: outside"
 "$S/step.sh" skip "$C" finish "the user: no finish" >/dev/null
 out=$("$S/resolve.sh" "$F"); check "skip finish" "next: record"
 
@@ -478,6 +481,8 @@ check_not "finish: no wip commit, no stop" "NOT SQUASHED"
 echo '// a' >> steps.go && fin wip "$FN" T-14 "build 1" . steps.go >/dev/null
 echo '// b' >> steps.go && fin wip "$FN" T-14 "build 2" . steps.go >/dev/null
 fin_round auto 1
+out=$("$S/resolve.sh" "$FN"); check_line "finish: the outside review comes first" "next: outside"
+printf '\n## 2026-12-12 12:00 (round 2, outside)\n' >> "$FC/review/triage.md"
 out=$("$S/resolve.sh" "$FN"); check_line "finish: after the review" "next: finish"
 echo '# T-14: record' > "$FC/record.md"
 "$S/step.sh" skip "$FC" pr "the user: no PR" >/dev/null
@@ -516,7 +521,7 @@ g push -q origin T-14 2>/dev/null
 echo '// c' >> steps.go && fin wip "$FN" T-14 "fix r1 #1" . steps.go >/dev/null
 echo '// d' >> steps.go && fin wip "$FN" T-14 "fix r1 #2" . steps.go >/dev/null
 out=$("$S/resolve.sh" "$FN"); check_line "finish: a new commit is reviewed" "next: review"
-fin_round full 2
+fin_round full 3
 out=$("$S/resolve.sh" "$FN"); check_line "finish: a wip commit after finish brings it back" "next: finish"
 check_line "resolve: no squash count when finish can squash all wip commits" "  wip commits: 2"
 printf 'package conf\n\nconst FromMain = 5\n' > "$T/mate/main5.go"
@@ -558,12 +563,12 @@ printf 'package conf\n\nconst FromMain = 6\n' > "$T/mate/main6.go"
 mate g add main6.go; mate g commit -q -m "main: six"; mate g push -q origin main
 g fetch -q origin main && g merge -q --no-edit origin/main >/dev/null 2>&1
 echo '// g' >> steps.go && fin wip "$FN" T-14 "fix r2 #3" . steps.go >/dev/null
-fin_round full 3
+fin_round full 4
 out=$(fin squash "$FN" . "T-14: after the second merge"); check "finish: the squash stops at the newest merge" "squashing 1 commit(s)"
 "$S/step.sh" done "$FC" finish "squashed 1, merged" >/dev/null
 out=$("$S/resolve.sh" "$FN"); check_line "finish: a wip commit before a merge does not bring finish back" "next: record"
 # a merged or closed PR: a wip commit after finish does not bring finish back
-fin_round full 4
+fin_round full 5
 printf 'package conf\n' > steps_test.go && fin wip "$FN" T-14 "fix r3 #1" . steps_test.go >/dev/null
 "$S/step.sh" mark "$FC" . >/dev/null
 "$S/step.sh" done "$FC" record "recorded" >/dev/null
@@ -791,6 +796,21 @@ presets true 08
 out=$("$S/resolve.sh" "$A"); check "auto: review_rounds 08, 8 rounds ask" "auto: ask: 8 review rounds ran, and auto mode runs 08"
 presets true 09
 out=$("$S/resolve.sh" "$A"); check_not "auto: review_rounds 09, 8 rounds do not ask" "auto: ask:"
+cp "$T/triage.before" "$AC/review/triage.md"
+mv "$AC/review/ROOT.diff" "$T/ROOT.diff"
+presets true
+printf '\n## 2026-11-22 16:00 (round 6, outside)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check_line "auto: a round after the outside review, next" "next: review"
+check_not "auto: the limit starts again after the outside review" "auto: ask:"
+presets true 0
+out=$("$S/resolve.sh" "$A"); check "auto: limit 0 asks also after the outside review" "auto: ask: 0 review rounds ran after the outside review, and auto mode runs 0 without a question"
+presets true
+printf '\n## 2026-11-22 17:00 (round 7, delta)\n\n## 2026-11-22 18:00 (round 8, delta)\n\n## 2026-11-22 19:00 (round 9, delta)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check_not "auto: 3 rounds after the outside review do not ask" "auto: ask:"
+printf '\n## 2026-11-22 20:00 (round 10, delta)\n' >> "$AC/review/triage.md"
+out=$("$S/resolve.sh" "$A"); check "auto: 4 rounds after the outside review ask" "auto: ask: 4 review rounds ran after the outside review, and auto mode runs 4 without a question"
+check_line "auto: the list shows the outside review" "  round 6, outside: high 0, medium 0, low 0"
+mv "$T/ROOT.diff" "$AC/review/ROOT.diff"
 mv -f "$T/triage.before" "$AC/review/triage.md"
 presets true
 presets false
@@ -819,7 +839,7 @@ rm -f "$AC/options"
 "$S/step.sh" done "$AC" record "record written" >/dev/null
 [ ! -e "$AC/options" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: auto: done of record creates an options file"; }
 presets true
-printf '\n## 2026-11-22 15:00 (round 6, full)\n' >> "$AC/review/triage.md"
+printf '\n## 2026-11-22 15:00 (round 6, full)\n\n## 2026-11-22 15:30 (round 7, outside)\n' >> "$AC/review/triage.md"
 out=$("$S/resolve.sh" "$A"); check "auto: a last full round, next" "next: finish"
 check_not "auto: finish does not stop" "auto: stop:"
 "$S/step.sh" done "$AC" finish "squashed, nothing to rebase" >/dev/null
@@ -882,6 +902,12 @@ printf "$low_head"'| 1 | a.sh:1 (a) | edge cases | x | medium | patch |  | a.sh:
 cp "$LC/review/triage.md" "$T/triage.before"
 out=$("$S/review.sh" low "$LC"); check_line "low: no low row" "low: no low row of a review round without a decision"
 cmp -s "$LC/review/triage.md" "$T/triage.before" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: low: a call with no low row changes triage.md"; }
+printf "$low_head" | sed 's/(round 1, full)/(round 1, outside)/' > "$LC/review/triage.md"
+printf '| 1 | a.sh:1 (a) | review-pr errors | x | low | patch |  | a.sh:1 | y |\n| 2 | a.sh:2 (b) | review-pr errors | x | low | plan |  | a.sh:2 | y |\n| 3 | a.sh:3 (c) | code-review xhigh | x | low | defer |  | a.sh:3 |  |\n| 4 | a.sh:4 (d) | code-review xhigh | x | low | intent |  | a.sh:4 |  |\n' >> "$LC/review/triage.md"
+out=$("$S/review.sh" low "$LC"); check "low: an outside patch row is fix now" "r1 #1 [fix now] low, patch"
+check "low: an outside plan row is fix now" "r1 #2 [fix now] low, plan"
+check "low: an outside defer row is later" "r1 #3 [later] low, defer"
+check "low: an outside intent row is for the agent" "to decide: r1 #4 [no decision] low, intent"
 printf "$low_head"'| 1 | a.sh:1 (a) | simplicity | x | low | intent |  | a.sh:1 |  |\n' > "$LC/review/triage.md"
 cp "$LC/review/triage.md" "$T/triage.before"
 out=$("$S/review.sh" low "$LC"); check "low: only an intent row is for the agent" "to decide: r1 #1 [no decision] low, intent"
@@ -957,7 +983,7 @@ for s in plan fix record; do
 done
 "$S/step.sh" asks "$K" proof >/dev/null
 out=$("$S/resolve.sh" "$KW"); check_line "asks: auto, a waiting proof is next" "next: proof"
-check "asks: auto, proof runs by hand" "auto: stop: proof runs by hand; auto mode runs plan, build, review, fix, finish and record"
+check "asks: auto, proof runs by hand" "auto: stop: proof runs by hand; auto mode runs plan, build, review, fix, outside, finish and record"
 
 # a task of an earlier version: record.md and a PR, no finish line; it keeps its step, and a new record gives pr again
 OT="$T/old" OTC="$T/old/context/T-16"
@@ -969,6 +995,9 @@ printf '# Tasks\n\n## Phase 1: R1 old\n\n- [X] T001 [R1] test\n' > "$OTC/tasks.m
 : > "$OTC/review/ROOT.diff"
 printf '# Review triage\n\n## 2026-11-23 10:00 (round 1, full)\n' > "$OTC/review/triage.md"
 echo '# T-16: record' > "$OTC/record.md"
+sed 's/^- \*\*Branch.*/&\
+- **Plugins**: pr-review-toolkit: no (2026-12-22)/' "$OTC/task.md" > "$OTC/task.new" && mv "$OTC/task.new" "$OTC/task.md"
+out=$("$S/resolve.sh" "$OT"); check_line "a kept no" "plugins: pr-review-toolkit: no (2026-12-22)"
 "$S/step.sh" done "$OTC" pr "created #3 https://example.test/pr/3" >/dev/null
 out=$("$S/resolve.sh" "$OT"); check_line "old task: no finish line, next" "next: comments"
 "$S/step.sh" done "$OTC" record "updated" >/dev/null
@@ -1004,6 +1033,7 @@ printf '# Tasks\n\n## Phase 1: R1 threads\n\n- [X] T001 [R1] test\n' > "$OT3C/ta
 : > "$OT3C/review/ROOT.diff"
 printf '# Review triage\n\n## 2026-11-23 10:00 (round 1, full)\n' > "$OT3C/review/triage.md"
 echo '# T-18: record' > "$OT3C/record.md"
+out=$("$S/resolve.sh" "$OT3"); check_line "another task: its state" "task=T-18"; check_not "another task keeps no answer" "plugins:"
 "$S/step.sh" done "$OT3C" record "recorded" >/dev/null
 : > "$OT3C/review/pr-12.threads.md"
 "$S/step.sh" done "$OT3C" comments "round 2: pr 12" >/dev/null
@@ -1029,6 +1059,424 @@ printf '\n## 2026-12-21 15:30 (round 4, proof)\n\n| # | file:line (symbol) | rev
 out=$("$S/resolve.sh" "$OT2W"); check_line "a proof row is to fix" "next: fix"
 "$S/review.sh" decide "$OT2C" "leave" r4 1 >/dev/null
 out=$("$S/resolve.sh" "$OT2W"); check_line "a proof heading is no review round" "next: review full"
+printf '\n## 2026-12-21 16:30 (round 5, outside)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | a.sh:1 (t) | review-pr errors | the error is lost | high | patch | | a.sh:1 | fix t |\n' >> "$OT2C/review/triage.md"
+out=$("$S/resolve.sh" "$OT2W"); check_line "an outside row is to fix" "next: fix"
+"$S/review.sh" decide "$OT2C" "leave" r5 1 >/dev/null
+out=$("$S/resolve.sh" "$OT2W"); check_line "an outside heading is no review round" "next: review full"
+
+# the outside review: one time, after the last clean round and before finish; the user's words drop it and repeat it
+OSW="$T/outside-state" OS="$T/outside-state/context/T-22"
+mkdir -p "$OS/review"
+printf '# T-22: outside\n\n- **Kind**: feature\n- **Branch**: T-22\n' > "$OS/task.md"
+printf '# Spec: x\n**Status**: checked 2026-11-23\n' > "$OS/spec.md"
+echo '# Plan' > "$OS/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 outside\n\n- [X] T001 [R1] test\n' > "$OS/tasks.md"
+: > "$OS/review/ROOT.diff"
+printf '# Review triage\n\n## 2026-12-22 10:00 (round 1, full)\n' > "$OS/review/triage.md"
+drop_log() { sed -i.bak "/ $1/d" "$OS/log.md" && rm -f "$OS/log.md.bak"; }
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: after a clean round" "next: outside"
+outside_options() { printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus high\nrecord: opus medium\nreview_rounds: 4\n' > "$OS/options"; }
+outside_options
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: auto, next" "next: outside"
+check_not "outside: auto does not stop" "auto: stop:"
+check_not "outside: auto does not ask" "auto: ask:"
+out=$("$S/preview.sh" "$OSW" T-22)
+check_line "preview: run, the outside review has the values of review" "outside: opus xhigh (the values of review)"
+check_line "preview: run from outside, finish" "finish: opus medium (the values of record)"
+check_not "preview: run from outside, no review step" "review: opus xhigh"
+sed -i.bak 's/^review_rounds: 4$/review_rounds: 0/' "$OS/options" && rm -f "$OS/options.bak"
+out=$("$S/resolve.sh" "$OSW"); check "outside: auto, the limit 0" "review rounds 0"
+check_not "outside: auto does not ask at the limit 0" "auto: ask:"
+"$S/step.sh" next "$OS" review "the test" >/dev/null
+out=$("$S/preview.sh" "$OSW" T-22); check_line "preview: run, the outside review after a full round" "outside: opus xhigh (the values of review)"
+drop_log "next: review"
+rm -f "$OS/options"
+out=$("$S/preview.sh" "$OSW" T-22); check "preview: the outside row" "outside: one time, after the last clean review round"
+check_line "preview: outside, no stop" "stops for you: none"
+out=$("$S/step.sh" skip "$OS" outside "the user: without outside review" 2>&1); check_not "outside: skip takes the step" "not a step"
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: dropped" "next: finish"
+check "outside: the log has the words" "skip: outside — the user: without outside review"
+drop_log 'skip: outside — '
+"$S/step.sh" skip "$OS" review "the user: without review" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: dropped with the review" "next: finish"
+drop_log 'skip: review — '
+"$S/step.sh" skip "$OS" "review full" "the user: no closing pass" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a skip of review full keeps it" "next: outside"
+drop_log 'skip: review full — '
+for step in outside "review full"; do
+  "$S/step.sh" next "$OS" "$step" "the user: run it" >/dev/null
+  "$S/step.sh" skip "$OS" review "the user: without review" >/dev/null
+  out=$("$S/resolve.sh" "$OSW"); check_line "outside: a skip of review clears a next line of $step" "next: finish"
+  check_not "outside: no redirect to $step after a skip of review" "redirect:"
+  drop_log "next: $step — "; drop_log 'skip: review — '
+done
+"$S/step.sh" next "$OS" plan "the user: decision B" >/dev/null
+"$S/step.sh" skip "$OS" review "the user: without review" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a skip of review keeps a next line of another step" "next: plan"
+"$S/step.sh" next "$OS" outside "the user: run the outside review" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: the user's words after a skip of review" "next: outside"
+drop_log 'next: plan — '; drop_log 'next: outside — '; drop_log 'skip: review — '
+"$S/step.sh" started "$OS" outside >/dev/null 2>&1
+out=$("$S/resolve.sh" "$OSW"); check "outside: interrupted" "interrupted: outside was started at"
+check_line "outside: an interrupted stage stays next" "next: outside"
+out=$(cat "$OS/state.md"); check "outside: a row in state.md" "| outside |"
+printf '\n## 2026-12-22 11:00 (round 2, outside)\n' >> "$OS/review/triage.md"
+"$S/step.sh" done "$OS" outside "0 findings" >/dev/null 2>&1
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: one time" "next: finish"
+outside_options
+"$S/step.sh" next "$OS" review "the test" >/dev/null
+out=$("$S/preview.sh" "$OSW" T-22)
+check_line "preview: run, a review after the outside review" "review: opus xhigh"
+check_not "preview: run, no outside review after its heading" "outside: "
+drop_log "next: review"
+rm -f "$OS/options"
+"$S/step.sh" next "$OS" outside "the user: run the outside review again" >/dev/null 2>&1
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: again on the user's words" "next: outside"
+outside_options
+out=$("$S/preview.sh" "$OSW" T-22); check_line "preview: run, the outside review again" "outside: opus xhigh (the values of review)"
+rm -f "$OS/options"
+"$S/step.sh" skip "$OS" outside "the user: no" >/dev/null 2>&1
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a skip clears its next line" "next: finish"
+check_not "outside: no redirect after the skip" "redirect:"
+drop_log 'skip: outside — '; drop_log 'next: outside — '
+"$S/step.sh" next "$OS" outside "the user: run the outside review again" >/dev/null 2>&1
+"$S/step.sh" done "$OS" outside "0 findings" >/dev/null 2>&1
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: again, then finish" "next: finish"
+# the words that run the outside review keep an earlier change of course: it is next again after the stage
+plan_then_outside() {
+  drop_log 'next: '; drop_log 'skip: '
+  "$S/step.sh" next "$OS" plan "the user: decision B" >/dev/null
+  "$S/step.sh" next "$OS" outside "the user: run the outside review again" >/dev/null
+}
+plan_is_next() {
+  out=$("$S/resolve.sh" "$OSW"); check_line "outside: plan is next again after $1" "next: plan"
+  check "outside: plan keeps its reason after $1" "redirect: next is plan, not finish: the user: decision B"
+}
+plan_then_outside
+"$S/step.sh" started "$OS" outside >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: an interrupted stage goes before the kept step" "next: outside"
+"$S/step.sh" next "$OS" outside "the user: go on with the outside review" >/dev/null
+"$S/step.sh" done "$OS" outside "0 findings" >/dev/null
+plan_is_next "a done of outside"
+"$S/step.sh" done "$OS" plan "redone" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a done of plan clears it" "next: finish"
+for dropped in outside review; do
+  plan_then_outside
+  "$S/step.sh" skip "$OS" "$dropped" "the user: no" >/dev/null
+  plan_is_next "a skip of $dropped"
+done
+plan_then_outside
+"$S/step.sh" next "$OS" review "the user: one more round" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a newer change of course replaces both" "next: review"
+"$S/step.sh" done "$OS" review "clean" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a replaced step does not come back" "next: finish"
+plan_then_outside
+"$S/step.sh" done "$OS" plan "redone" >/dev/null
+"$S/step.sh" done "$OS" outside "0 findings" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a kept step that ended does not come back" "next: finish"
+drop_log 'next: '; drop_log 'skip: '
+"$S/step.sh" next "$OS" "review full" "the user: review it all" >/dev/null
+"$S/step.sh" next "$OS" outside "the user: run the outside review again" >/dev/null
+"$S/step.sh" skip "$OS" review "the user: without review" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a skip of review also drops a kept review full" "next: finish"
+drop_log 'next: '; drop_log 'skip: '
+# a task past finish, with a PR or with a record does not get the stage
+printf '# Review triage\n\n## 2026-12-22 10:00 (round 1, full)\n' > "$OS/review/triage.md"
+"$S/step.sh" done "$OS" finish "squashed" >/dev/null
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a task past finish" "next: record"
+drop_log 'finish: done — '
+: > "$OS/review/pr-9.threads.md"
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a task with a PR" "next: finish"
+rm -f "$OS/review/pr-9.threads.md"
+echo '# T-22: record' > "$OS/record.md"
+out=$("$S/resolve.sh" "$OSW"); check_line "outside: a task with a record" "next: pr"
+rm -f "$OS/record.md"
+
+# the outside review's material: the exact commits, paths and files of each repo, and what the commands left in them
+OW="$T/outside" OC="$T/outside/context/T-23"
+mkdir -p "$OC/review"
+for r in api web; do
+  git init -q --bare -b main "$T/o$r.git"
+  git clone -q "$T/o$r.git" "$OW/$r" 2>/dev/null
+  cd "$OW/$r" || exit 99
+  user_settings
+  printf 'package calc\n\nfunc Add(a, b int) int { return a + b }\n' > calc.go
+  g add calc.go && g commit -q -m init
+  printf 'package calc\n\nconst Base = 1\n' > base.go
+  g add base.go && g commit -q -m "main: base" && g push -q origin main 2>/dev/null && git remote set-head origin main >/dev/null
+  git switch -q -c T-23
+done
+git -C "$OW/api" branch -q -f main 'main~1'
+cd "$OW/api" || exit 99
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+  printf 'package calc\n\nconst Step = %s\n' "$i" > step.go && g add step.go && g commit -q -m "T-23: wip build $i"
+done
+printf 'package calc\n\nfunc Add(a, b int) int { return a + b + 0 }\n' > calc.go
+printf 'package calc\n\nconst Refund = 1\n' > refund.go
+cd "$OW/web" || exit 99
+for i in 1 2; do printf 'package calc\n\nconst Page = %s\n' "$i" > page.go && g add page.go && g commit -q -m "T-23: wip build $i"; done
+git clone -q "$T/oapi.git" "$T/omate" 2>/dev/null
+(cd "$T/omate" && printf 'package calc\n\nconst Foreign = 1\n' > foreign.go && g add foreign.go && g commit -q -m "main: foreign" && g push -q origin main) >/dev/null 2>&1
+cd "$T" || exit 99
+printf '# T-23: outside\n\n- **Kind**: feature\n- **Branch**: T-23\n' > "$OC/task.md"
+printf '# Review triage\n\n## 2026-12-22 10:00 (round 1, full)\nreviewers: simplicity 1\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | api/calc.go:3 (Add) | simplicity | the sum is odd | low | patch | leave | api/calc.go:3 | drop the zero |\n' > "$OC/review/triage.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+ab=$(git -C "$OW/api" merge-base HEAD origin/main) ah=$(git -C "$OW/api" rev-parse HEAD)
+wb=$(git -C "$OW/web" merge-base HEAD origin/main) wh=$(git -C "$OW/web" rev-parse HEAD)
+check_line "outside: the round" "outside: round 2"
+check_line "outside: api's absolute path" "api: $OW/api"
+check_line "outside: api's commits, from where the task's change starts" "  commits: $ab...$ah"
+check_line "outside: a changed file that is not committed" "  not committed, changed: calc.go"
+check_line "outside: a new file that is not committed" "  not committed, new: refund.go"
+check_line "outside: web's absolute path" "web: $OW/web"
+check_line "outside: web's commits" "  commits: $wb...$wh"
+check_line "outside: both reports are to write" "reports to write: outside-errors.md outside-code-review.md"
+out=$(git -C "$OW/api" log --no-show-signature --format=%s origin/main); check_line "outside: the base was fetched" "main: foreign"
+[ ! -e "$OC/review/api.diff" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside: a .diff file would hide the first review round"; }
+out=$(cat "$OC/review/known.md" 2>&1); check "outside: known.md has the last round" "api/calc.go:3 (Add) — the sum is odd [low patch, r1 #1, leave]"
+
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1); check_line "traces: none" "traces: none"
+rm "$OW/api/base.go"
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1); check_line "traces: a deleted file" "changed: api/base.go"
+git -C "$OW/api" checkout -q -- base.go
+echo 'No findings.' > "$OC/review/outside-errors.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+check_line "outside: goes on" "outside: round 2 goes on, the code did not change"
+check_line "outside: goes on, only the other report is to write" "reports to write: outside-code-review.md"
+echo '// more' >> "$OW/api/refund.go"
+echo 'probe' > "$OW/web/probe.js"
+pending=$("$S/review.sh" pending "$OW" "$OC" - web 2>&1)
+ln -s /tmp "$OW/web/node_modules"
+ln -s nowhere "$OW/web/broken"
+git init -q "$OW/web/sub"
+(cd "$OW/web/sub" && user_settings)
+(cd "$OW/api" && g commit -q -m "T-23: calc" calc.go)
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1)
+check "traces: a moved HEAD" "api: HEAD was $ah, is "
+check_line "traces: a changed file" "changed: api/refund.go"
+check_line "traces: a new file" "new: web/probe.js"
+check_line "traces: a new symlink to a folder" "new: web/node_modules"
+check_line "traces: a new broken symlink" "new: web/broken"
+check_line "traces: a new repo in a repo" "new: web/sub/"
+out=$("$S/review.sh" pending "$OW" "$OC" - web 2>&1)
+[ "$out" = "$pending" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: traces: a symlink or a repo in a repo is work for a review round: $out"; }
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1)
+check_line "traces: a file that is committed now" "gone, or as in HEAD again: api/calc.go"
+git -C "$OW/web" switch -q -c other
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1); check_line "traces: another branch" "web: the branch was T-23, is other"
+out=$("$S/review.sh" traces "$OW" "$OC" - api 2>&1); check_line "traces: a started repo that is not on the task's branch any more" "web: the branch was T-23, is other"
+git -C "$OW/web" switch -q T-23
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+check_line "outside: starts again" "outside: round 2 starts again, the code changed after its start:"
+check_line "outside: starts again, the difference" "  new: web/probe.js"
+check_line "outside: starts again, both reports are to write" "reports to write: outside-errors.md outside-code-review.md"
+[ ! -e "$OC/review/outside-errors.md" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside: a report on the code before the change is still there"; }
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1); check_line "outside: starts again, from the changed code" "traces: none"
+echo new > "$OW/web/sub/new.txt"
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1); check_line "traces: a new file in a repo in a repo" "changed: web/sub/"
+rm "$OW/web/sub/new.txt"
+ln -s nowhere "$OW/web/sub/broken"
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1); check_line "traces: a new broken symlink in a repo in a repo" "changed: web/sub/"
+rm "$OW/web/sub/broken"
+ln -sfn / "$OW/web/node_modules"
+ln -sfn elsewhere "$OW/web/broken"
+out=$("$S/review.sh" traces "$OW" "$OC" - api web 2>&1)
+check_line "traces: a symlink to a folder with another target" "changed: web/node_modules"
+check_line "traces: a broken symlink with another target" "changed: web/broken"
+ln -sfn /tmp "$OW/web/node_modules"
+ln -sfn nowhere "$OW/web/broken"
+echo 'No findings.' > "$OC/review/outside-errors.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+check_line "outside: goes on after a new start" "outside: round 2 goes on, the code did not change"
+check_line "outside: goes on after a new start, only the other report is to write" "reports to write: outside-code-review.md"
+mkdir -p "$OW/context/T-24"
+out=$("$S/review.sh" traces "$OW" "$OW/context/T-24" - api web 2>&1); check_line "traces: no start" "traces: no review/outside.next, the outside step has not started"
+
+OM="$T/outmod" OMC="$T/outmod/context/T-25"
+mkdir -p "$OMC/review"
+git init -q --bare -b main "$T/olib.git"
+git clone -q "$T/olib.git" "$T/olib" 2>/dev/null
+(cd "$T/olib" && user_settings && echo 1 > lib.txt && g add lib.txt && g commit -q -m one && g commit -q --allow-empty -m two && g commit -q --allow-empty -m three && g push -q origin main) 2>/dev/null
+git init -q --bare -b main "$T/oapp.git"
+git clone -q "$T/oapp.git" "$OM/app" 2>/dev/null
+(cd "$OM/app" && user_settings && git -c protocol.file.allow=always submodule --quiet add "$T/olib.git" lib && g commit -q -m init && g push -q origin main &&
+  git switch -q -c T-25 && echo x > x.txt && g add x.txt && g commit -q -m "T-25: x") 2>/dev/null
+(cd "$OM/app/lib" && user_settings)
+"$S/review.sh" outside "$OM" "$OMC" - app >/dev/null 2>&1
+out=$("$S/review.sh" traces "$OM" "$OMC" - app 2>&1); check_line "traces: a submodule as it was" "traces: none"
+echo new > "$OM/app/lib/new.txt"
+out=$("$S/review.sh" traces "$OM" "$OMC" - app 2>&1); check_line "traces: a new file in a submodule" "changed: app/lib"
+GIT_TRACE="$T/pending.trace" "$S/review.sh" pending "$OM" "$OMC" - app >/dev/null 2>&1
+out=$(cat "$T/pending.trace" 2>&1); check "pending: git writes the trace" "ls-files --others"
+check_not "pending: no look for changes in a submodule, it runs on every call" "status --porcelain"
+rm "$OM/app/lib/new.txt"
+git -C "$OM/app/lib" checkout -q 'HEAD~1'
+out=$("$S/review.sh" traces "$OM" "$OMC" - app 2>&1); check_line "traces: a submodule at another commit" "changed: app/lib"
+"$S/review.sh" outside "$OM" "$OMC" - app >/dev/null 2>&1
+git -C "$OM/app/lib" checkout -q 'HEAD~1'
+out=$("$S/review.sh" traces "$OM" "$OMC" - app 2>&1); check_line "traces: a moved submodule moves again" "changed: app/lib"
+echo 2 >> "$OM/app/lib/lib.txt"
+rm "$OM/app/x.txt" && mkdir "$OM/app/x.txt"
+"$S/review.sh" outside "$OM" "$OMC" - app >/dev/null 2>&1
+(cd "$OM/app" && echo y > y.txt && g add y.txt && g commit -q -m "T-25: y" -- y.txt)
+out=$("$S/review.sh" traces "$OM" "$OMC" - app 2>&1); check "traces: a commit of another file" "app: HEAD was "
+check_not "traces: a folder in the place of a file stays as it was" "app/x.txt"
+check_not "traces: a changed submodule stays as it was" "app/lib"
+echo 3 >> "$OM/app/lib/lib.txt"
+out=$("$S/review.sh" traces "$OM" "$OMC" - app 2>&1); check_line "traces: a second change of a file in a submodule" "changed: app/lib"
+echo 1 > "$OM/app/lib/new.txt"
+"$S/review.sh" outside "$OM" "$OMC" - app >/dev/null 2>&1
+echo 2 >> "$OM/app/lib/new.txt"
+out=$("$S/review.sh" traces "$OM" "$OMC" - app 2>&1); check_line "traces: a second change of a new file in a submodule" "changed: app/lib"
+
+cp "$OC/review/triage.md" "$T/triage.before"
+printf '\n## 2026-12-22 11:00 (round 2, outside)\nreviewers: review-pr errors not run, code-review xhigh 2\nnot run: review-pr errors: exit 1\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | api/refund.go:3 (Refund) | code-review xhigh | the value is lost | high | patch |  | api/refund.go:3 | keep it |\n' >> "$OC/review/triage.md"
+: > "$OC/review/api.reviewed.next"
+out=$("$S/review.sh" done "$OC" outside 2>&1); check "outside done: a finding with no row" "done: the reviewers: line counts 2 finding(s) and the round's table has 1 row(s)"
+[ -e "$OC/review/api.reviewed.next" ] && [ ! -e "$OC/review/outside.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside done: it closes the stage and no review round"; }
+rm -f "$OC/review/api.reviewed.next" "$OC/review/api.reviewed"
+cp "$T/triage.before" "$OC/review/triage.md"
+printf '\n## 2026-12-22 11:00 (round 2, outside)\nreviewers: review-pr errors not run, code-review xhigh not run\n' >> "$OC/review/triage.md"
+out=$("$S/review.sh" done "$OC" outside 2>&1)
+[ -z "$out" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside done: not run counts as no finding: $out"; }
+
+echo 'No findings.' > "$OC/review/outside-errors.md"; echo 'No findings.' > "$OC/review/outside-code-review.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1); check_line "outside: a second run takes no old report" "reports to write: outside-errors.md outside-code-review.md"
+[ ! -e "$OC/review/outside-errors.md" ] && [ ! -e "$OC/review/outside-code-review.md" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside: the reports of the first run are still there"; }
+# a stop between the heading and done: the heading closes the start, so its reports are not judged again
+echo 'No findings.' > "$OC/review/outside-errors.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+check_line "outside: the heading of an earlier run does not close this start" "outside: round 3 goes on, the code did not change"
+check_line "outside: one report and no heading, only the other command runs" "reports to write: outside-code-review.md"
+printf '\n## 2026-12-22 12:00 (round 3, delta)\n' >> "$OC/review/triage.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+check_line "outside: the heading of a review round does not close the start" "outside: round 4 goes on, the code did not change"
+check_line "outside: after a review round, only the other command runs" "reports to write: outside-code-review.md"
+echo 'No findings.' > "$OC/review/outside-code-review.md"
+printf '\n## 2026-12-22 13:00 (round 4, outside)\n' >> "$OC/review/triage.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+[ "$out" = "outside: this start is closed, triage.md has its heading: ## 2026-12-22 13:00 (round 4, outside)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside: a heading with a higher number and no done: $out"; }
+"$S/review.sh" done "$OC" outside
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+check_line "outside: again after such a stop, a new start" "outside: round 5"
+check_line "outside: again after such a stop, both commands run" "reports to write: outside-errors.md outside-code-review.md"
+printf '\n## 2026-12-22 14:00 (round 5, outside)\n' >> "$OC/review/triage.md"
+echo '// more' >> "$OW/api/refund.go"
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+[ "$out" = "outside: this start is closed, triage.md has its heading: ## 2026-12-22 14:00 (round 5, outside)" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside: a heading with the number of the start, no done and changed code: $out"; }
+"$S/review.sh" done "$OC" outside
+rm -f "$OW/web/probe.js" "$OW/web/node_modules" "$OW/web/broken"; rm -rf "$OW/web/sub"
+git -C "$OW/web" switch -q --no-track -c T-23-same origin/main
+echo 'No findings.' > "$OC/review/outside-errors.md"
+out=$("$S/review.sh" outside "$OW" "$OC" - web 2>&1); check "outside: no change" ", nothing changed against the base"
+[ ! -e "$OC/review/outside.next" ] && [ ! -e "$OC/review/outside-errors.md" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside: no change, but the stage is started or an old report is still there"; }
+mv "$T/oapi.git" "$T/oapi.away"
+out=$("$S/review.sh" outside "$OW" "$OC" - api 2>&1)
+check_line "outside: no remote" "api: FETCH FAILED: origin/main may be stale"
+check_line "outside: no remote, it goes on" "api: $OW/api"
+mv "$T/oapi.away" "$T/oapi.git"
+"$S/review.sh" done "$OC" outside
+(cd "$OW/web" && git switch -q --orphan T-23-orphan && echo x > x.txt && g add x.txt && g commit -q -m "T-23: orphan")
+out=$("$S/review.sh" outside "$OW" "$OC" - api web 2>&1)
+check_line "outside: no merge base" "web: NO MERGE BASE with origin/main"
+check_line "outside: no merge base, not started" "outside: not started, a repo has no merge base"
+[ ! -e "$OC/review/outside.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: outside: no merge base, but the stage is started"; }
+
+# the workspace itself is the repo, and nothing is committed yet: the task files are not the task's code
+OR="$T/oroot"
+git clone -q "$T/oweb.git" "$OR" 2>/dev/null
+git -C "$OR" switch -q -c T-25
+mkdir -p "$OR/context/T-25" && echo '# T-25: root' > "$OR/context/T-25/task.md"
+printf 'package calc\n\nconst Only = 1\n' > "$OR/only.go"
+out=$("$S/review.sh" outside "$OR" "$OR/context/T-25" - . 2>&1)
+check_line "outside: the workspace itself" ".: $OR"
+check_line "outside: a change with no commit" "  not committed, new: only.go"
+check_not "outside: no task file in the change" "new: context/"
+echo '// more' >> "$OR/only.go"
+out=$("$S/review.sh" traces "$OR" "$OR/context/T-25" - . 2>&1); check_line "traces: a path of the workspace itself" "changed: only.go"
+
+# a stub of the claude CLI, which keeps its plugins and its catalogs in files; no test calls the real one
+mkdir -p "$T/cshim"
+cat > "$T/cshim/claude" <<SH
+#!/bin/bash
+echo "\$*" >> "$T/claude.calls"
+on() { printf '[{"id":"%s","scope":"user","enabled":true}]\n' "\$1" > "$T/claude.list"; }
+case "\$*" in
+"plugin list --json") cat "$T/claude.list" ;;
+"plugin marketplace list --json") cat "$T/claude.market" ;;
+"plugin marketplace add "*)
+  [ ! -e "$T/claude.nomarket" ] || { echo "Error: no catalog" >&2; exit 1; }
+  echo '[{"name":"claude-plugins-official"}]' > "$T/claude.market" ;;
+"plugin install "*)
+  [ ! -e "$T/claude.fail" ] || { echo "Error: no network" >&2; exit 1; }
+  on "\$3" ;;
+"plugin enable "*)
+  [ ! -e "$T/claude.fail" ] || { echo "Error: no network" >&2; exit 1; }
+  on "\$3" ;;
+*) echo "Error: unexpected call: \$*" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$T/cshim/claude"
+plugin() { PATH="$T/cshim:$PATH" "$S/plugin.sh" "$@" 2>&1; }
+# plugins <the list> <the catalogs>: what the stub has, with no call yet
+plugins() { printf '%s\n' "$1" > "$T/claude.list"; printf '%s\n' "$2" > "$T/claude.market"; : > "$T/claude.calls"; }
+toolkit_on='{"id":"pr-review-toolkit@claude-plugins-official","enabled":true,"mcpServers":{"x":{"command":"npx"}}}'
+toolkit_off='{"id":"pr-review-toolkit@claude-plugins-official","enabled":false}'
+official='[{"name":"ai"},{"name":"claude-plugins-official"}]'
+plugins "[$toolkit_on]" "$official"
+out=$(plugin state pr-review-toolkit); check_line "plugin: on" "pr-review-toolkit: on"
+plugins "[$toolkit_off]" "$official"
+out=$(plugin state pr-review-toolkit); check_line "plugin: off" "pr-review-toolkit: off"
+plugins "[$toolkit_on,$toolkit_off]" "$official"
+out=$(plugin state pr-review-toolkit); check_line "plugin: on in one scope and off in another" "pr-review-toolkit: on"
+plugins '[]' "$official"
+out=$(plugin state pr-review-toolkit); check_line "plugin: not installed" "pr-review-toolkit: not installed"
+check_not "plugin: the catalog is there" "catalog:"
+plugins '[]' '[]'
+out=$(plugin state pr-review-toolkit); check_line "plugin: not installed, no catalog" "pr-review-toolkit: not installed"
+check_line "plugin: no catalog" "catalog: claude-plugins-official is not there"
+plugins '[]' 'broken'
+out=$(plugin state pr-review-toolkit); check_line "plugin: a broken list of catalogs" "pr-review-toolkit: not installed"
+check_not "plugin: a broken list does not say that the catalog is absent" "catalog:"
+plugins '[{"id":"pr-review-toolkit@other","enabled":true}]' "$official"
+out=$(plugin state pr-review-toolkit); check_line "plugin: the same name in another catalog" "pr-review-toolkit: not installed"
+plugins '[{"id":"playwright@claude-plugins-official","enabled":true}]' "$official"
+out=$(plugin state playwright chrome-devtools-mcp); check_line "plugin: the first of two" "playwright: on"
+check_line "plugin: the second of two" "chrome-devtools-mcp: not installed"
+plugins 'broken' "$official"
+out=$(plugin state pr-review-toolkit); check_line "plugin: a broken list" "pr-review-toolkit: not checked: claude plugin list gave no list that make can read"
+mkdir -p "$T/noclaude"
+for t in bash python3 awk grep cut head sed dirname cat; do ln -s "$(command -v "$t")" "$T/noclaude/$t"; done
+plugins "[$toolkit_on]" "$official"
+out=$(env -u CLAUDE_CODE_EXECPATH PATH="$T/noclaude" "$S/plugin.sh" state pr-review-toolkit 2>&1); check_line "plugin: no claude" "pr-review-toolkit: not checked: no claude command"
+out=$(CLAUDE_CODE_EXECPATH="$T/cshim/claude" PATH="$T/noclaude" "$S/plugin.sh" state pr-review-toolkit 2>&1); check_line "plugin: the CLI of the extension" "pr-review-toolkit: on"
+rm "$T/noclaude/python3"
+out=$(CLAUDE_CODE_EXECPATH="$T/cshim/claude" PATH="$T/noclaude" "$S/plugin.sh" state pr-review-toolkit 2>&1); check_line "plugin: no python3" "pr-review-toolkit: not checked: no python3 to read the plugin list"
+
+plugins '[]' '[]'
+out=$(plugin add pr-review-toolkit); check_line "plugin add: installed" "pr-review-toolkit: on; a new session sees it, and this one after /reload-plugins"
+out=$(grep -E ' (add|install|enable) ' "$T/claude.calls" | tr '\n' ';'); check_line "plugin add: the catalog, then the plugin" "plugin marketplace add anthropics/claude-plugins-official;plugin install pr-review-toolkit@claude-plugins-official;"
+plugins '[]' "$official"
+out=$(plugin add pr-review-toolkit); check "plugin add: installed from the catalog that is there" "pr-review-toolkit: on;"
+out=$(cat "$T/claude.calls"); check_line "plugin add: an install" "plugin install pr-review-toolkit@claude-plugins-official"
+check_not "plugin add: no second catalog" "marketplace add"
+plugins "[$toolkit_off]" "$official"
+out=$(plugin add pr-review-toolkit); check "plugin add: switched on" "pr-review-toolkit: on;"
+out=$(cat "$T/claude.calls"); check_line "plugin add: a plugin that is off" "plugin enable pr-review-toolkit@claude-plugins-official"
+check_not "plugin add: off is no install" "plugin install"
+plugins "[$toolkit_on]" "$official"
+out=$(plugin add pr-review-toolkit); check "plugin add: on already" "pr-review-toolkit: on;"
+out=$(cat "$T/claude.calls"); check_line "plugin add: it reads the list" "plugin list --json"
+check_not "plugin add: on is no install" "plugin install"; check_not "plugin add: on is no enable" "plugin enable"
+plugins '[]' "$official"; : > "$T/claude.fail"
+out=$(plugin add pr-review-toolkit); check_line "plugin add: a failed install" "pr-review-toolkit: FAILED, not installed"
+check_line "plugin add: the error of the install" "  Error: no network"
+plugins "[$toolkit_off]" "$official"
+out=$(plugin add pr-review-toolkit); check_line "plugin add: a failed enable" "pr-review-toolkit: FAILED, off"
+check_line "plugin add: the error of the enable" "  Error: no network"
+plugins '[]' '[]'; : > "$T/claude.nomarket"
+out=$(plugin add pr-review-toolkit); check_line "plugin add: the error of the catalog" "  Error: no catalog"
+out=$(cat "$T/claude.calls"); check_not "plugin add: no install without the catalog" "plugin install"
 
 KSW="$T/asks-spec" KS="$T/asks-spec/context/T-11"
 mkdir -p "$KS"
@@ -1151,6 +1599,7 @@ out=$("$S/preview.sh" "$P" T-20)
 check_line "preview: run, the build step" "build: sonnet high"
 check_line "preview: run, the review step" "review: opus xhigh"
 check_line "preview: run, the fix step" "fix: opus high"
+check_line "preview: run, the outside step" "outside: opus xhigh (the values of review)"
 check_line "preview: run, finish takes the values of record" "finish: opus medium (the values of record)"
 check_line "preview: run, the record step" "record: opus medium"
 check_line "preview: run, the round limit" "review rounds without a question: 4"
@@ -1231,6 +1680,7 @@ out=$("$S/preview.sh" "$P" T-20)
 check_line "preview: fix, a low row of an MR comments round is the first row, not a batch" "r3 #1 [fix now] low, patch: calc.go:4 (Add): thread one — fix: A: answer the thread"
 check_line "preview: fix, the same defect note at an MR comments round" "fix can add the rows that the same defect caused"
 preview_triage leave leave leave > "$PC/review/triage.md"
+printf '\n## 2026-12-12 12:00 (round 3, outside)\n' >> "$PC/review/triage.md"
 "$S/step.sh" started "$PC" fix >/dev/null
 out=$("$S/resolve.sh" "$P" T-20)
 check "preview: interrupted fix" "interrupted: fix was started"
@@ -1650,6 +2100,7 @@ check "task skill: no file before a valid limit" 'No file is written before the 
 check "task skill: Other refers to the range, not a second copy" 'A value is valid when it is a whole number in that range, digits only.'
 check "task skill: 0 asks before every round" '0 asks before every round, also the first one.'
 check "task skill: the default limit" 'The default is 4.'
+check "task skill: the question says that the count starts again" 'The text of the question says: "After the outside review, the count starts again from zero."'
 check "task skill: the offer has Edit each value" 'Edit each value'
 check "task skill: each set has a preview" 'a `preview` with its five step lines'
 check "task skill: Other on the set question goes on as Edit each value" 'On yes and an "Other" answer to the set: go on as "Edit each value".'
@@ -1740,7 +2191,7 @@ check "task skill: rule 4, every other commit needs the question" 'Every other c
 check "task skill: rule 4, finish needs no question" 'finish needs no question for its fetch, its squash (`<scripts>/commit.sh squash`), its rebase and its merge'
 check "task skill: rule 4, commit.sh plan fetches" '`<scripts>/commit.sh plan`'
 check "task skill: the finish row" '| `finish` |'
-check "task skill: finish can be dropped" 'for `review`, `review full`, `finish`, `record`, `pr` or `comments`'
+check "task skill: finish and outside can be dropped" 'for `review`, `review full`, `outside`, `finish`, `record`, `pr` or `comments`'
 check "task skill: rule 4, NOT COMMITTED is reported" '`NOT COMMITTED` from the script: report its reason and go on; never work around it.'
 check "task skill: the offer says that a yes approves the wip commits" 'The text of the first question says: "A yes approves every wip commit of the run."'
 check_not "task skill: no offer at the end of spec" 'Offer auto mode at the end of spec'
@@ -1791,12 +2242,12 @@ check "README: the default limit" '4 by default'
 check "README: 0 asks before every round" '0 asks before every round'
 check_not "README: no fifth round" 'before the fifth and each later review round'
 check_not "README: no four rounds" 'four rounds'
-check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers.'
+check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers. After the outside review, the count starts again, so a run can have up to two times that number with no question.'
 check_not "README: the offer is not at the end of spec" 'When spec ends, `/make:task` asks whether to go on in auto mode'
 check_not "README: the spec row does not wait for auto mode" 'then auto mode and its set'
 check "README: spec sends you to a new session" 'When spec ends, it sends you to a new session'
 check "README: the first call after spec asks" 'There, the first `/make:task` asks: auto mode or by hand, the set of values, the review round limit, and who answers the questions of the steps.'
-check "README: auto mode runs finish" 'On auto mode, that session runs plan, build, review, fix, finish and record.'
+check "README: the steps of an auto run" 'On auto mode, that session runs plan, build, review, fix, outside, finish and record.'
 check "README: the spec row waits for your answers" '| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |'
 check "README: the plan row waits for the offer" '| The first call after spec: auto mode or by hand, the set, the review round limit and who answers the questions of the steps |'
 check "README: a yes approves the wip commits" "A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit."
@@ -1820,6 +2271,20 @@ out=$(cat "$S/../../../README.md")
 check "README: the proof row" '| `proof` | Only when you ask, after a build phase: runs the change for real and keeps each run in `proofs/<date_time>/` | One question before a run |'
 check "README: proof runs by hand" 'spec, pr, pr-check, proof and comments run by hand'
 check "README: the proofs row" '| `proofs/` | Each proof run: `summary.md` and `data/`, one folder per run |'
+check "README: the outside row" '| `outside` | One time, after the last clean review round: two commands of other plugins look for silent failures and bugs in the finished change; each finding is checked at the code and goes to `fix` | — |'
+check_line "README: the section on the outside review" '## The outside review'
+check "README: when the outside review runs" 'After the last clean review round and before `finish`, the `outside` step runs one time for a task. It runs two commands of other plugins at the same time:'
+check "README: the plugin of the outside review" 'The first command needs the plugin `pr-review-toolkit`. When it is not installed, `start` offers to install it. A no holds for this task.'
+check "README: the outside review without the plugin" 'Without the plugin, the step runs `/code-review` alone, and its report says `not checked: silent failures`.'
+check "README: the words that drop and repeat the outside review" '`/make:task without outside review` drops the step. `/make:task without review` drops the review rounds and this step. `/make:task run the outside review again` runs it again.'
+check "README: the permission mode of the outside review" 'Use the permission mode `auto` for this step. In `default` and `acceptEdits`, the commands ask for approval, and an auto run waits there.'
+check "README: proof offers a screenshot tool" 'When a change has a UI and the session has no screenshot tool, `proof` offers to install `playwright` or `chrome-devtools-mcp`.'
+check "README: the offer of a plugin needs python3" 'The offer of a plugin needs `python3`.'
+check "README: the limit after the outside review" 'After the outside review, the count starts again from zero.'
+check "README: the values of the outside step" 'outside runs on the values of review.'
+check_not "README: the values of the outside step, one time" 'The outside step takes the model and the effort of the review line.'
+check_not "README: no old status" 'has not been run on a real task yet'
+check "README: the status" 'The flow is in use on real tasks.'
 out=$(cat "$S/../NOTICE.md")
 check "NOTICE: the mattpocock/skills row" '[mattpocock/skills](https://github.com/mattpocock/skills), commit abeeaf9: `skills/engineering/code-review/SKILL.md`, the Spec sub-agent | MIT, Copyright (c) 2026 Matt Pocock: `licenses/mattpocock-skills-LICENSE.txt` |'
 check "NOTICE: the DietrichGebert/ponytail row" '[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), commit ebd8654: `skills/ponytail/SKILL.md` and `skills/ponytail-review/SKILL.md` | MIT, Copyright (c) 2026 DietrichGebert: `licenses/ponytail-LICENSE.txt` |'
@@ -1874,6 +2339,7 @@ check "fix step: the report lists the decisions" 'List each decision with no que
 check "fix step: the removal fix bullet" '**A removal fix.** A removal fix removes, merges or narrows a check, a guard, a validation, a fallback, error handling or a branch. Such a fix needs a proof, also for a row that auto mode decided:'
 check "fix step: the proof is only for a fix that claims to keep the behavior" 'the proof is only for a fix that claims to keep the behavior: a simplification, a duplicate or unneeded code.'
 check "fix step: a fix that must change the behavior gets no proof" 'A fix that must change the behavior gets no proof.'
+check "fix step: a row of the outside review" 'In this file, a row of the outside review counts as a row of a review round.'
 check "fix step: a fix that must change the behavior gets a failing test first" 'For such a fix, write a failing test first, as the bullet "a failing test first" of step 2 says;'
 check "fix step: a fix that must change the behavior also drives an input that stays" 'the failing test of such a fix also drives one input whose result must stay the same.'
 check "fix step: the example of an input that stays" 'An example is an input that the guard rejects for a good reason, such as an empty value.'
@@ -1972,6 +2438,16 @@ check "start: the page language line" '- **Page language**: <the answer>'
 check "start: the page language of the previous task" 'the page language of the newest task.md'
 check "start: English when no task has one" 'else English'
 check "start: renames the session when task.md is written" 'When task.md is written, rename the session to `<id>: start` as rule 3 of SKILL.md says.'
+check "start: the plugin question only for a plugin that is not on" '- **The plugin of the outside review**, only when `<scripts>/plugin.sh state pr-review-toolkit` prints `not installed` or `off`. Run it before you ask.'
+check "start: what the plugin is and gives" '`pr-review-toolkit` is a plugin of Anthropic from the official catalog. In this task, its command looks for silent failures in the finished change.'
+check "start: the plugin is for all projects" 'The install is for all projects of the user.'
+check "start: the install command" 'Show the command: `claude plugin install pr-review-toolkit@claude-plugins-official`.'
+check "start: one yes covers the catalog too" 'With a `catalog:` line, also show `claude plugin marketplace add anthropics/claude-plugins-official`: one yes covers both.'
+check "start: a plugin that is off" 'For `off`, offer to switch it on: `claude plugin enable pr-review-toolkit@claude-plugins-official`.'
+check "start: no question with the plugin on or not checked" 'With `on`, ask nothing. With `not checked:`, ask nothing, and say in the report that the plugin was not checked, with the reason.'
+check "start: a yes to the plugin" 'On yes, run `<scripts>/plugin.sh add pr-review-toolkit`. Say that the next session sees the plugin. With `FAILED`, put the error text into the report, and go on as after a no.'
+check "start: a no to the plugin" 'On no, write the `**Plugins**` line of task.md. The answer is for this task only: the next task asks again.'
+check "start: the Plugins line" '- **Plugins**: <after a no `pr-review-toolkit: no (<date>)`, after a failed install `pr-review-toolkit: install failed (<date>)`; else leave the line out>'
 out=$(cat "$S/../skills/task/SKILL.md")
 check "task skill: the file table has questions.html" '`questions.html`'
 out=$(cat "$S/../skills/task/steps/plan.md")
@@ -2142,6 +2618,93 @@ check "proof step: the number cell of a proof row" '- the number of the row in t
 check "proof step: the reviewer cell of a proof row" '- the reviewer `proof run`;'
 check "proof step: the claim cell of a proof row" '- the claim `<R#> failed: <what the run showed>`;'
 check "proof step: the route cell of a proof row" '- the route `patch` when the smallest fix is trivial and adds no public surface, else `plan`;'
+check "proof step: looks for a screenshot tool" '**A screenshot tool.** When the change has a UI, look for a tool that takes screenshots, in the tool list and with ToolSearch (`take_screenshot`).'
+check "proof step: the screenshot tool of playwright" '`mcp__plugin_playwright_playwright__browser_take_screenshot`'
+check "proof step: the screenshot tool of chrome-devtools-mcp" '`mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_screenshot`'
+check "proof step: no offer with a screenshot tool" 'With such a tool, offer nothing. With none, run `<scripts>/plugin.sh state playwright chrome-devtools-mcp`.'
+check "proof step: a plugin that is on and gives no tool" 'When one of them is `on`, the question says that the plugin is on and gives this session no tool, and it offers no install.'
+check "proof step: no offer after a no or with no check" 'With `not checked:`, or with a no for these plugins in the `plugins:` line, offer no install.'
+check "proof step: what the plugins need" '`playwright` needs node 20 or newer and a browser. `chrome-devtools-mcp` needs Chrome and node `^20.19.0 || ^22.12.0 || >=23`.'
+check "proof step: the plugin is for all projects" 'The install is for all projects of the user.'
+check "proof step: a yes to a plugin" 'On yes to a plugin, run `<scripts>/plugin.sh add <plugin>`. Write to questions.md that the run waits for a session with the tool. Then run `<scripts>/step.sh asks "<ctx>" proof` again. Then stop.'
+check "proof step: an install that fails" 'With `FAILED`, put the error text into the report, and go on as after a no.'
+check "proof step: a no to the plugin" 'On no to the plugin, write `playwright, chrome-devtools-mcp: no (<date>)` to the `**Plugins**` line of task.md, and do the run.'
+check "proof step: the summary with no screenshot" 'Without a screenshot tool, summary.md names each requirement that the UI shows and that has no screenshot.'
+check "proof step: the return after an install" 'When questions.md says that the run waits for a tool, look for the tool first. With the tool, go on at stage 4. Without it, ask again: offer the run without screenshots, and no install.'
+out=$(cat "$S/../skills/task/steps/outside.md" 2>&1)
+check "outside step: the change of a repo" '`<the change>` is, for each repo, `<first commit>...<last commit> in the repository <absolute path>`.'
+check "outside step: the files that are not committed" 'add: `, together with its files that are not committed: the changes that git diff HEAD shows there and the new files <names>`.'
+check "outside step: review-pr gets the change" 'The change under review is <the change>.'
+check "outside step: code-review gets the change" 'args `xhigh <the change>.'
+check "outside step: review-pr only with errors" 'skill `pr-review-toolkit:review-pr` and args `errors`'
+check "outside step: code-review at xhigh" 'skill `code-review` and args `xhigh '
+check "outside step: both at the same time on opus" 'one `general-purpose` agent with `model: opus`. Launch them in one message, so that they run at the same time'
+check "outside step: a higher level needs the user's words" 'Use a higher level than `xhigh` only when the user'"'"'s words name it.'
+for o in --fix --comment --max-findings; do check_not "outside step: no option $o" "$o"; done
+check "outside step: no language line in the briefs" 'The language line of rule 15 stays out: the findings keep the wording of the command.'
+check "outside step: an independent look" 'Add nothing to the briefs: no spec, no plan and no earlier finding.'
+check "outside step: review-pr gives the rules to its agents" 'also when you run the code. Put a probe file in a new temporary folder. Give these rules to each agent that you start. <the end>'
+check "outside step: code-review gives the rules to its agents" 'also when you run the code. Give these rules to each agent that you start`.'
+check_not "outside step: the rule for the started agents, one time in a brief" 'give this rule to each agent'
+check "outside step: the place of a finding and its reviewer" 'Its place starts at the workspace, for example `api/rates.py:8`. Its reviewer is `review-pr errors` or `code-review xhigh`'
+check "outside step: a carried finding gets the decision of Carry" 'a finding that an earlier row settled is carried, with the decision that **Carry** gives it;'
+check "outside step: a finding that the change did not cause" 'a finding that the change did not cause gets the route `defer`'
+check "outside step: silent failures not checked" '`not checked: silent failures (<the reason>)`'
+check "outside step: no plugin, no second launch and no question" 'do not launch it again, and ask nothing'
+check "outside step: the reason names a no of the user" 'the reason names that no'
+check "outside step: a plugin that is off" '`off` is `switched off`'
+check "outside step: how to add a plugin that is off" '`switched off`: `claude plugin enable pr-review-toolkit@claude-plugins-official`'
+check "outside step: a plugin that the session did not load" '`on` is `not loaded in this session`'
+check "outside step: how to install the plugin" 'claude plugin install pr-review-toolkit@claude-plugins-official'
+check "outside step: how an open session sees the plugin" '/reload-plugins'
+check "outside step: a second failure" 'is launched once more with the same brief. After a second failure, its command is `not run`, with the error.'
+check "outside step: both commands fail" 'When both fail, go on in the same way: the step ends, and it does not come again by itself.'
+check "outside step: an early run by the next: line" 'a `next:` line that names spec, plan, build, review or fix;'
+check "outside step: an early run by the redirect: line" 'a `redirect:` line that names one of these steps after `not`.'
+check "outside step: the report of an early run" 'The report of an early run says that it counts as the one run, and that the step does not come again by itself.'
+check "outside step: a closed run always gets the report of an early run" 'The report of a stopped run that this call only closes always says the same, because the State block does not show if that run was early.'
+check "outside step: the words that repeat an early run" 'It also says that the words "run the outside review again" run the step after the last review round.'
+check "outside step: the heading closes the step" 'Write the heading also with no finding and with no command that ran: it closes the step.'
+check_not "outside step: a stage is a part of the step" 'the stage'
+check_not "outside step: the step is no stage" 'The stage'
+check_not "outside step: an interrupted step" 'interrupted stage'
+check "outside step: the report names each trace" 'Report each line with its path.'
+check "outside step: the traces stay" 'Do not delete, revert or commit anything that it names.'
+check "outside step: the traces call" '<scripts>/review.sh traces'
+check "outside step: traces with no start" 'says that stage 1 did not run: go back to stage 1.'
+check "outside step: the user's words run it again" '<scripts>/step.sh next "<ctx>" outside "<the user'"'"'s words>"'
+check "outside step: a different step in work goes first" 'that step goes first'
+check "outside step: stage 1 always runs" 'Except after **A stopped run that has its triage**, always start with the command of stage 1: it says which reports are left to write.'
+check "outside step: a stopped run that has its triage" 'the State block at the start of this call has `interrupted: outside was started at <time>`;'
+check "outside step: the heading of the stopped run" '`review/triage.md` has an outside heading of that time or later.'
+check "outside step: a stopped run with its triage, a step agent" 'In a step agent, close the stopped run, also when the brief has the words "run the outside review again": a second launch repeats the brief, so the words are not a new request.'
+check "outside step: a stopped run with its triage, by hand with no words" 'In a call by hand whose words do not ask for the outside review again, close the stopped run.'
+check "outside step: a stopped run with its triage, by hand on the user's words" 'In a call by hand whose words ask for the outside review again, run `<scripts>/review.sh done "<ctx>" outside`. Then go on below with a new run: both commands run.'
+check "outside step: how to close a stopped run" 'log no new `started` line and launch nothing. Run `<scripts>/review.sh done "<ctx>" outside`, go to stage 5 with the rows and the lines under that heading, and then run `step.sh done`.'
+check "outside step: the report of a closed run" 'The report says that the stopped run is closed, and that the words "run the outside review again" run both commands.'
+out=$(awk '/^\*\*A stopped run that has its triage/ {print "stopped run"} /^\*\*On the user.s words/ {print "words"}' "$S/../skills/task/steps/outside.md" | paste -sd, -)
+check_line "outside step: the stopped run comes before the user's words" "stopped run,words"
+out=$(cat "$S/../skills/task/steps/outside.md" 2>&1)
+check "outside step: the heading" '(round <n>, outside)'
+check "outside step: a start whose heading is written" '`this start is closed, triage.md has its heading: ...`: an earlier call stopped before `done`. Run `<scripts>/review.sh done "<ctx>" outside`.'
+check "outside step: such a start on the user's words" 'When the words of this call ask for the outside review again, run the command of stage 1 again: both commands run.'
+check "outside step: such a start with no words" 'Else launch nothing, and go to stage 5 with the rows and the lines under that heading.'
+check "outside step: done" '<scripts>/review.sh done "<ctx>" outside'
+check "outside step: the triage is step 3 of review.md" 'Read step 3 of `<skill>/steps/review.md`, and do it with these changes:'
+out=$(awk '/^3\. Triage/ {p = 1} /^4\. / {p = 0} p' "$S/../skills/task/steps/review.md")
+check "outside step: the triage of review.md, the grade of a reviewer" "The reviewer's confidence or severity does not count."
+check "outside step: the triage of review.md, a dropped finding gets a row" '**Log** every finding, dropped ones included'
+check "outside step: the triage of review.md, a finding with no row" 'A `done:` line: the table has another number of rows than the `reviewers:` line counts findings; add the rows that are missing or correct the line.'
+out=$(grep -cF 'open nothing in <workspace>/context' "$S/../skills/task/steps/outside.md" 2>&1)
+check_line "outside step: both briefs close the context folder" 2
+out=$(grep -cF 'Change, add and delete no file in the repositories, also when you run the code' "$S/../skills/task/steps/outside.md" 2>&1)
+check_line "outside step: both briefs forbid changes in the repos" 2
+out=$(grep -cF 'When it returns, write its findings, complete and with their wording unchanged, to <report>.' "$S/../skills/task/steps/outside.md" 2>&1)
+check_line "outside step: one end for both briefs" 1
+out=$(grep -c '^   > .* <the end>$' "$S/../skills/task/steps/outside.md" 2>&1)
+check_line "outside step: each brief has the end" 2
+out=$(cat "$S/../skills/task/steps/outside.md" 2>&1)
+for f in outside-errors outside-code-review; do check "outside step: the report of the brief for $f.md" "with \`<report>\` = \`<ctx>/review/$f.md\` and each other \`<...>\` filled in, paths absolute:"; done
 out=$(cat "$S/../skills/task/steps/record.md")
 check "record step: reads the proof runs" '`<scripts>/proofs.sh "<ctx>"`'
 check "record step: the proof runs section" '## Proof runs'
@@ -2171,6 +2734,25 @@ check "task skill: proof only by hand" 'proof runs only on the user'"'"'s words,
 check "task skill: proof runs as today with auto on" 'the step that they select is spec, pr, pr-check, proof or comments'
 check "task skill: proof runs by hand" 'pr, pr-check, proof and comments run by hand, as today.'
 check "task skill: the proof row" '| `proof` |'
+check "task skill: rule 1, the one step that starts other skills" 'The one exception is the outside step: it starts `/pr-review-toolkit:review-pr errors` and the built-in `/code-review xhigh`. No other step starts a skill of another plugin.'
+check "task skill: rule 4, review.sh outside fetches" 'One fetch needs no question: `<scripts>/review.sh round`, `<scripts>/review.sh outside`, `<scripts>/review.sh refresh`,'
+check "task skill: rule 11, a command that fails in outside" 'In outside, a command that fails two times does not hold the step: outside.md says how the step ends.'
+check "task skill: rule 13, the agents of outside" 'outside launches `general-purpose` agents, one per command.'
+check_line "task skill: the outside row" '| `outside` | one time, after the last clean review round: two commands of other plugins look for silent failures and bugs in the finished change; each finding is checked at the code and becomes a row for fix; no code changes | — |'
+check "task skill: auto mode runs outside" 'After spec, this session runs plan, build, review, fix, outside, finish and record.'
+check "task skill: the offer names the two commands" 'The text also says: "After the last clean review round, the run starts two commands of other plugins one time: `/pr-review-toolkit:review-pr errors` and `/code-review xhigh`."'
+check "task skill: the values of outside" 'The outside step takes the model and the effort of the review line.'
+check "task skill: the offer at next: outside" 'review, `review full`, fix, outside, finish or record'
+check "task skill: no more review drops outside" 'Say in the question that no more review also drops the outside review, when it did not run yet.'
+check "task skill: auto 3.5, outside on the values of review" '`review full` and outside take the values of review'
+check "task skill: a skip of review drops outside" ' A skip of `review` also drops outside.'
+check "task skill: outside again on the user's words" ' outside can run again at any time on the user'"'"'s words; outside.md says which step goes first.'
+check "task skill: the low rows of outside need no input" 'in auto mode the `low` rows of a review round need none, and the `low` rows of outside need none'
+check "task skill: the file table, outside writes review/" '| `review/` | review, outside, finish, comments |'
+check "task skill: the description names outside" 'review, fix, outside, finish, record'
+check "task skill: may run plugin.sh state" 'scripts/plugin.sh state *)'
+check_not "task skill: not each mode of plugin.sh" 'scripts/plugin.sh *)'
+check_not "task skill: plugin.sh add asks for approval" 'plugin.sh add'
 
 # make:review: another developer's PR in a worktree with a detached HEAD under context/ext_reviews/, against its
 # target branch; the user's clone keeps its branch, HEAD and changes
