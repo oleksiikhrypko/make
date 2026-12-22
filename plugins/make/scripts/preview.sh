@@ -26,14 +26,18 @@ if printf '%s\n' "$st" | grep -q '^auto: stop: options has a bad value'; then
 fi
 if [ -n "$(value 'auto: on ')" ] && [ -z "$(value 'auto: stop: ')" ]; then
   case "$step" in
-    plan|"build "*|review|"review full"|fix|finish|record)
+    plan|"build "*|review|"review full"|fix|outside|finish|record)
       on=
-      for s in plan build review fix finish record; do
+      for s in plan build review fix outside finish record; do
         [ "$s" = "${step%% *}" ] && on=1
         [ -n "$on" ] || continue
         if [ "$s" = finish ]; then
           read -r m e _ <<< "$(option record "$ctx")"
           echo "finish: $m $e (the values of record)"
+        elif [ "$s" = outside ]; then
+          [ "$step" != outside ] && grep -qE '^## [0-9].*\(round [0-9]+, outside\)' "$ctx/review/triage.md" 2>/dev/null && continue
+          read -r m e _ <<< "$(option review "$ctx")"
+          echo "outside: $m $e (the values of review)"
         else
           read -r m e _ <<< "$(option "$s" "$ctx")"
           echo "$s: $m $e"
