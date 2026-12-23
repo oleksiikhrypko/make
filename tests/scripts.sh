@@ -2684,7 +2684,13 @@ check "fix step: the evidence of an earlier patch" '`grep -nE '"'"'#<k>([^0-9]|$
 check "fix step: the round before each row number in the evidence" 'the rows, with the round before each number (`r1 #28, r1 #29`), the test and its red line, the commands and their results;'
 check "fix step: an earlier patch with no test gets one" 'A patch with no such test gets one.'
 check "fix step: the tests of the earlier patches pass" 'Run these tests: they pass. When one fails, correct the fix, not the test.'
+check "fix step: a patch that the user reverses is the one exception" '**A patch that the user reverses.** This is the one exception to "correct the fix, not the test":'
+check_line "fix step: a reversed patch needs an approved new result" '     - It is only for a new result that the user approved for the case that the patch fixed. The mark `after fix r<n> #<k>` alone is no approval.'
+check_line "fix step: a reversed patch, the evidence comes before the change of its test" '     - Write into the evidence: `r<n> #<k>` of the patch, its test, the old and new results and the approval, quoted. After that, change only this result in the test.'
+check "fix step: a reversed patch in a later fix" 'For a later fix, this is the test of that patch.'
+check "fix step: a patch that the fix cannot keep, with no approval" 'When the fix cannot keep a patch and there is no such approval, stop. Say so. Then ask;'
 check "fix step: the report of a serious fix" 'For a serious finding, also report the neighbor cases that the fix closed. Report the choice of **The third patch** with its reason. Report each rejected finding that the fix closed, with the old decision.'
+check "fix step: the report of a reversed patch" 'Report each patch that the user reversed, with its test and the old and new results.'
 check "fix step: the rules of a serious finding are not for the batch" 'They are not for the batch.'
 out=$(grep -cF 'This is not for the batch;' "$S/../skills/task/steps/fix.md")
 check_line "fix step: the two checks after a serious fix are not for the batch" '2'
