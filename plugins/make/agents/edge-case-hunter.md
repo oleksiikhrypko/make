@@ -47,8 +47,14 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    - the task file: file an `intent` finding when the task has another defensible reading that expects a different repo, surface or behavior than the diff delivers, and neither the task nor spec.md picks one; describe it and propose no work;
    - spec.md (the Requirements with their acceptance, the Decision; for a bug, the root cause in Findings, with the facts of facts.md it cites) and plan.md (Design): extract each checkable claim (what the change does, what it preserves, ordering, arithmetic, parity with existing code: "as X does") and try to falsify it against the code you traced. Where the trace is not enough, read the code that decides it: the compared-to function, the real callee, the state the claim assumes. These files are the change's own account of itself, testimony, not evidence; a claim repeated in a code comment is still the same claim;
    - for a bug: does the change remove the root cause spec.md names, and would the repro test fail without the change?
+   - **The accepted outcomes**, in each round, a delta round too: read the whole plan.md. Find each line that accepts a bad outcome, says that it does not occur or does not matter, or hides an error behind a fallback. Judge the meaning of the line, not its words. Check each such line at the code:
+     - Report the line when the code contradicts it or nothing shows it. Name the bad outcome and what would settle it. A true fact about something else shows nothing.
+     - Report a decision of the user whose text does not name the bad outcome, in plan.md or in spec.md. Quote the decision and name the outcome.
+     - A line that the code confirms gives no finding. A decision of the user that names the outcome gives no finding.
 
-   Verified claims produce nothing. In a delta round, check only the claims the delta touches.
+     The known findings hold the lines that an earlier round asked about: do not report them again. There is one exception, a decision of the user. Do not ask again about an outcome that an earlier round named for this decision. A new outcome of the same decision is a finding. Grep `known.md` for `plan.md` and `spec.md` too. In make:review there is no plan.md: skip this item.
+
+   Verified claims produce nothing. In a delta round, check only the claims the delta touches, and all the accepted outcomes.
 
    In make:review, the claims files are the PR description, the claims file and facts.md. The PR description takes the place of the task file, and the claims file and facts.md take the place of spec.md and plan.md. For a bug, the root cause is the base lines that facts.md names.
 
@@ -62,6 +68,6 @@ One line per finding, no severity or ranking:
 
 `proof` names the lines beyond `file:line` that the finding stands on: the caller that passes the value, the place where a guard would be and is not, the callee's declaration, the test or the document line a claim quotes. The session checks a finding by printing the lines it cites, so one whose lines do not show it is dropped. Write every path in a finding whole, from the workspace (`backend/internal/syncer/invoices.go:992`, not `invoices.go:992`): a bare file name cannot be printed.
 
-For a claim, the trigger is the claim, quoted or tightly paraphrased, and the last field is what the code really does. For a deletion, `file:line` is the removed line in the diff. For a caller, `file:line` is the caller's line and the trigger is the changed name or contract. For intent, `file:line` is the task file's line, the trigger is the reading the diff does not implement, and the last field is where that reading's expectation lives.
+For a claim, the trigger is the claim, quoted or tightly paraphrased, and the last field is what the code really does. For a deletion, `file:line` is the removed line in the diff. For a caller, `file:line` is the caller's line and the trigger is the changed name or contract. For intent, `file:line` is the task file's line, the trigger is the reading the diff does not implement, and the last field is where that reading's expectation lives. For an accepted outcome, the kind is `claim`, `file:line` is the line of plan.md, and the last field is what the code really does, or what would settle it. For a decision of the user, the kind is `intent`, `file:line` is the line of the decision, and the trigger quotes it. The consequence is the outcome that the decision does not name.
 
 Nothing found: the report is the single line `No findings.`

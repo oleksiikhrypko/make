@@ -2,11 +2,16 @@
 # A review round's material in <ctx>/review/, and the rows of its triage.md:
 #   review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>...   diffs, the commits to review, known findings
 #   review.sh pending <workspace> <ctx> <base|-> <repo>...             what no finished round has reviewed (the State block)
+#   review.sh signs <workspace> <ctx> <base|-> <repo>...               the commits with a sign of a rollout that no finished
+#                                                                      round reviewed and that no ended finish reported
 #   review.sh refresh <workspace> <ctx> <base|-> <repo>...             only <repo>.diff and .untracked, as the code is now
 #   review.sh outside <workspace> <ctx> <base|-> <repo>...             the exact change for the outside review, which starts
 #                                                                      or goes on; known findings
 #   review.sh traces <workspace> <ctx> <base|-> <repo>...              what changed in the repos since that start
 #   review.sh done <ctx> [outside]                                     the round's triage is written, or the outside review's
+#   review.sh rollout <ctx> [ask]                                      the kind of the started round; is the rollout reviewer
+#                                                                      due in it, and is its report there; ask: the user's
+#                                                                      words start it, also when the round starts again
 #   review.sh rows <ctx>                                               triage.md's open rows, one line each
 #   review.sh rows <ctx> r<round> <#>... [r<round> <#>...]             those rows whole
 #   review.sh decide <ctx> <decision> r<round> <#>... [...]            sets the decision cell of those rows
@@ -35,6 +40,11 @@
 #   u <blob> <committed blob> r<round> <path>  a file changed and not committed, as the round saw it, and the committed
 #                                              version it was a change of
 #   b <ref> - - -                              the base the user named
+# rollout.next is the started round's decision about the rollout reviewer, one line. rollout.done is that line of the
+# last finished round that had this reviewer; with no such file, no finished round had it. rollout.ask is the
+# user's request for this reviewer, until a round that had it is finished: what the first answer to the request said
+# that the reviewer reads, "the new commits" or "the whole change".
+# round.next is the kind of the started round, full or delta: a full round can keep its delta files too.
 # <repo>.reviewed.next is the started round's own list, so a round that dies before its triage reviews the same
 # commits again. A commit or file that changes only tests waits for the next round and does not make review stale.
 # Nothing here changes the index, HEAD or the working tree: a round reads uncommitted work through tree objects
@@ -47,14 +57,120 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 mode=$1
 [ "$#" -gt 0 ] && shift
+tests='(_test\.go|_test\.py|\.test\.[jt]sx?|\.spec\.[jt]sx?)$|(^|/)(tests?|__tests__|testdata)/|(^|/)test_[^/]*\.py$'
+# files that give the rollout reviewer nothing to read; a file that this list does not know counts as code
+no_code="$tests"'|(^|/)conftest\.py$|(^|/)(fixtures|mocks?|e2e)/|\.(md|rst|adoc|png|jpe?g|gif|svg|webp|ico|pdf)$|(^|/)docs?/.*\.(txt|html)$|(^|/)(README|LICENSE|NOTICE|CHANGELOG)(\.txt)?$|(^|/)(__)?generated(__)?/|[._]generated\.|\.pb\.go$|_pb2(_grpc)?\.pyi?$|(^|/)(go\.sum|[^/]*[.-]lock(\.json|\.ya?ml)?)$'
+
+# the signs of a rollout in the added and removed lines and the paths of these diffs, "<sign> (<first file>), ..."; a
+# conflict marker of a merge holds the subject of a commit, so it is no sign; the system awk has no \b and no (?i)
+rollout_signs() {
+  NO_CODE="$no_code" LC_ALL=C awk '
+    function sign(s) { if (!(s in seen)) { seen[s] = 1; list = list (list == "" ? "" : ", ") s " (" file ")" } }
+    /^diff --git / {
+      file = $0; sub(/^.* b\//, "", file); code = file !~ ENVIRON["NO_CODE"]
+      if (!code) next
+      moves = file ~ /(^|\/)(migrations?|db\/migrate|alembic\/versions)\//
+      if (moves) sign("migration")
+      else if (file ~ /\.sql$|(^|\/)schema\.(prisma|rb)$/) sign("data schema")
+      if (file ~ /(^|\/)(schedules?|cron(jobs?)?)\//) sign("background job")
+      if (file ~ /(^|\/)(\.env[^\/]*|values[^\/]*\.ya?ml|docker-compose[^\/]*\.ya?ml|config\.(ya?ml|toml|json)|settings\.py)$|\.tf(vars)?$|(^|\/)(helm|deploy|charts?|infrastructure)\/.*\.(ya?ml|json)$/) sign("setting")
+      if (file ~ /\.proto$|\.graphqls?$|(openapi|swagger)[^\/]*\.(ya?ml|json)$|\.schema\.json$|(^|\/)contracts?\/.*\.(json|ya?ml)$/) sign("API contract")
+      next
+    }
+    !code || !/^[-+]/ || /^(\+\+\+|---) / || /^-(<<<<<<<|>>>>>>>)/ { next }
+    !moves && /(CREATE|ALTER|DROP) (UNIQUE )?(TABLE|INDEX|TYPE)([^A-Za-z0-9_]|$)/ { sign("data schema") }
+    /ScheduleConfig\(|schedule_id=|crontab\(|(^|[^A-Za-z0-9_])cron([^A-Za-z0-9_]|$)|CronJob|periodic_task|shared_task|@app\.task|@workflow\.defn|@activity\.defn|time\.NewTicker|asyncio\.create_task\(/ { sign("background job") }
+    /os\.environ|os\.getenv|os\.Getenv|os\.LookupEnv|process\.env\.|(^|[^A-Za-z0-9_])env:"[A-Z]|envconfig:|mapstructure:"/ { sign("setting") }
+    tolower($0) ~ /feature[_ ]?(flag|switch|gate)|launchdarkly|unleash|waffle|is_?feature_?enabled/ || /[A-Z]_ENABLED([^A-Za-z0-9_]|$)/ { sign("flag") }
+    /httpx\.|requests\.(get|post|put|patch|delete|Session)\(|http\.NewRequest|http\.Client\{|aiohttp|(^|[^A-Za-z0-9_])axios|boto3|grpc\.(Dial|NewClient|insecure_channel|aio)|openai\.|genai\./ { sign("external call") }
+    END { print list }' "$@"
+}
+
+# the paths of the whole change, relative to their repo: a folder above the repo with the name tests is not a test
+changed_paths() {
+  local f path top
+  for f in "$out"/*.diff; do
+    case "$f" in *.delta.diff) ;; *) LC_ALL=C sed -n 's/^diff --git .* b\///p' "$f" ;; esac
+  done
+  cat "$out"/*.untracked 2>/dev/null | while IFS= read -r path; do
+    top=${path%/*}
+    while [ -n "$top" ] && [ ! -e "$top/.git" ]; do top=${top%/*}; done
+    printf '%s\n' "${path#"$top"/}"
+  done
+}
+
+# a full round that an earlier version started has no delta files
+rollout_scope() {
+  if [ -f "$out/rollout.done" ] && ls "$out"/*.delta.diff >/dev/null 2>&1; then echo "the new commits"; else echo "the whole change"; fi
+}
+
+rollout_decide() {
+  local signs scope diffs=("$out"/*.delta.diff)
+  scope=$(rollout_scope)
+  if [ ! -f "$out/rollout.done" ]; then
+    if [ -n "$(changed_paths | grep -vE "$no_code")" ]; then echo "due, reads $scope: no finished round had this reviewer"
+    else echo "not needed: only documents, tests, images or generated files changed"
+    fi
+    return
+  fi
+  [ "$scope" = "the new commits" ] || diffs=("$out"/*.diff)
+  signs=$(rollout_signs "${diffs[@]}")
+  if [ -n "$signs" ]; then echo "due, reads $scope: $signs"; else echo "not needed: no sign in the new commits"; fi
+}
+
+# the decision of the started round. A round that an earlier version started wrote none, and can leave the one of the
+# round before it behind. A request of the user outlives a new start of the round, and what the reviewer reads for it
+# does not shrink
+rollout_state() {
+  local state scope
+  if [ -f "$out/rollout.next" ] && [ "$(mtime "$out/rollout.next")" -ge "$(newest_diff "$out")" ]; then state=$(cat "$out/rollout.next")
+  else state=$(rollout_decide)
+  fi
+  if [ -f "$out/rollout.ask" ]; then
+    scope=$(rollout_scope)
+    [ "$(cat "$out/rollout.ask")" = "the new commits" ] || scope="the whole change"
+    case "$state" in "due, reads $scope: "*) ;; *) state="due, reads $scope: the user asks for it" ;; esac
+  fi
+  printf '%s\n' "$state"
+}
+
+# rollout_missing <state>: the reviewer is due, and the started round has no report of it
+rollout_missing() {
+  case "$1" in due*) ;; *) return 1 ;; esac
+  [ ! -s "$out/rollout.md" ] || [ "$(mtime "$out/rollout.md")" -lt "$(newest_diff "$out")" ]
+}
+
+round_started() { ls "$out"/*.reviewed.next >/dev/null 2>&1; }
+
+# the kind of the started round. An earlier version writes no round.next, and can leave the one of the round before it
+# behind, older than its own lists; only its delta round has delta files
+round_kind() {
+  local f
+  for f in "$out"/*.reviewed.next; do
+    [ "$f" -nt "$out/round.next" ] || continue
+    if ls "$out"/*.delta.diff >/dev/null 2>&1; then echo delta; else echo full; fi
+    return
+  done
+  cat "$out/round.next"
+}
 
 if [ "$mode" = done ]; then
-  if [ "$2" = outside ]; then rm -f "${1%/}/review/outside.next"
+  out="${1%/}/review"
+  if [ "$2" = outside ]; then rm -f "$out/outside.next"
   else
-    for f in "${1%/}"/review/*.reviewed.next; do
+    if round_started; then
+      state=$(rollout_state)
+      if rollout_missing "$state"; then
+        echo "done: the round stays open: the rollout reviewer is due and review/rollout.md is missing"
+        exit 0
+      fi
+      case "$state" in due*) printf '%s\n' "$state" > "$out/rollout.done"; rm -f "$out/rollout.ask" ;; esac
+    fi
+    for f in "$out"/*.reviewed.next; do
       [ -e "$f" ] || continue
       mv -f "$f" "${f%.next}"
     done
+    rm -f "$out/rollout.next" "$out/round.next"
   fi
   # a finding that got no row is lost to fix: the newest round's reviewers: line against the rows of its table
   awk '
@@ -62,7 +178,18 @@ if [ "$mode" = done ]; then
     /^reviewers:/ { said = 0; n = split($0, part, ","); for (i = 1; i <= n; i++) if (match(part[i], /[0-9]+[ \t]*$/)) said += substr(part[i], RSTART) }
     /^\|[ ]*[0-9]+[ ]*\|/ { rows++ }
     END { if (said >= 0 && said != rows) printf "done: the reviewers: line counts %d finding(s) and the round\047s table has %d row(s): every finding gets a row, dropped ones included\n", said, rows }
-  ' "${1%/}/review/triage.md" 2>/dev/null
+  ' "$out/triage.md" 2>/dev/null
+  exit 0
+fi
+
+if [ "$mode" = rollout ]; then
+  out="${1%/}/review"
+  round_started || { echo "rollout: no started round"; exit 0; }
+  [ "$2" != ask ] || [ -f "$out/rollout.ask" ] || rollout_scope > "$out/rollout.ask"
+  state=$(rollout_state)
+  ! rollout_missing "$state" || state="$state; review/rollout.md is missing"
+  echo "round: $(round_kind)"
+  echo "rollout: $state"
   exit 0
 fi
 
@@ -273,10 +400,13 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
 fi
 
 feature=${1%/} work=${2%/}
+# signs reads the repos as pending does: no fetch, no folder
+signs=
+[ "$mode" != signs ] || { mode=pending signs=1; }
 case "$mode" in
   round) want=$3 base=$4; [ "$#" -ge 4 ] && shift 4 ;;
   refresh|pending|outside|traces) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
-  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx> | history <ctx> <place|-> r<round> <#>..."; exit 0 ;;
+  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|signs|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rollout <ctx> [ask] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx> | history <ctx> <place|-> r<round> <#>..."; exit 0 ;;
 esac
 [ "$base" = - ] && base=
 [ -d "$feature" ] && [ -n "$work" ] && [ "$#" -gt 0 ] || { echo "review.sh: give the workspace, the task folder and the repos"; exit 0; }
@@ -286,7 +416,6 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/mw-review.XXXXXX") || exit 0
 trap 'rm -rf "$tmp"' EXIT
 tab=$(printf '\t')
 zero=0000000000000000000000000000000000000000
-tests='(_test\.go|_test\.py|\.test\.[jt]sx?|\.spec\.[jt]sx?)$|(^|/)(tests?|__tests__|testdata)/|(^|/)test_[^/]*\.py$'
 
 # sets repo, name and only for $rel; in the workspace itself (.) the task files are not the task's code
 at_repo() {
@@ -322,13 +451,15 @@ ahead_note() {
 others() { git -C "$repo" -c core.quotePath=false ls-files --others --exclude-standard "${only[@]}"; }
 untracked() { others | grep -v '/$'; }
 
+# writes to $to: review/ itself in a refresh, a folder in $tmp at the start of a round
 write_diff() {
-  git -C "$repo" -c core.quotePath=false -c diff.ignoreSubmodules=dirty diff "${plain_diff[@]}" "$mb" "${only[@]}" > "$out/$name.diff"
-  untracked | while IFS= read -r f; do printf '%s/%s\n' "$repo" "$f"; done > "$out/$name.untracked"
-  echo "$name: $(grep -c '^diff --git' "$out/$name.diff") changed, $(wc -l < "$out/$name.untracked" | tr -d ' ') untracked"
+  git -C "$repo" -c core.quotePath=false -c diff.ignoreSubmodules=dirty diff "${plain_diff[@]}" "$mb" "${only[@]}" > "$to/$name.diff"
+  untracked | while IFS= read -r f; do printf '%s/%s\n' "$repo" "$f"; done > "$to/$name.untracked"
+  echo "$name: $(grep -c '^diff --git' "$to/$name.diff") changed, $(wc -l < "$to/$name.untracked" | tr -d ' ') untracked"
 }
 
 if [ "$mode" = refresh ]; then
+  to=$out
   for rel in "$@"; do open_repo && write_diff; done
   exit 0
 fi
@@ -423,6 +554,8 @@ committed_as_reviewed() {
       END { exit !(n > 0 && !bad) }'
 }
 
+merge_diff() { git -C "$repo" -c core.quotePath=false show "${plain_diff[@]}" --no-show-signature --remerge-diff --format= "$1" "${only[@]}"; }
+
 # $tmp/$name.units: what no finished round has reviewed, as "<kind><tab><id><tab><other id><tab><what><tab><text>":
 # c a commit, m a merge commit that changed something by hand, u an uncommitted file; <what> is code, or tests when
 # only test files change. $tmp/$name.clean: the commits that need no review, as
@@ -437,7 +570,7 @@ find_units() {
   while read -r c n; do
     subj=$(git -C "$repo" log -1 --no-show-signature --format=%s "$c")
     if [ "$n" -gt 1 ]; then
-      if git -C "$repo" show "${plain_diff[@]}" --no-show-signature --remerge-diff --format= "$c" "${only[@]}" > "$tmp/remerge" 2>/dev/null && [ ! -s "$tmp/remerge" ]; then
+      if merge_diff "$c" > "$tmp/remerge" 2>/dev/null && [ ! -s "$tmp/remerge" ]; then
         printf '%s\t-\t-\t%s\n' "$c" "$subj" >> "$tmp/$name.clean"
       else printf 'm\t%s\t-\tcode\t%s\n' "$c" "$subj"
       fi
@@ -527,21 +660,6 @@ if [ "$mode" = traces ]; then
   exit 0
 fi
 
-if [ "$mode" = pending ]; then
-  code=0 only_tests=0
-  for rel in "$@"; do
-    open_repo || continue
-    load_ledger next
-    find_units
-    n=$(awk -F'\t' '$4 == "code"' "$tmp/$name.units" | grep -c .)
-    only_tests=$((only_tests + $(awk -F'\t' '$4 == "tests"' "$tmp/$name.units" | grep -c .)))
-    [ "$n" = 0 ] || echo "$name: $(summary code)"
-    code=$((code + n))
-  done
-  echo "pending: $code $only_tests"
-  exit 0
-fi
-
 # a tree like $1 (a commit or a tree) to diff $2 against: each file that a finished round saw uncommitted, as a
 # change of the version $1 has, holds what that round saw, so that the diff shows only what came after it
 reviewed_base() {
@@ -564,6 +682,47 @@ reviewed_base() {
   printf '%s\n' "${t:-$1}"
 }
 
+if [ -n "$signs" ]; then
+  # a finish that ended while the review was dropped reported the commits before it, and its squash mixes reviewed and
+  # unreviewed work; the log has no seconds
+  since=$(awk '
+    { event = $4 " " $5 }
+    event == "skip: review" && $6 != "full" { dropped = 1 }
+    event == "review: done" { dropped = 0 }
+    event == "finish: done" && dropped { since = $2 " " $3 }
+    END { print since }' "$work/log.md" 2>/dev/null)
+  for rel in "$@"; do
+    open_repo || continue
+    load_ledger
+    find_units
+    while IFS="$tab" read -r kind id _ _ text; do
+      [ "$kind" != u ] || continue
+      [ "$(git -C "$repo" log -1 --no-show-signature --date=format-local:'%Y-%m-%d %H:%M' --format=%cd "$id")" \> "$since" ] || continue
+      if [ "$kind" = m ]; then merge_diff "$id"
+      else git -C "$repo" -c core.quotePath=false diff "${plain_diff[@]}" "$(reviewed_base "$id^" "$id")" "$id" "${only[@]}"
+      fi > "$tmp/commit.diff" 2>/dev/null
+      found=$(rollout_signs "$tmp/commit.diff")
+      [ -z "$found" ] || printf 'rollout: not checked: %s: %s %s: %s\n' "$name" "${id:0:10}" "$text" "$found"
+    done < "$tmp/$name.units"
+  done
+  exit 0
+fi
+
+if [ "$mode" = pending ]; then
+  code=0 only_tests=0
+  for rel in "$@"; do
+    open_repo || continue
+    load_ledger next
+    find_units
+    n=$(awk -F'\t' '$4 == "code"' "$tmp/$name.units" | grep -c .)
+    only_tests=$((only_tests + $(awk -F'\t' '$4 == "tests"' "$tmp/$name.units" | grep -c .)))
+    [ "$n" = 0 ] || echo "$name: $(summary code)"
+    code=$((code + n))
+  done
+  echo "pending: $code $only_tests"
+  exit 0
+fi
+
 # the round's sections into <repo>.delta.diff, one per commit, then the uncommitted files; sets dl, its changed lines
 write_delta() {
   local kind id alt what text n from paths
@@ -576,7 +735,7 @@ write_delta() {
       c) from=$(reviewed_base "$id^" "$id"); n=$(size "$from" "$id")
         printf '=== commit %s %s\n' "${id:0:10}" "$text" >> "$tmp/sections"
         git -C "$repo" -c core.quotePath=false diff "${plain_diff[@]}" "$from" "$id" "${only[@]}" >> "$tmp/sections" ;;
-      m) if git -C "$repo" -c core.quotePath=false show "${plain_diff[@]}" --no-show-signature --remerge-diff --format= "$id" "${only[@]}" > "$tmp/remerge" 2>/dev/null; then
+      m) if merge_diff "$id" > "$tmp/remerge" 2>/dev/null; then
           n=$(git -C "$repo" show --remerge-diff --format= --numstat "$id" "${only[@]}" 2>/dev/null | lines)
           printf '=== merge %s %s: only what the merge commit itself changed, its conflict resolutions (the "-" lines hold the conflict)\n' "${id:0:10}" "$text" >> "$tmp/sections"
           cat "$tmp/remerge" >> "$tmp/sections"
@@ -598,7 +757,7 @@ write_delta() {
     dl=$((dl + n))
     printf '# uncommitted, %s file(s): %s changed lines\n' "${#paths[@]}" "$n" >> "$tmp/index"
   fi
-  cat "$tmp/index" "$tmp/sections" > "$out/$name.delta.diff"
+  cat "$tmp/index" "$tmp/sections" > "$to/$name.delta.diff"
 }
 
 # what this round's triage will have reviewed: the earlier rounds' lines, every commit on the line, the uncommitted
@@ -618,7 +777,7 @@ write_next() {
   } | while read -r kind id alt st text; do
     if [ "$kind" = c ] && [ "$alt" = - ]; then alt=$(patch_id "$id"); fi
     printf '%s %s %s %s %s\n' "$kind" "$id" "${alt:--}" "$st" "$text"
-  done > "$out/$name.reviewed.next"
+  done > "$to/$name.reviewed.next"
 }
 
 round=$(( $(grep -cE '^## [0-9]{4}-' "$out/triage.md" 2>/dev/null) + 1 ))
@@ -668,12 +827,17 @@ if [ "$mode" = outside ]; then
 fi
 
 full=0 delta=0 units=0 known=0 failed=
+# a start can stop at any point, in a fetch for example. So its files go to $tmp, and into review/ only at its end, the
+# lists last: before that, no round is started and the old diffs are whole. The files of the start before this one go
+# out also for a repo that left the task: done takes each list, rollout_decide each diff
+rm -f "$out"/*.reviewed.next "$out/rollout.next" "$out/round.next"
+to="$tmp/new"; mkdir "$to"
 : > "$tmp/notes"
 for rel in "$@"; do
   open_repo || { failed=1; continue; }
   write_diff
   # <repo>.symbols: a round of an earlier version left a map of changed names there, and a stale one would mislead
-  rm -f "$out/$name.reviewed.next" "$out/$name.delta.diff" "$out/$name.symbols"
+  rm -f "$out/$name.symbols"
   tree=$(snapshot) || tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')
   fl=$(size "$mb" "$tree")
   [ "$fl" -gt 0 ] || continue
@@ -690,23 +854,35 @@ for rel in "$@"; do
   fi
   write_next
 done
-[ -z "$failed" ] || { echo "round: not started, a repo has no merge base: ask for its base and rerun"; rm -f "$out"/*.reviewed.next "$out"/*.delta.diff; exit 0; }
+[ -z "$failed" ] || { echo "round: not started, a repo has no merge base: ask for its base and rerun"; exit 0; }
+rm -f "$out"/*.diff "$out"/*.untracked
+mv "$to"/*.diff "$to"/*.untracked "$out"
 
 kind=full why=
-if [ "$full" = 0 ]; then echo "round: nothing changed against the base"; rm -f "$out"/*.reviewed.next; exit 0
+if [ "$full" = 0 ]; then echo "round: nothing changed against the base"; exit 0
 elif [ "$known" = 0 ]; then why="first round"
 elif [ "$want" = full ]; then why="asked for"
 elif [ "$units" = 0 ]; then
   cut -f1 "$tmp/notes"
   echo "round: nothing to review since round $((round - 1)), every commit of the task is reviewed"
-  rm -f "$out"/*.reviewed.next "$out"/*.delta.diff; exit 0
+  exit 0
 elif [ $((delta * 2)) -gt "$full" ]; then why="more than half of the change is not reviewed yet"
 else kind=delta why="$delta of $full changed lines"
 fi
-if [ "$kind" = delta ]; then awk -F'\t' '{ print $1 ($2 == "" ? "" : " -> " $2) }' "$tmp/notes"
-else cut -f1 "$tmp/notes"; rm -f "$out"/*.delta.diff
+if [ "$units" = 0 ] && [ -f "$out/rollout.done" ]; then rollout="not needed: no new commit since the last round"
+else rollout=$(rollout_decide)
 fi
+printf '%s\n' "$rollout" > "$out/rollout.next"
+echo "$kind" > "$out/round.next"
+if [ "$kind" = delta ]; then awk -F'\t' '{ print $1 ($2 == "" ? "" : " -> " $2) }' "$tmp/notes"
+else
+  cut -f1 "$tmp/notes"
+  # in a full round too, the rollout reviewer reads only the new commits
+  case "$rollout" in "due, reads the new commits"*) ;; *) rm -f "$out"/*.delta.diff ;; esac
+fi
+mv "$to"/*.reviewed.next "$out"
 
+echo "rollout: $(rollout_state)"
 known_findings
 echo "round $round: $kind ($why)"
 exit 0

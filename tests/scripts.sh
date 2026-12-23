@@ -153,11 +153,21 @@ rm -f "$F/app/notes.go"
 mkdir -p "$C/review" && echo '## Add' > "$C/review/app.symbols"
 out=$("$S/review.sh" round "$F" "$C" auto - app)
 check "round 1" "round 1: full (first round)"
+check_line "round 1: the rollout reviewer" "rollout: due, reads the whole change: no finished round had this reviewer"
 [ ! -e "$C/review/app.symbols" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: a map of changed names that an earlier version left is still in review/"; }
 [ -s "$C/review/app.diff" ] && [ -f "$C/review/app.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: round files"; }
 out=$("$S/resolve.sh" "$F"); check "round started" "review: round 1 is started and its triage is not written; this round's reports: none"
-for r in simplicity conventions edge-cases verification-gaps spec-coverage sweep; do echo 'No findings.' > "$C/review/$r.md"; done
-out=$("$S/resolve.sh" "$F"); check "round's reports" "this round's reports: simplicity.md conventions.md edge-cases.md verification-gaps.md spec-coverage.md sweep.md"
+check_line "round started: the rollout reviewer has no report" "rollout: due, reads the whole change: no finished round had this reviewer; review/rollout.md is missing"
+out=$("$S/review.sh" done "$C"); check_line "done: the rollout reviewer has no report" "done: the round stays open: the rollout reviewer is due and review/rollout.md is missing"
+[ -f "$C/review/app.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: done: a round with no report of the rollout reviewer is closed"; }
+# an agent writes "No findings." when it has none: an empty report is a write that failed
+: > "$C/review/rollout.md"
+out=$("$S/resolve.sh" "$F"); check_line "round started: the report of the rollout reviewer is empty" "rollout: due, reads the whole change: no finished round had this reviewer; review/rollout.md is missing"
+out=$("$S/review.sh" done "$C"); check_line "done: the report of the rollout reviewer is empty" "done: the round stays open: the rollout reviewer is due and review/rollout.md is missing"
+[ -f "$C/review/app.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: done: a round with an empty report of the rollout reviewer is closed"; }
+for r in simplicity conventions edge-cases verification-gaps spec-coverage rollout sweep; do echo 'No findings.' > "$C/review/$r.md"; done
+out=$("$S/resolve.sh" "$F"); check "round's reports" "this round's reports: simplicity.md conventions.md edge-cases.md verification-gaps.md spec-coverage.md rollout.md sweep.md"
+check_line "round's reports: the rollout reviewer has its report" "rollout: due, reads the whole change: no finished round had this reviewer"
 printf '# Review triage\n\n## 2026-11-19 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 1, verification gaps 0\ncommits: the whole change\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | app/calc.go:4 (Add) | edge cases | zero is special-cased \\| odd | medium | patch |  | app/calc.go:4 | drop the branch |\n' > "$C/review/triage.md"
 "$S/review.sh" done "$C"
 out=$("$S/resolve.sh" "$F"); check "next fix" "next: fix"; check "row listed" "r1 #1 [no decision] medium, patch: app/calc.go:4 (Add)"
@@ -327,6 +337,7 @@ printf 'package conf\n\nconst Mode = "task"\n' > conf.go
 g commit -q -am "T-8: steps"
 "$S/review.sh" round "$G" "$G/context/T-8" auto main . >/dev/null 2>&1
 printf '# Review triage\n\n## 2026-11-21 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' > "$G/context/T-8/review/triage.md"
+echo 'No findings.' > "$G/context/T-8/review/rollout.md"
 out=$("$S/review.sh" done "$G/context/T-8"); check_not "done: counts agree" "done:"
 git switch -q main
 printf 'package conf\n\nconst Mode = "main"\n' > conf.go
@@ -393,6 +404,7 @@ sed -i.bak 's/return \([0-9]*\)$/return \1 + 1/' steps.go && rm -f steps.go.bak
 g commit -q -am "T-7: steps" && g push -q -u origin T-7 2>/dev/null
 "$S/review.sh" round "$B" "$B/context/T-7" auto - . >/dev/null 2>&1
 printf '# Review triage\n\n## 2026-11-21 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' > "$B/context/T-7/review/triage.md"
+echo 'No findings.' > "$B/context/T-7/review/rollout.md"
 "$S/review.sh" done "$B/context/T-7"
 git clone -q "$T/base.git" "$T/mate" 2>/dev/null
 mate() { (cd "$T/mate" && "$@") >/dev/null 2>&1; }
@@ -473,6 +485,7 @@ fin() { (cd "$FN" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t
 fin_round() {
   "$S/review.sh" round "$FN" "$FC" "$1" - . >/dev/null 2>&1
   printf '\n## 2026-12-12 1%s:00 (round %s, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' "$2" "$2" >> "$FC/review/triage.md"
+  echo 'No findings.' > "$FC/review/rollout.md"
   "$S/review.sh" done "$FC" >/dev/null
 }
 out=$(fin squash "$FN" . "T-14: x"); check "finish: no wip commit" "nothing to squash"
@@ -659,11 +672,560 @@ echo '// a' >> steps.go
 (cd "$H" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" wip "$H" T-15 "build 1" . steps.go >/dev/null)
 "$S/review.sh" round "$H" "$HC" auto - . >/dev/null 2>&1
 printf '# Review triage\n\n## 2026-12-12 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' > "$HC/review/triage.md"
+echo 'No findings.' > "$HC/review/rollout.md"
 "$S/review.sh" done "$HC" >/dev/null
 printf '#!/bin/sh\necho "// hooked" >> steps.go && git add steps.go\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 (cd "$H" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$S/commit.sh" squash "$H" . "T-15: hook" >/dev/null)
 "$S/step.sh" done "$HC" finish "squashed" >/dev/null
 out=$("$S/resolve.sh" "$H"); check_line "finish: a hook that changes the content gives review" "next: review"
+
+# the rollout reviewer: each round says if it is due, what it reads and why. The clone is below a folder with the name
+# tests: that name must not make a new file of the repo a test
+RO="$T/tests/rollout" ROC="$T/tests/rollout/context/T-40"
+git clone -q "$T/base.git" "$RO" 2>/dev/null
+cd "$RO" || exit 99
+user_settings
+git switch -q -c T-40 --no-track origin/main
+mkdir -p "$ROC/review" docs tests
+printf '# T-40: rollout\n\n- **Kind**: feature\n- **Branch**: T-40\n' > "$ROC/task.md"
+printf '# Spec: x\n**Status**: checked 2026-12-12\n' > "$ROC/spec.md"
+echo '# Plan' > "$ROC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 note\n\n- [X] T001 [R1] test\n' > "$ROC/tasks.md"
+ro_state() { out=$("$S/resolve.sh" "$RO"); }
+ro_ask() { out=$("$S/review.sh" rollout "$ROC" ask 2>&1); }
+ro_open() {
+  out=$("$S/review.sh" done "$ROC"); check_line "$1" "done: the round stays open: the rollout reviewer is due and review/rollout.md is missing"
+  [ -f "$ROC/review/ROOT.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: $1: the round is closed"; }
+}
+ro_round() { out=$("$S/review.sh" round "$RO" "$ROC" "$1" - . 2>&1); }
+# ro_kind <round> <kind>: the state names the kind as the round starts, and after record refreshes the diffs of the round
+ro_kind() {
+  ro_state; check_line "rollout: the state names the kind of $1" "round: $2"
+  touch -c -t 202601010000 "$ROC/review/ROOT.reviewed.next" "$ROC/review/round.next"
+  "$S/review.sh" refresh "$RO" "$ROC" - . >/dev/null 2>&1
+  ro_state; check_line "rollout: the state names the kind of $1, after a refresh" "round: $2"
+}
+ro_done() {
+  printf '\n## 2026-12-23 1%s:00 (round %s, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0\ncommits: the whole change\n' "$1" "$1" >> "$ROC/review/triage.md"
+  "$S/review.sh" done "$ROC" >/dev/null
+}
+for f in README.md docs/notes.txt tests/test_note.py logo.png note.pb.go package-lock.json; do echo 'note' > "$f"; done
+g add README.md docs tests logo.png note.pb.go package-lock.json && g commit -q -m "T-40: no code"
+ro_round auto
+check_line "rollout: a first round with no code" "rollout: not needed: only documents, tests, images or generated files changed"
+printf 'package note\n\nconst Kind = 1\n' > note.go
+ro_round auto
+check_line "rollout: a new file of code that is not committed" "rollout: due, reads the whole change: no finished round had this reviewer"
+rm -f note.go
+ro_round auto
+ro_state; check_line "rollout: the state of a round that does not need the reviewer" "rollout: not needed: only documents, tests, images or generated files changed"
+printf 'caf\xe9\n' >> README.md && printf 'package note\n\nconst Kind = 1\n' > note.go && g add README.md note.go && g commit -q -m "T-40: bytes in a document"
+out=$(LC_ALL=en_US.UTF-8 "$S/review.sh" round "$RO" "$ROC" auto - . 2>&1)
+check_line "rollout: a first round, bytes that are not UTF-8" "rollout: due, reads the whole change: no finished round had this reviewer"
+git reset -q --hard HEAD^
+ro_round auto
+"$S/step.sh" state "$ROC" >/dev/null
+out=$(cat "$ROC/state.md"); check_line "rollout: state.md has the line" "rollout: not needed: only documents, tests, images or generated files changed"
+ro_ask; check_line "rollout: the user asks in a round of documents" "rollout: due, reads the whole change: the user asks for it; review/rollout.md is missing"
+ro_open "rollout: the user asked, and there is no report"
+rm -f "$ROC/review/rollout.ask"
+ro_round auto
+ro_done 1
+[ -f "$ROC/review/ROOT.reviewed" ] && [ ! -e "$ROC/review/ROOT.reviewed.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: rollout: a round that does not need the reviewer stays open"; }
+ro_ask; check_line "rollout: the user asks with no started round" "rollout: no started round"
+echo 'more' >> README.md && g commit -q -am "T-40: more documents"
+ro_round auto; check "rollout: a later round of documents" "round 2: delta"
+ro_ask; check_line "rollout: the user asks in a later round, and no finished round had the reviewer" "rollout: due, reads the whole change: the user asks for it; review/rollout.md is missing"
+echo 'one more' >> README.md && g commit -q -am "T-40: one more document"
+ro_round auto; check_line "rollout: the user asked, and the round of documents starts again" "rollout: due, reads the whole change: the user asks for it"
+printf 'package note\n\nconst Kind = 1\n' > note.go && g add note.go && g commit -q -m "T-40: note"
+ro_round auto
+check_line "rollout: the finished round did not have the reviewer" "rollout: due, reads the whole change: no finished round had this reviewer"
+out=$(printf '%s\n' "$out" | tail -n 1); check "rollout: the last line names the round" "round 2: "
+# a round that an earlier version started has none of the two files
+rm -f "$ROC/review/rollout.next" "$ROC/review/rollout.done"
+ro_state; check_line "rollout: a round of an earlier version" "rollout: due, reads the whole change: no finished round had this reviewer; review/rollout.md is missing"
+echo 'No findings.' > "$ROC/review/rollout.md"
+ro_done 2
+while IFS='|' read -r sign file line; do
+  mkdir -p "$(dirname "$file")"
+  printf '%s\n' "$line" > "$file"
+  g add "$file" && g commit -q -m "T-40: $sign"
+  ro_round auto
+  check_line "rollout: a later round, $sign ($file)" "rollout: due, reads the new commits: $sign ($file)"
+  git reset -q --hard HEAD^
+done <<'EOF'
+migration|db/migrations/0002_note.sql|ALTER TABLE note ADD kind text;
+data schema|store/tables.go|const create = "CREATE TABLE note (id int)"
+data schema|store/report.sql|select 1;
+background job|jobs/clean.py|schedule_id="clean-old-notes",
+background job|cron/clean.py|x = 1
+background job|ci/clean.yaml|cron: "0 3 * * *"
+setting|cmd/main.go|limit := os.Getenv("NOTE_LIMIT")
+setting|conf/port.go|Port string `env:"PORT"`
+setting|deploy/values.yaml|limit: 1
+flag|notes/list.py|if FeatureFlag("fast_list"):
+flag|notes/fast.py|FAST_LIST_ENABLED = True
+API contract|api/note.proto|string kind = 3;
+API contract|api/openapi.yaml|title: note
+API contract|docs/openapi.yaml|title: note
+external call|notes/send.py|httpx.post(url, json=note)
+external call|web/send.ts|axios.post(url)
+EOF
+mkdir -p jobs && printf 'schedule_id="clean-old-notes",\nhttpx.post(url, json=note)\n' > jobs/clean.py && g add jobs && g commit -q -m "T-40: two signs"
+ro_round auto
+check_line "rollout: a later round, two signs" "rollout: due, reads the new commits: background job (jobs/clean.py), external call (jobs/clean.py)"
+check "rollout: a later round, two signs, is a delta round" "round 3: delta"
+ro_kind "a delta round" delta
+# an earlier version writes no round.next. It can leave the one of the round before it behind, and the list of a repo
+# that left the task
+rm -f "$ROC/review/round.next"
+ro_kind "a delta round of an earlier version" delta
+echo full > "$ROC/review/round.next" && touch -t 202601010000 "$ROC/review/round.next" "$ROC/review/APP.reviewed.next" && touch "$ROC/review/ROOT.reviewed.next"
+ro_state; check_line "rollout: a kind that an earlier round left" "round: delta"
+git reset -q --hard HEAD^
+printf '// \xff\xfe\nlimit := os.Getenv("NOTE_LIMIT")\n' > limit.go && g add limit.go && g commit -q -m "T-40: bytes"
+ro_round auto
+check_line "rollout: a later round, bytes that are not UTF-8" "rollout: due, reads the new commits: setting (limit.go)"
+git reset -q --hard HEAD^
+printf '// micron, crony\nFAST_ENABLED_AT = 1\n' >> note.go && g commit -q -am "T-40: sign words in longer words"
+ro_round auto
+check_line "rollout: a later round, a sign word in a longer word" "rollout: not needed: no sign in the new commits"
+git reset -q --hard HEAD^
+echo '// plain' >> note.go && g commit -q -am "T-40: plain"
+ro_round auto
+check_line "rollout: a later round, plain code" "rollout: not needed: no sign in the new commits"
+printf 'package note\n\nvar limit = os.Getenv("NOTE_LIMIT")\n' > note_test.go && g add note_test.go && g commit -q -m "T-40: test"
+ro_round auto
+check_line "rollout: a later round, a sign only in a test" "rollout: not needed: no sign in the new commits"
+echo 'due, reads the new commits: flag (old.go)' > "$ROC/review/rollout.next" && touch -t 202601010000 "$ROC/review/rollout.next"
+ro_state; check_line "rollout: a decision that an earlier round left" "rollout: not needed: no sign in the new commits"
+touch -t 202601010000 "$ROC/review/rollout.md"
+ro_ask; check_line "rollout: the user asks in a later round, and the report is older" "rollout: due, reads the new commits: the user asks for it; review/rollout.md is missing"
+ro_open "rollout: the user asked in a later round, and the report is older"
+echo 'No findings.' > "$ROC/review/rollout.md"
+ro_done 3
+[ ! -e "$ROC/review/round.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: rollout: a closed round leaves round.next"; }
+mkdir -p "$T/mate/db/migrations" && echo 'CREATE TABLE base (id int);' > "$T/mate/db/migrations/0001_base.sql"
+mate g add db; mate g commit -q -m "main: a migration"; mate g push -q origin main
+g fetch -q origin main && g merge -q --no-edit origin/main >/dev/null 2>&1
+[ -f db/migrations/0001_base.sql ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: rollout: the merge did not bring the migration of the base"; }
+echo '// more' >> note.go && g commit -q -am "T-40: more"
+ro_round auto
+check_line "rollout: a merge of a base with a migration" "rollout: not needed: no sign in the new commits"
+ro_done 4
+mv "$ROC/review/rollout.done" "$T/rollout.done"
+ro_round full
+check_line "rollout: a full round with no new commit, and no finished round had the reviewer" "rollout: due, reads the whole change: no finished round had this reviewer"
+mv "$T/rollout.done" "$ROC/review/rollout.done"
+ro_round full
+check_line "rollout: a full round with no new commit" "rollout: not needed: no new commit since the last round"
+[ ! -e "$ROC/review/ROOT.delta.diff" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: rollout: a full round with no new commit has a ROOT.delta.diff"; }
+rm -f "$ROC/review/rollout.md"
+ro_ask; check_line "rollout: the user asks in a full round with no new commit" "rollout: due, reads the whole change: the user asks for it; review/rollout.md is missing"
+rm -f "$ROC/review/rollout.ask"
+mkdir -p db/migrations && echo 'ALTER TABLE note ADD kind text;' > db/migrations/0002_note.sql
+g add db && g commit -q -m "T-40: a migration"
+ro_round full
+check_line "rollout: a full round with a new migration" "rollout: due, reads the new commits: migration (db/migrations/0002_note.sql)"
+check "rollout: a full round with a new migration is full" "round 5: full (asked for)"
+out=$(cat "$ROC/review/ROOT.delta.diff" 2>&1)
+check "rollout: a full round keeps the new commits" "+ALTER TABLE note ADD kind text;"
+check_not "rollout: a full round keeps only the new commits" "+const Kind = 1"
+ro_state; check_line "rollout: the state of a full round with a new migration" "rollout: due, reads the new commits: migration (db/migrations/0002_note.sql); review/rollout.md is missing"
+ro_kind "a full round that keeps the new commits" full
+rm -f "$ROC/review/rollout.next" "$ROC/review/round.next" "$ROC/review/ROOT.delta.diff"
+ro_state; check "rollout: a full round of an earlier version, which keeps no delta file" "rollout: due, reads the whole change: migration ("
+check_line "rollout: the state names the kind of a full round of an earlier version" "round: full"
+echo '// late' >> note.go && g commit -q -am "T-40: late"
+ro_state; check "rollout: the code changed after the start" "the round starts again"
+check_not "rollout: the code changed after the start, no decision" "rollout:"
+
+# after a dropped review the State block names each commit with a sign that no finished round reviewed
+RO_SKIP="the user: no more review"
+ro_line() { echo "rollout: not checked: ROOT: $(git log -1 --no-show-signature --format=%H | cut -c1-10) $1"; }
+ro_round auto
+echo 'No findings.' > "$ROC/review/rollout.md"
+ro_done 5
+echo '// after' >> note.go && g commit -q -am "T-40: after the review"
+"$S/step.sh" skip "$ROC" review "$RO_SKIP" >/dev/null
+ro_state; check_line "rollout: a dropped review and plain code, next" "next: finish"
+check_not "rollout: a dropped review and plain code" "rollout:"
+printf 'package note\n\nvar limit = os.Getenv("NOTE_LIMIT")\n' > limit.go
+ro_round auto
+check_line "rollout: a later round, a sign that is not committed" "rollout: due, reads the new commits: setting (limit.go)"
+echo 'No findings.' > "$ROC/review/rollout.md"
+ro_done 6
+echo '// plain' >> limit.go && g add limit.go && g commit -q -m "T-40: limit"
+ro_state; check_not "rollout: a dropped review and a sign that a round saw uncommitted" "rollout: not checked"
+echo 'var most = os.Getenv("NOTE_MOST")' >> limit.go && g commit -q -am "T-40: most"
+ro_state; check_line "rollout: a dropped review and a new sign in that file" "$(ro_line "T-40: most: setting (limit.go)")"
+g reset -q --hard HEAD^
+mkdir -p jobs && echo 'schedule_id="clean-old-notes",' > jobs/clean.py && g add jobs && g commit -q -m "T-40: clean old notes"
+job=$(ro_line "T-40: clean old notes: background job (jobs/clean.py)")
+ro_state; check_line "rollout: a dropped review and a later job" "$job"
+check_line "rollout: a dropped review and a later job, next" "next: finish"
+echo '// base' > "$T/mate/main9.go"
+mate g add main9.go; mate g commit -q -m "main: nine"; mate g push -q origin main
+main_before=$(git rev-parse origin/main)
+ro_state
+[ "$(git rev-parse origin/main)" = "$main_before" ] && [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$main_before" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: rollout: a dropped review, the State block fetches the base"; }
+ro_round auto
+ro_state; check_line "rollout: a dropped review and a started round with no triage" "$job"
+rm -f "$ROC/review/ROOT.reviewed.next"
+"$S/step.sh" state "$ROC" >/dev/null
+out=$(cat "$ROC/state.md"); check_line "rollout: state.md names the later job" "$job"
+printf 'auto: true\nplan: opus high\nbuild: opus high\nreview: opus xhigh\nfix: opus high\nrecord: opus medium\nreview_rounds: 4\n' > "$ROC/options"
+ro_state; check_line "rollout: a later job in auto mode" "$job"
+check_not "rollout: a later job does not stop auto mode" "auto: stop:"
+check_not "rollout: a later job does not make auto mode ask" "auto: ask:"
+rm -f "$ROC/options"
+echo 'CREATE TABLE other (id int);' > "$T/mate/db/migrations/0003_other.sql"
+mate g add db; mate g commit -q -m "main: one more migration"; mate g push -q origin main
+g fetch -q origin main && g merge -q --no-commit --no-ff origin/main >/dev/null 2>&1
+echo 'schedule_id="merge-notes",' > jobs/merge.py && g add jobs && g commit -q -m "T-40: a merge by hand"
+ro_state; check_line "rollout: a job that a merge commit adds by hand" "$(ro_line "T-40: a merge by hand: background job (jobs/merge.py)")"
+shim --remerge-diff 'exit 128'
+out=$(PATH="$T/shim:$PATH" "$S/resolve.sh" "$RO"); check_line "rollout: a merge that git cannot show, the other commits keep their line" "$job"
+sed -i.bak '/ skip: review — /d' "$ROC/log.md" && rm -f "$ROC/log.md.bak"
+ro_state; check_line "rollout: a later job with no dropped review, next" "next: review"
+check_not "rollout: a later job with no dropped review" "rollout: not checked"
+# a finish that ended while the review was not dropped named no commit
+cp "$ROC/log.md" "$T/before-finish.md"
+"$S/step.sh" done "$ROC" finish "squashed, a conflict resolved by hand" >/dev/null
+"$S/step.sh" skip "$ROC" review "$RO_SKIP" >/dev/null
+ro_state; check_line "rollout: a review that is dropped after finish ended" "$job"
+cp "$T/before-finish.md" "$ROC/log.md"
+"$S/step.sh" skip "$ROC" review "$RO_SKIP" >/dev/null
+"$S/step.sh" done "$ROC" review "round 7, delta" >/dev/null
+"$S/step.sh" done "$ROC" finish "squashed, a conflict resolved by hand" >/dev/null
+"$S/step.sh" skip "$ROC" review "$RO_SKIP" >/dev/null
+ro_state; check_line "rollout: a review that is dropped again after finish ended" "$job"
+cp "$T/before-finish.md" "$ROC/log.md"
+"$S/step.sh" skip "$ROC" "review full" "the user: no closing pass" >/dev/null
+"$S/step.sh" done "$ROC" finish "squashed, a conflict resolved by hand" >/dev/null
+"$S/step.sh" skip "$ROC" review "$RO_SKIP" >/dev/null
+ro_state; check_line "rollout: only the closing pass was dropped before finish ended" "$job"
+mv "$T/before-finish.md" "$ROC/log.md"
+"$S/step.sh" skip "$ROC" review "$RO_SKIP" >/dev/null
+"$S/step.sh" done "$ROC" finish "squashed" >/dev/null
+ro_state; check_not "rollout: finish ended and named the later job" "rollout: not checked"
+echo 'schedule_id="count-notes",' > jobs/count.py && g add jobs && GIT_COMMITTER_DATE="$(($(date +%s) + 86400)) +0000" g commit -q -m "T-40: count notes"
+job=$(ro_line "T-40: count notes: background job (jobs/count.py)")
+ro_state; check_line "rollout: a job after finish" "$job"
+check_not "rollout: a job after finish, not the earlier one" "jobs/clean.py"
+"$S/step.sh" started "$ROC" finish >/dev/null
+mkdir -p "$ROC/reports" && printf '# Finish: T-40\n\n## Preview\n\nSTOP: x\n' > "$ROC/reports/finish.md" && touch -t "$(git log -1 --no-show-signature --date=format-local:%Y%m%d%H%M --format=%cd)" "$ROC/reports/finish.md"
+ro_state; check_line "rollout: a finish that stopped keeps the line" "$job"
+cp "$ROC/log.md" "$T/one-finish.md"
+printf -- '- %s finish: done — squashed again\n' "$(git log -1 --no-show-signature --date=format-local:'%Y-%m-%d %H:%M' --format=%cd)" >> "$ROC/log.md"
+ro_state; check_not "rollout: a second finish ended and named the job" "rollout: not checked"
+# a commit made in UTC half an hour after finish: its own clock shows a time before finish
+printf -- '- %s finish: done — squashed again\n' "$(TZ=Etc/GMT-2 git log -1 --no-show-signature --date=format-local:'%Y-%m-%d %H:%M' --format=%cd)" >> "$ROC/log.md"
+echo 'schedule_id="sum-notes",' > jobs/sum.py && g add jobs && GIT_COMMITTER_DATE="$(($(git log -1 --no-show-signature --format=%ct) + 1800)) +0000" g commit -q -m "T-40: sum notes"
+out=$(TZ=Etc/GMT-2 "$S/resolve.sh" "$RO"); check_line "rollout: a job after finish, in another time zone" "$(ro_line "T-40: sum notes: background job (jobs/sum.py)")"
+git reset -q --hard HEAD^
+mv "$T/one-finish.md" "$ROC/log.md"
+"$S/step.sh" done "$ROC" pr "PR #7 https://example.com/pull/7" >/dev/null
+ro_state; check_line "rollout: an open PR keeps the line" "$job"
+"$S/step.sh" done "$ROC" pr "PR #7 merged" >/dev/null
+ro_state; check_not "rollout: a merged PR, no line" "rollout: not checked"
+"$S/step.sh" done "$ROC" pr "PR #7 closed" >/dev/null
+ro_state; check_line "rollout: a closed PR" "pr: done — PR #7 closed"
+check_not "rollout: a closed PR, no line" "rollout: not checked"
+
+# a task with two repos: the signs of each repo count
+RT="$T/two-repos" RTC="$T/two-repos/context/T-43"
+# built_task <ctx> <task> [<base>]
+built_task() {
+  mkdir -p "$1"
+  printf '# %s: x\n\n- **Kind**: feature\n- **Branch**: %s\n' "$2" "$2" > "$1/task.md"
+  [ -z "$3" ] || printf -- '- **Base**: %s\n' "$3" >> "$1/task.md"
+  printf '# Spec: x\n**Status**: checked 2026-12-12\n' > "$1/spec.md"
+  echo '# Plan' > "$1/plan.md"
+  printf '# Tasks\n\n## Phase 1: R1 x\n\n- [X] T001 [R1] test\n' > "$1/tasks.md"
+}
+built_task "$RTC" T-43
+rt_round() { out=$("$S/review.sh" round "$RT" "$RTC" auto - "$@" 2>&1); }
+for r in app svc; do
+  git clone -q "$T/base.git" "$RT/$r" 2>/dev/null
+  cd "$RT/$r" || exit 99
+  user_settings
+  git switch -q -c T-43 --no-track origin/main
+  for i in 1 2 3 4 5 6 7 8 9; do echo "// note $i"; done > note.go && g add note.go && g commit -q -m "T-43: note"
+done
+rt_round app svc
+echo 'No findings.' > "$RTC/review/rollout.md"
+printf '# Review triage\n\n## 2026-12-23 10:00 (round 1, full)\nreviewers: simplicity 0, conventions 0, edge cases 0, verification gaps 0, rollout 0\ncommits: the whole change\n' > "$RTC/review/triage.md"
+"$S/review.sh" done "$RTC" >/dev/null
+cd "$RT/app" && echo '// plain' >> note.go && g commit -q -am "T-43: plain"
+cd "$RT/svc" && mkdir jobs && echo 'schedule_id="clean-old-notes",' > jobs/clean.py && g add jobs && g commit -q -m "T-43: clean old notes"
+rt_round app svc
+check_line "rollout: two repos, the sign is in the second one" "rollout: due, reads the new commits: background job (jobs/clean.py)"
+rt_round app
+check_line "rollout: a repo that left the task" "rollout: not needed: no sign in the new commits"
+"$S/step.sh" skip "$RTC" review "$RO_SKIP" >/dev/null
+out=$("$S/resolve.sh" "$RT")
+check_line "rollout: a dropped review, the later job is in the second repo" "rollout: not checked: svc: $(git log -1 --no-show-signature --format=%H | cut -c1-10) T-43: clean old notes: background job (jobs/clean.py)"
+
+# a repo that leaves the task while a round is started leaves none of its files to the next start
+LR="$T/left-repo" LRC="$T/left-repo/context/T-46"
+built_task "$LRC" T-46
+lr_round() { out=$("$S/review.sh" round "$LR" "$LRC" auto - "$@" 2>&1); }
+for r in docs svc; do
+  git clone -q "$T/base.git" "$LR/$r" 2>/dev/null
+  cd "$LR/$r" || exit 99
+  user_settings
+  git switch -q -c T-46 --no-track origin/main
+  echo 'note' > README.md && g add README.md && g commit -q -m "T-46: readme"
+done
+echo '// note' > note.go && g add note.go && g commit -q -m "T-46: note"
+echo '// new' > new.go
+lr_round docs svc
+check_line "left repo: a repo with code is in the round" "rollout: due, reads the whole change: no finished round had this reviewer"
+lr_round docs
+check_line "left repo: only the documents of the other repo stay" "rollout: not needed: only documents, tests, images or generated files changed"
+# a start that stops in the fetch of a repo leaves no list of the start before it
+lr_stop() { shim fetch '[ "$2" = "'"$LR/$1"'" ] && kill $PPID'; shift; (PATH="$T/shim:$PATH"; lr_round "$@") 2>/dev/null; }
+for r in "docs svc" "docs"; do
+  lr_round docs svc
+  lr_stop docs $r
+  out=$("$S/review.sh" rollout "$LRC" 2>&1); check_line "stopped start: no started round, repos of the call: $r" "rollout: no started round"
+done
+lr_round docs svc
+lr_stop svc docs svc
+out=$("$S/resolve.sh" "$LR"); check "stopped start: a repo with no new files, no started round" "review: stale, not reviewed yet: "
+lr_round docs svc
+lr_round docs
+printf '# Review triage\n\n## 2026-12-23 10:00 (round 1, full)\nreviewers: edge cases 0\ncommits: the whole change\n' > "$LRC/review/triage.md"
+"$S/review.sh" done "$LRC" >/dev/null
+lr_round docs svc
+check "left repo: no finished round read its commits, so they are to review when it comes back" "svc: not reviewed yet: 2 commits"
+
+# a start that stops before its end, or that finds a repo with no merge base, changes no step of the task and leaves the
+# old diffs whole. A start with nothing to review replaces the diffs and leaves no started round
+SR="$T/stopped-round" SRC="$T/stopped-round/context/T-47" SR_OPEN='| 1 | app/note.go:1 | edge cases | x | low | patch | fix now | x | x |'
+SR_CLOSING="review: 1 delta round(s) since the only full one: a closing full pass is next"
+built_task "$SRC" T-47
+sr_round() { out=$("$S/review.sh" round "$SR" "$SRC" "$@" 2>&1); }
+sr_commit() { echo "// $2" >> "$SR/$1/note.go"; git -C "$SR/$1" add note.go; (cd "$SR/$1" && g commit -q -m "T-47: $2"); }
+sr_close() {
+  echo 'No findings.' > "$SRC/review/rollout.md"
+  printf '\n## 2026-12-23 10:0%s (round %s, %s)\nreviewers: edge cases 0\ncommits: x\n' "$1" "$1" "$2" >> "$SRC/review/triage.md"
+  "$S/review.sh" done "$SRC" >/dev/null
+}
+sr_files() { (cd "$SRC/review" && cksum ./*.diff ./*.untracked); }
+sr_state() { out=$("$S/resolve.sh" "$SR"); }
+for r in app svc; do
+  git clone -q "$T/base.git" "$SR/$r" 2>/dev/null
+  (cd "$SR/$r" && user_settings && git switch -q -c T-47 --no-track origin/main)
+  sr_commit "$r" "$(for i in 1 2 3 4 5 6 7 8 9; do echo "// note $i"; done)"
+done
+sr_round auto - app svc && sr_close 1 full
+for r in app svc; do sr_commit "$r" two; done
+sr_round auto - app svc && sr_close 2 delta
+sr_state; check_line "stopped round: before the start" "$SR_CLOSING"
+cp -R "$SR" "$T/stopped-round.before"
+sr_reset() { rm -rf "${SR:?}" && cp -Rp "$T/stopped-round.before" "$SR"; }
+while IFS='|' read -r code open line next; do
+  for at in "fetch app" "fetch svc" "diff app" "diff svc"; do
+    sr_reset
+    [ -z "$code" ] || sr_commit "$code" three
+    [ -z "$open" ] || printf '\n%s\n' "$SR_OPEN" >> "$SRC/review/triage.md"
+    before=$(sr_files) name="stopped round: new code in ${code:-no repo}, ${open:-no open row}, stop at the $at"
+    shim "${at% *}" '[ "$2" = "'"$SR/${at#* }"'" ] && kill $PPID'
+    (PATH="$T/shim:$PATH"; sr_round "$([ -n "$code" ] && echo auto || echo full)" - app svc) 2>/dev/null
+    sr_state; check "$name, the State block" "$line"; check_line "$name, next" "next: $next"
+    out=$(sr_files); [ "$out" = "$before" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: $name, the old diffs"; }
+  done
+done <<EOF
+||$SR_CLOSING|review full
+|an open row|review: 1 finding(s) decided fix now|fix
+app||review: stale, not reviewed yet: app: 1 commit|review
+app|an open row|review: 1 finding(s) decided fix now|fix
+svc|an open row|review: 1 finding(s) decided fix now|fix
+EOF
+sr_reset
+git -C "$SR/app" remote remove origin
+sr_round full - app; check "stopped round: no merge base" "round: not started, a repo has no merge base"
+sr_state; check_line "stopped round: no merge base, next" "next: review full"
+# an early end of a start leaves no list of the start before it
+sr_early() { out=$("$S/review.sh" rollout "$SRC" 2>&1); check_line "early end: $1, no started round" "rollout: no started round"; }
+sr_reset; sr_round full - app svc; git -C "$SR/svc" remote remove origin
+sr_round full - app svc; check "early end: no merge base" "round: not started, a repo has no merge base"; sr_early "no merge base"
+sr_reset; sr_round full - app svc
+sr_round auto - app svc; check "early end: each commit is reviewed" "round: nothing to review since round 2"; sr_early "each commit is reviewed"
+sr_reset; sr_round full - app svc
+for r in app svc; do git -C "$SR/$r" reset -q --hard origin/main; done
+sr_round full - app svc; check "early end: no change" "round: nothing changed against the base"; sr_early "no change"
+
+# a repo folder whose name starts with a dot, as make:review can pass it: the patterns that read review/ skip a file
+# whose name starts with one. The other names stay, because the lists of earlier rounds have them
+while IFS='|' read -r dir name; do
+  DRC="$T/dot-repo/$name"
+  mkdir -p "$DRC/$dir" && printf 'run 1 round 1 head aaaaaaaaaaaa base origin/main\nfacts 1\n' > "$DRC/runs"
+  git clone -q "$T/base.git" "$DRC/$dir" 2>/dev/null
+  (cd "$DRC/$dir" && user_settings && git switch -q -c T-48 --no-track origin/main && echo '// note' > note.go && g add note.go && g commit -q -m "T-48: note")
+  dr_round() { out=$("$S/review.sh" round "$DRC" "$DRC" auto origin/main "$dir" 2>&1); }
+  dr_round; check_line "repo $dir: the rollout reviewer is due" "rollout: due, reads the whole change: no finished round had this reviewer"
+  out=$(ls -A "$DRC/review" 2>&1); check_line "repo $dir: the diff" "$name.diff"; check_line "repo $dir: the list of new files" "$name.untracked"
+  out=$("$S/ext.sh" state "$DRC" 2>&1); check_line "repo $dir: the round is started" "next: round 1 is started; this round's reports: none"
+  echo 'No findings.' > "$DRC/review/rollout.md"
+  printf '# Review triage\n\n## 2026-12-23 10:00 (round 1, full)\nreviewers: edge cases 0\ncommits: the whole change\n' > "$DRC/review/triage.md"
+  "$S/review.sh" done "$DRC" >/dev/null
+  dr_round; check "repo $dir: the finished round is known" "round: nothing to review since round 1"
+done <<EOF
+.github|_github
+.infra/app|_infra_app
+svc/.github|svc_.github
+my.app|my.app
+EOF
+
+# the user's request for the rollout reviewer: a new start of the round keeps it, with what the reviewer reads, until a
+# round with a report of the reviewer is closed
+RQ="$T/request" RQC="$T/request/context/T-44" RQ_SIGN='limit := os.Getenv("NOTE_LIMIT")'
+RQ_NEW="rollout: due, reads the new commits: the user asks for it"
+RQ_WHOLE="rollout: due, reads the whole change: the user asks for it"
+git clone -q "$T/base.git" "$RQ" 2>/dev/null
+cd "$RQ" || exit 99
+user_settings
+git switch -q -c T-44 --no-track origin/main
+built_task "$RQC" T-44
+rq_commit() { echo "$2" >> "$1"; g add "$1" && g commit -q -m "T-44: $1"; }
+rq_round() { out=$("$S/review.sh" round "$RQ" "$RQC" "$1" - . 2>&1); }
+rq_ask() { out=$("$S/review.sh" rollout "$RQC" ask 2>&1); }
+rq_close() {
+  echo 'No findings.' > "$RQC/review/rollout.md"
+  printf '\n## 2026-12-23 10:0%s (round %s, full)\nreviewers: edge cases 0\ncommits: x\n' "$1" "$1" >> "$RQC/review/triage.md"
+  "$S/review.sh" done "$RQC" >/dev/null
+}
+rq_commit note.go "$(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "// note $i"; done)"
+rq_round auto
+rq_close 1
+rq_commit limit.go "$RQ_SIGN"
+rq_round auto
+rq_ask; check "request: in a round that is due by itself" "rollout: due, reads the new commits: setting (limit.go)"
+rq_commit note.go '// one'
+rq_round auto; check_line "request: the round starts again and the sign is still there" "rollout: due, reads the new commits: setting (limit.go)"
+g reset -q --hard HEAD^^ && rq_commit note.go '// two'
+rq_round auto; check_line "request: the round starts again and the sign is gone" "$RQ_NEW"
+rm -f "$RQC/review/rollout.md"
+out=$("$S/resolve.sh" "$RQ"); check_line "request: the state of the round that started again" "$RQ_NEW; review/rollout.md is missing"
+out=$("$S/review.sh" done "$RQC"); check "request: the round that started again waits for the report" "done: the round stays open"
+rq_close 2
+rq_commit note.go '// three'
+rq_round auto; check_line "request: a closed round ends it" "rollout: not needed: no sign in the new commits"
+rq_ask; check "request: in a round that does not need the reviewer" "$RQ_NEW"
+rq_commit note.go '// four'
+rq_round auto; check_line "request: the round starts again" "$RQ_NEW"
+rq_commit limit.go "$RQ_SIGN"
+rq_round auto; check_line "request: the round starts again with a sign" "rollout: due, reads the new commits: setting (limit.go)"
+g reset -q --hard HEAD^
+rq_round auto
+touch -t 202601010000 "$RQC/review/rollout.next"
+echo '// not committed' >> note.go
+echo '// new' > new.go
+"$S/review.sh" refresh "$RQ" "$RQC" - . >/dev/null 2>&1
+out=$(cat "$RQC/review/ROOT.diff"); check_line "refresh: the diff has the change made after the start of the round" "+// not committed"
+out=$(cat "$RQC/review/ROOT.untracked"); check_line "refresh: the list of new files too" "$RQ/new.go"
+out=$("$S/review.sh" rollout "$RQC"); check "request: record refreshes the diffs of the started round" "$RQ_NEW"
+rm -f new.go
+g reset -q --hard HEAD^^
+rq_round auto; check "request: a round that ends early" "round: nothing to review"
+[ ! -e "$RQC/review/round.next" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: request: a round that ends early leaves round.next"; }
+rq_commit note.go '// five'
+rq_round auto; check_line "request: the round after one that ended early" "$RQ_NEW"
+rq_round full; check_line "request: a full round after it" "$RQ_WHOLE"
+rq_close 3
+rq_round auto; check "request: each commit is reviewed" "round: nothing to review"
+rq_ask; check_line "request: each commit is reviewed, and no round is started" "rollout: no started round"
+rq_round full
+rq_ask; check "request: in a full round with no new commit" "$RQ_WHOLE"
+g commit -q --amend -m "T-44: a new message"
+rq_round auto; check "request: in a full round, and a new start finds each commit reviewed" "round: nothing to review"
+rq_round full; check_line "request: the full round after it answers the request" "$RQ_WHOLE"
+rq_commit note.go '// six'
+rq_round auto; check_line "request: for the whole change, and the round starts again" "$RQ_WHOLE"
+rq_ask; check "request: for the whole change, and the user asks again" "$RQ_WHOLE"
+rq_commit limit.go "$RQ_SIGN"
+rq_round auto; check_line "request: for the whole change, and the round starts again with a sign" "$RQ_WHOLE"
+rq_close 4
+# a full round that an earlier version started is due by itself and reads the whole change
+rq_commit limit.go "$RQ_SIGN"
+rq_round full
+rm -f "$RQC/review/rollout.next" "$RQC/review/ROOT.delta.diff"
+rq_ask; check "request: in a full round that is due by itself" "rollout: due, reads the whole change: setting (limit.go)"
+rq_commit limit.go "$RQ_SIGN"
+rq_round auto; check_line "request: that round starts again with a sign" "$RQ_WHOLE"
+g reset -q --hard HEAD^^ && rq_commit note.go '// seven'
+rq_round auto; check_line "request: that round starts again and the sign is gone" "$RQ_WHOLE"
+
+# a commit that only removes a line with a sign: the removed line counts, the header and the conflict markers of a diff
+# do not
+RM="$T/removed" RMC="$T/removed/context/T-45"
+git clone -q "$T/base.git" "$RM" 2>/dev/null
+cd "$RM" || exit 99
+user_settings
+git switch -q -c T-45 --no-track origin/main
+built_task "$RMC" T-45
+rm_round() { out=$("$S/review.sh" round "$RM" "$RMC" auto - . 2>&1); }
+rm_line() { grep -vF "$1" note.go > "$T/note.go"; mv "$T/note.go" note.go; g commit -q -am "$2"; }
+printf 'package note\n\nconst create = "CREATE TABLE note (id int)"\ntick := time.NewTicker(hour)\nlimit := os.Getenv("NOTE_LIMIT")\nfast := FeatureFlag("fast_list")\nclient := http.Client{}\n' > note.go
+printf 'package note\n\n// one\n' > cron.go
+g add note.go cron.go && g commit -q -m "T-45: note"
+rm_round
+echo 'No findings.' > "$RMC/review/rollout.md"
+printf '# Review triage\n\n## 2026-12-23 10:00 (round 1, full)\nreviewers: edge cases 0\ncommits: the whole change\n' > "$RMC/review/triage.md"
+"$S/review.sh" done "$RMC" >/dev/null
+while IFS='|' read -r sign word; do
+  rm_line "$word" "T-45: no $sign"
+  rm_round
+  check_line "rollout: a commit that only removes a line, $sign" "rollout: due, reads the new commits: $sign (note.go)"
+  git reset -q --hard HEAD^
+done <<'EOF'
+data schema|CREATE TABLE
+background job|time.NewTicker
+setting|os.Getenv
+flag|FeatureFlag
+external call|http.Client
+EOF
+echo '// two' >> cron.go && g commit -q -am "T-45: plain"
+rm_round; check_line "rollout: a plain change of a file with the word cron in its name" "rollout: not needed: no sign in the new commits"
+git switch -q -c T-45-side HEAD^
+echo 'retry := os.Getenv("NOTE_RETRY")' >> note.go && g commit -q -am "T-45: a cron word"
+git switch -q T-45
+echo '// plain' >> note.go && g commit -q -am "T-45: behind the feature flag"
+g merge -q T-45-side >/dev/null 2>&1
+grep -vE '^(<<<<<<<|=======|>>>>>>>)' note.go > "$T/note.go"; mv "$T/note.go" note.go; g commit -q -am "T-45: a merge that keeps both sides"
+rm_round; check_line "rollout: a conflict that keeps both sides, signs in the subjects of its commits" "rollout: not needed: no sign in the new commits"
+git reset -q --hard HEAD^
+g merge -q T-45-side >/dev/null 2>&1
+git checkout -q --ours note.go && g commit -q -am "T-45: a merge that drops a setting"
+rm_round; check_line "rollout: a conflict that drops a setting by hand" "rollout: due, reads the new commits: setting (note.go)"
+git reset -q --hard HEAD^
+rm_line os.Getenv "T-45: no limit"
+"$S/step.sh" skip "$RMC" review "$RO_SKIP" >/dev/null
+out=$("$S/resolve.sh" "$RM"); check_line "rollout: a dropped review and a commit that only removes a setting" "$(ro_line "T-45: no limit: setting (note.go)")"
+
+# a review that is dropped before its first round
+RF="$T/no-round" RFC="$T/no-round/context/T-41"
+git clone -q "$T/base.git" "$RF" 2>/dev/null
+cd "$RF" || exit 99
+user_settings
+git switch -q -c T-41 --no-track origin/main
+built_task "$RFC" T-41
+mkdir jobs && echo 'schedule_id="clean-old-notes",' > jobs/clean.py && g add jobs && g commit -q -m "T-41: clean old notes"
+"$S/step.sh" skip "$RFC" review "$RO_SKIP" >/dev/null
+out=$("$S/resolve.sh" "$RF"); check_line "rollout: a review dropped before the first round" "$(ro_line "T-41: clean old notes: background job (jobs/clean.py)")"
+
+# a task that starts from another branch than the base: the commits of that branch are not the task's
+git switch -q -c T-42
+built_task "$RF/context/T-42" T-42 T-41
+echo 'package plain' > plain.go && g add plain.go && g commit -q -m "T-42: plain"
+"$S/step.sh" skip "$RF/context/T-42" review "$RO_SKIP" >/dev/null
+out=$("$S/resolve.sh" "$RF" T-42); check_line "rollout: a task with a base of its own" "base: T-41"
+check_line "rollout: a task with a base of its own, the review is dropped" "next: finish"
+check_not "rollout: a commit of the base branch is not named" "rollout: not checked"
 
 # auto mode: <ctx>/options at auto: true adds auto: lines to the State block; with no file or auto: false it is as before
 A="$T/auto" AC="$T/auto/context/T-4"
@@ -1934,13 +2496,13 @@ rm -rf "$PC/review"
 out=$("$S/resolve.sh" "$P" T-20)
 check_line "preview: the fixture is at review" "next: review"
 out=$("$S/preview.sh" "$P" T-20)
-check_line "preview: review, round 1" "round 1: the whole change, 6 reviewers"
+check_line "preview: review, round 1" "round 1: the whole change, 6 reviewers, and the rollout reviewer when code changed"
 check_line "preview: review, no commit" "no commit with code waits for review"
 check_not "preview: review, no fetch note without a commit" "last fetch"
 mkdir -p "$PC/review"
 printf '# Review triage\n\n## 2026-12-21 15:30 (round 1, proof)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n| 1 | calc.go:1 (Add) | proof run | R2 failed: the sum is wrong | high | patch | | proofs/2026-12-21_15-30-05/summary.md: seen 3 | fix Add |\n' > "$PC/review/triage.md"
 out=$("$S/preview.sh" "$P" T-20)
-check_line "preview: review after a proof row, the first round has 6 reviewers" "round 2: the whole change, 6 reviewers"
+check_line "preview: review after a proof row, the first round has 6 reviewers" "round 2: the whole change, 6 reviewers, and the rollout reviewer when code changed"
 rm -rf "$PC/review"
 for i in 1 2 3 4; do echo "// $i" >> "$P/calc.go"; g -C "$P" commit -q -am "T-20: code $i"; done
 printf 'package calc\n' > "$P/extra_test.go"
@@ -1965,7 +2527,14 @@ mkdir -p "$PC/review"
 : > "$PC/review/ROOT.reviewed"
 printf '# Review triage\n\n## 2026-12-12 10:00 (round 1, full)\nreviewers: edge cases 0\n' > "$PC/review/triage.md"
 out=$("$S/preview.sh" "$P" T-20)
-check_line "preview: review, a later round" "round 2: 3 reviewers; review decides full or delta after its fetch"
+check_line "preview: review, a later round, no finished round had the rollout reviewer" "round 2: 3 reviewers, and the rollout reviewer when code changed; review decides full or delta after its fetch"
+echo "due, reads the whole change: no finished round had this reviewer" > "$PC/review/rollout.done"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review, a later round after the rollout reviewer" "round 2: 3 reviewers, and the rollout reviewer when the new commits show a sign; review decides full or delta after its fetch"
+echo "the new commits" > "$PC/review/rollout.ask"
+out=$("$S/preview.sh" "$P" T-20)
+check_line "preview: review, the user asked for the rollout reviewer" "round 2: 3 reviewers, and the rollout reviewer; review decides full or delta after its fetch"
+rm -f "$PC/review/rollout.ask"
 git -C "$P" log --format='c %H - r2 %s' origin/main..HEAD > "$PC/review/ROOT.reviewed.next"
 out=$("$S/resolve.sh" "$P" T-20)
 check "preview: the fixture has a started round" "review: round 2 is started and its triage is not written"
@@ -1982,7 +2551,7 @@ check_not "preview: review, a started round and code after it, no commit list" "
 rm -f "$PC/review/ROOT.reviewed.next"
 "$S/step.sh" next "$PC" "review full" "the user: the whole change" >/dev/null
 out=$("$S/preview.sh" "$P" T-20)
-check_line "preview: review full" "round 2: the whole change, 3 reviewers"
+check_line "preview: review full" "round 2: the whole change, 3 reviewers, and the rollout reviewer when the new commits show a sign"
 check_not "preview: review full, no table row" "stops for you:"
 preview_options
 out=$("$S/preview.sh" "$P" T-20)
@@ -2283,9 +2852,45 @@ check "edge case agent: the wrapper forward check is a sentence of its own" 'Che
 check "edge case agent: wasted work" 'repeated I/O, independent operations in sequence, blocking work at startup or on a hot path'
 check_not "edge case agent: no SQL injection item" 'SQL injection'
 check "edge case agent: the credit line" 'The language pitfalls, the wrapper check and the wasted work of step 1 come from the built-in /code-review of Claude Code 2.1.326, written in our own words: no text copied.'
+check "edge case agent: the accepted outcomes, in each round" '**The accepted outcomes**, in each round, a delta round too:'
+check "edge case agent: the whole plan" 'read the whole plan.md'
+check "edge case agent: a plan line that nothing shows" 'when the code contradicts it or nothing shows it'
+check "edge case agent: what the finding on a plan line names" 'the bad outcome and what would settle it'
+check "edge case agent: a decision that does not name the outcome" 'a decision of the user whose text does not name the bad outcome'
+check "edge case agent: a decision is asked about one time" 'The known findings hold the lines that an earlier round asked about: do not report them again.'
+check "edge case agent: an outcome that an earlier round named" 'Do not ask again about an outcome that an earlier round named for this decision.'
+check "edge case agent: a decision of the user is the exception" 'There is one exception, a decision of the user.'
+check "edge case agent: a new outcome of a known decision" 'A new outcome of the same decision is a finding.'
+check "edge case agent: a delta round reads these lines too" 'In a delta round, check only the claims the delta touches, and all the accepted outcomes.'
+check "edge case agent: no plan in make:review" 'In make:review there is no plan.md: skip this item.'
+check "edge case agent: the finding line for a decision" 'For a decision of the user, the kind is `intent`, `file:line` is the line of the decision, and the trigger quotes it.'
 out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../agents/spec-coverage.md" 2>&1)
 check_line "spec coverage agent: named spec-coverage" 'name: spec-coverage'
-for a in diff-reviewer edge-case-hunter verification-gap spec-coverage sweep; do
+out=$(cat "$S/../agents/rollout.md" 2>&1)
+check "rollout agent: six questions, no others" 'Ask these six questions and no others:'
+for k in 'Two versions at once' 'The rollback' 'What starts by itself' 'Default values' 'Load' 'Documents'; do
+  check "rollout agent: the question $k" "**$k.**"
+done
+check "rollout agent: the switch and the first run" 'what switches it off, and how much data does the first run touch?'
+check "rollout agent: no sign, stop" 'write the report as the single line `No findings: the change has no sign of a rollout.` and stop'
+check "rollout agent: what a finding names" 'who is hit, what happens, and the lines that show it'
+check "rollout agent: a number that only production has" 'A number that only production has is no reason to drop the finding: name the number and a way to get it.'
+check "rollout agent: the decision files come later" 'stay unread until step 3'
+check "rollout agent: a decision that names the outcome" 'A decision of the user that names the bad outcome settles the finding: drop it.'
+check "rollout agent: a decision that does not name the outcome" 'A decision that does not name it settles nothing: keep the finding, quote the decision and name the outcome.'
+check "rollout agent: the known findings" 'Do not report one that is there.'
+check "rollout agent: a decision that an earlier round asked about" 'When a finding quotes a decision, grep for the file of the decision too: an earlier round can have asked about this decision at another place.'
+check "rollout agent: an outcome that an earlier round named" 'Do not ask again about an outcome that an earlier round named for this decision.'
+check "rollout agent: a new outcome of a known decision" 'A new outcome of the same decision is a finding.'
+check_not "rollout agent: the limit is not the whole decision" 'Do not ask about it again.'
+check "rollout agent: the PR description in make:review" 'question 6 also covers the PR description'
+check "rollout agent: the finding line" '`file:line — <versions | rollback | self-start | default | load | documents> —'
+check "rollout agent: a line of the old code" 'Name a line of the old code in the field before `proof`, in the form of `show.sh`: `<repo>@<commit>:<path> <from>-<to>`.'
+check "rollout agent: the final message" '`<n> findings: <path>`'
+check_not "rollout agent: no question about silent failures" 'silent failure'
+out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../agents/rollout.md" 2>&1)
+check_line "rollout agent: named rollout" 'name: rollout'
+for a in diff-reviewer edge-case-hunter verification-gap spec-coverage rollout sweep; do
   out=$(awk 'NR == 1 && $0 == "---" {f = 1; next} f && $0 == "---" {exit} f' "$S/../agents/$a.md" 2>&1)
   check_line "$a agent: on opus" 'model: opus'
   [ "$a" = diff-reviewer ] || check_line "$a agent: effort high" 'effort: high'
@@ -2316,9 +2921,9 @@ check "task skill: the Light set" '| Light | opus high | sonnet high | opus high
 check "task skill: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
 check "task skill: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
 check "task skill: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
-check "task skill: the reviewers' values" 'All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage` and `make:sweep` run at their own effort, high.'
+check "task skill: the reviewers' values" 'All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage`, `make:rollout` and `make:sweep` run at their own effort, high.'
 check_not "task skill: diff-reviewer not on sonnet" '`make:diff-reviewer` runs on sonnet.'
-check "task skill: six reviewers in the first round, three later" 'the first round: six reviewers on the whole change; later rounds: three on the commits no round has reviewed'
+check "task skill: six reviewers in the first round, three later" 'the first round: six reviewers on the whole change; later rounds: three on the commits no round has reviewed; in both, the rollout reviewer when the round needs it'
 check "task skill: the fix row takes the low rows in one session" '| `fix` | the user'"'"'s decision on the open rows; then all open `low` rows of review rounds in one session, or one other row; each fix a failing test first and a wip commit of its own | the decision |'
 check_not "task skill: not one finding per session" 'one finding per session'
 check "task skill: the offer asks four questions in one call" 'one AskUserQuestion call with four questions'
@@ -2459,7 +3064,7 @@ check "README: the Light set" '| Light | opus high | sonnet high | opus high | o
 check "README: the Normal set" '| Normal | opus high | opus high | opus xhigh | opus high | opus medium |'
 check "README: the Heavy set" '| Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |'
 check "README: what the review line sets" 'The review line sets the model and the effort of the agent that runs the review step and its triage.'
-check "README: the reviewers' values" 'All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage` and `make:sweep` run at their own effort, high.'
+check "README: the reviewers' values" 'All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage`, `make:rollout` and `make:sweep` run at their own effort, high.'
 check_not "README: diff-reviewer not on sonnet" '`make:diff-reviewer` runs on sonnet.'
 check "README: auto mode fixes low findings without a question" 'In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question'
 check "README: auto mode asks about medium and high findings" 'It asks you about `medium` and `high` findings and about the PR'"'"'s comments, as before.'
@@ -2479,7 +3084,7 @@ check "README: the default limit" '4 by default'
 check "README: 0 asks before every round" '0 asks before every round'
 check_not "README: no fifth round" 'before the fifth and each later review round'
 check_not "README: no four rounds" 'four rounds'
-check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers. After the outside review, the count starts again, so a run can have up to two times that number with no question.'
+check_line "README: the cost of auto mode, one idea in one sentence" 'It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to seven reviewers. After the outside review, the count starts again, so a run can have up to two times that number with no question.'
 check_not "README: the offer is not at the end of spec" 'When spec ends, `/make:task` asks whether to go on in auto mode'
 check_not "README: the spec row does not wait for auto mode" 'then auto mode and its set'
 check "README: spec sends you to a new session" 'When spec ends, it sends you to a new session'
@@ -2492,7 +3097,8 @@ check "README: the mattpocock/skills source" '| [mattpocock/skills](https://gith
 check "README: the DietrichGebert/ponytail source" '| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | commit ebd8654 | MIT, Copyright (c) 2026 DietrichGebert |'
 check "README: the /code-review source" '| The built-in `/code-review` of Claude Code | 2.1.326 | unverified |'
 check "README: the /code-review source, no text copied" 'written in our own words: no text copied. |'
-check "README: eleven agents" 'the eleven agents the steps launch'
+check "README: twelve agents" 'the twelve agents the steps launch'
+check_not "README: not eleven agents" 'the eleven agents'
 check "README: three reviewers ask LSP" 'Three reviewers of the `review` step ask Claude Code'"'"'s `LSP` tool'
 check_not "README: not two reviewers ask LSP" 'Two reviewers of the `review` step'
 check_not "README: not ten agents" 'the ten agents'
@@ -2537,7 +3143,7 @@ check_line "ponytail license copy: the copyright" 'Copyright (c) 2026 DietrichGe
 out=$(ls "$S/../licenses" | wc -l | tr -d ' ')
 check_line "licenses: five files, no file for /code-review" '5'
 out=$(ls "$S/../agents"/*.md | wc -l | tr -d ' ')
-check_line "agents: eleven files, as the README says" '11'
+check_line "agents: twelve files, as the README says" '12'
 out=$(cat "$S/../skills/task/steps/start.md")
 check "start: reads the earlier plan lines" 'earlier plan:'
 check "start: offers a new block" 'a new block of work'
@@ -2771,6 +3377,25 @@ check "task skill: the file table has questions.html" '`questions.html`'
 out=$(cat "$S/../skills/task/steps/plan.md")
 check "plan step: goes on after asks" 'On `interrupted: plan` or `asks: plan`, go on from the first one that is missing.'
 check "plan step: no redo question after asks" 'and no `interrupted: plan` or `asks: plan`: ask first (rule 4)'
+check "plan step: a line that accepts a bad outcome" '- a line can accept a bad outcome, say that it does not occur or does not matter, or hide an error behind a fallback.'
+check "plan step: such a line has its evidence" 'In any section, such a line has its evidence in the line. Evidence is a line of code, a fact, a number with its source, or a decision of the user that names the outcome;'
+check "plan step: a line with no evidence" 'Item 9 of the check is about a line that accepts a bad outcome. For each of its problems, do one of three things:'
+for k in 'write the evidence into the line;' 'handle the outcome in the plan;' 'ask the user about it in the report, and name the outcome.'; do
+  check_line "plan step: what follows from a line with no evidence, $k" "   - $k"
+done
+check "plan step: unverified is not enough for such a line" 'The mark "unverified" is not enough for such a line.'
+check "plan step: the report asks about such a line first" 'and each line of item 9 that has no evidence, with its bad outcome'
+out=$(cat "$S/../agents/plan-check.md")
+check "plan check: a line about a bad outcome" '9. a line of plan.md, in any section, about a bad outcome, with no evidence that shows exactly what the line says. Such a line does one of three things:'
+for k in 'it accepts the outcome;' 'it says that the outcome does not occur or does not matter;' 'it hides an error behind a fallback.'; do
+  check_line "plan check: such a line, $k" "   - $k"
+done
+check "plan check: what counts as evidence" 'a line of code, a fact, a number with its source, or a decision of the user that names the outcome'
+check "plan check: a true fact about something else" 'A true fact about something else is no evidence.'
+check "plan check: the meaning, not the words" 'Judge the meaning of the line, not its words.'
+out=$(cat "$S/../skills/task/templates/plan.md")
+check "plan template: the evidence of an accepted risk" 'If the plan accepts a risk, or says that it does not occur or does not matter, its line has the evidence.'
+check "plan template: the evidence of a decision that accepts a bad outcome" 'for a decision that accepts a bad outcome, the outcome and the evidence for it'
 out=$(cat "$S/../skills/task/steps/build.md")
 check "build step: goes on after asks" 'On `interrupted: build <N>` or `asks: build <N>`, or when the phase has ticked tasks'
 out=$(cat "$S/../skills/task/steps/review.md")
@@ -2792,12 +3417,29 @@ check "review step: spec coverage in the first round only" '**spec coverage**, i
 check "review step: simplicity and conventions in the first round only" '**simplicity** and **conventions**, in the first round only (a later round when the user asks for them)'
 check "review step: the first round is the one with no finished round, at any number" 'The first round is the round with no finished round before it: no `review/<repo>.reviewed` file, and `review.sh` prints `(first round)`. A proof row can take round 1, so the first round can have a higher number.'
 check "review step: spec coverage writes its report" 'Write your report to <ctx>/review/spec-coverage.md.'
-check "review step: the first round has six reports, the sweep included" '(the first round: all six)'
+check "review step: the first round has six reports, the sweep included" '(the first round: all six, and `review/rollout.md` when the `rollout:` line says `due`)'
 check "review step: the sweep brief gives the round's reports" 'The round'"'"'s reports: <the report files of the reviewers above>.'
 check "review step: every reviewer on opus" 'Every reviewer runs on opus, as its definition says (rule 13), whatever model this session runs on.'
 check_not "review step: not on the session's model" "they run on the session's model, the user's choice for this step"
-check "review step: spec coverage in the first refs.sh call" 'with `simplicity.md`, `conventions.md` and `spec-coverage.md` in a round that ran them'
-check "review step: spec coverage and the sweep in the reviewers: line" '`reviewers: simplicity <n>, conventions <n>, edge cases <n>, verification gaps <n>, spec coverage <n>, sweep <n>`: the findings each returned, `not run`, or `not in this round`'
+check "review step: the files of a repo whose folder name starts with a dot" 'and a dot at its start as `_` (`.github` gives `_github.diff`)'
+check "review step: spec coverage in the first refs.sh call" 'with `simplicity.md`, `conventions.md`, `spec-coverage.md` and `rollout.md` in a round that ran them'
+check "review step: spec coverage and the sweep in the reviewers: line" '`reviewers: simplicity <n>, conventions <n>, edge cases <n>, verification gaps <n>, spec coverage <n>, rollout <n>, sweep <n>`: the findings each returned, `not run`, or `not in this round`'
+check "review step: the rollout reviewer runs when it is due" '**rollout**, in each round whose `rollout:` line says `due`, together with the reviewers above: one `make:rollout` agent.'
+check "review step: the rollout reviewer writes its report" 'Write your report to <ctx>/review/rollout.md.'
+check "review step: the rollout reviewer reads the decisions late" 'Decision files: do not read them before step 3'
+check "review step: the rollout reviewer reads the new commits" '"reads the new commits": the `.delta.diff` paths, also in a full round'
+check "review step: the user's words start the rollout reviewer" '`<scripts>/review.sh rollout "<ctx>" ask`, also when the line says `due`'
+check "review step: the user's request stays when the round starts again" 'A new start of the round keeps the request in `review/rollout.ask`'
+check "review step: a request when each commit is reviewed gets a full round" 'One exception: with `round: nothing to review`, a request for the rollout check gets a full round. Run the same call with `full`, and then `<scripts>/review.sh rollout "<ctx>" ask`.'
+check "review step: where that request stands" 'The request is in the user'"'"'s words, or in `review/rollout.ask` from an earlier start of the round.'
+check "review step: the rollout reviewer on a resume" 'launch the rollout reviewer only when its line ends with `review/rollout.md is missing`'
+check "review step: the kind of a started round" 'The State block then also has the `round:` line, which gives the kind of the round, `full` or `delta`, for the briefs and the heading.'
+check "review step: not needed is a value of its own" 'for rollout also `not needed`'
+check "review step: the reason under the reviewers: line" 'then the `rollout:` line that `<scripts>/review.sh rollout "<ctx>"` prints, as it is;'
+check "review step: the old code in a rollout finding" 'A finding of `rollout.md` names old code as `<repo>@<commit>:<path> <from>-<to>`: print it with `<scripts>/show.sh`, because `refs.sh` reads only the checkout.'
+check "review step: the reviewer label of rollout" 'The reviewer of a finding from `rollout.md` is `rollout`.'
+check "review step: no heading before the report of rollout" 'Before the round'"'"'s heading, run `<scripts>/review.sh rollout "<ctx>"`. If its line ends with `review/rollout.md is missing`, launch the rollout reviewer first.'
+check "review step: a round that stays open" '`done: the round stays open`: the rollout reviewer has no report in this round. Launch it'
 check "review step: the sweep in every round, after the others" 'in every round, after the other reviewers of the round have reported, and before the triage: one `make:sweep` agent.'
 check "review step: the sweep waits for every other report" 'Launch it only when every other report of the round is there.'
 check "review step: the sweep writes its report" 'Write your report to <ctx>/review/sweep.md.'
@@ -2805,6 +3447,7 @@ check "review step: the sweep in the first refs.sh call" '"<ctx>/review/verifica
 check "review step: the reviewer label of the sweep" 'The reviewer of a finding from `sweep.md` is `sweep`.'
 check "review step: a sweep that fails twice" 'A sweep that fails twice is `not run`, as any reviewer (rule 11): the round writes no triage.'
 check "review step: a started round launches the sweep last" 'launch only the reviewers whose report is missing, the sweep last'
+check "review step: a started round whose code changed" 'the sweep last (step 1'"'"'s files are still this round'"'"'s); when the code changed after it, start at step 1.'
 check "review step: the fix step decides and fixes" 'This step finds and judges; it changes no code and asks for no decisions on findings. The decisions and the fixes are the work of the fix step, a step of its own. It'
 check "review step: the low findings in one fix session" 'It fixes the `low` findings in one session, each other finding in a session of its own. So'
 check_not "review step: no question before the reviewers" 'This step'"'"'s one question comes before the reviewers: whether to take in a base that moved on (step 1).'
@@ -2832,6 +3475,16 @@ check "review step: the patch route stays" '`patch`: caused by this change; its 
 check "review step: the plan route stays" '`plan`: caused by this change, and spec.md, plan.md or tasks.md should have prevented it'
 check "review step: the intent route stays" '`intent`: the task does not settle it'
 check "review step: the defer route stays" '`defer`: not caused by this change'
+check "review step: a plan line and a decision of the user" '**A plan line and a decision of the user**'
+check "review step: a plan line with no evidence drops nothing" 'A line of plan.md or spec.md that no evidence backs is no reason to drop or to lower a finding.'
+check "review step: a line that accepts a bad outcome" 'A line can accept a bad outcome, say that it does not occur or does not matter, or hide an error behind a fallback. A finding can be about such a line.'
+check "review step: a plan line that the code contradicts" 'When the code contradicts the line, the route is `plan`.'
+check "review step: a plan line that nothing shows" 'When nothing shows it, the finding is `maybe-false`, graded by the bad outcome, and its evidence says what would settle it.'
+check "review step: a decision that does not name the outcome" 'A finding about a decision of the user that does not name the bad outcome has the route `intent`. Its evidence quotes the decision and names the outcome.'
+check "review step: the claim starts with the place of the decision" 'Its claim starts with the place of the decision, for example `spec.md:11:`'
+check "review step: the claim then names the outcome" '`spec.md:11:`, and then names the outcome.'
+check "review step: later rounds find the decision and the outcome" 'So later rounds find both in `known.md`, which holds only the start of a claim. They do not ask again about this outcome, and they report a new one.'
+check "review step: a number that only production has" 'A finding that rests on a number that only production has is `maybe-false`. Its evidence names the number and the way to get it. The route `defer` keeps the row open for the user.'
 out=$(cat "$S/../skills/task/steps/finish.md")
 check "finish step: one question by hand" 'This step asks no question, except one by hand before its first action (step 1).'
 check "finish step: no question in a step agent" 'In a step agent, ask nothing, and write the preview into the report.'
@@ -2856,12 +3509,17 @@ check "finish step: the resume redoes the stage that stopped" 'go on from the fi
 check_not "finish step: no resume past a stop" 'go on from the first stage whose section is not there.'
 check "finish step: a changed tree writes its stop line" 'write `STOP: <n> tracked file(s) changed and not committed` under `## Base`'
 check "finish step: an abort writes its stop line" 'Write `STOP: <why>` under `## Base`'
+check "finish step: the later commits with no review" 'each `rollout: not checked` line of the State block, as it is: after the squash the script cannot tell this work apart'
+check "finish step: a resume after the squash keeps these lines" 'A finish that goes on after its squash keeps these lines of `## Preview`.'
+check "finish step: a conflict after a dropped review" 'When the State block has a `skip: review` line, no round reads the resolution. After the rebase or the merge ends, run `<scripts>/resolve.sh "<workspace>" <task>`. Under `## Base`, write the `rollout: not checked` line of each commit that holds a resolution.'
+check "finish step: the report and the outcome name these lines" 'It also names each `rollout: not checked` line of `## Preview` and `## Base`. Put these lines also into the outcome of item 5, because record finds them there.'
 out=$(cat "$S/../skills/task/steps/comments.md")
 check "comments step: one row per fix session" 'takes one and stops'
 out=$(cat "$S/../skills/task/steps/record.md")
 check_not "record step: no squash" 'ask the user whether to squash now'
 check "record step: the claims of a description that exists" 'Given a description that exists, check each of its claims against the final change, and write again the parts that no longer hold.'
 check "record step: the decisions with no question" 'grep -F '"'"' note: no question: '"'"' "<ctx>/log.md"'
+check "record step: the later commits with no review" 'each `rollout: not checked` line of the State block'
 out=$(cat "$S/../skills/task/steps/pr.md")
 check "pr step: update the PR on GitHub" '`gh pr edit <N> --title "<title>" --body-file "<the description file>"`'
 check "pr step: update the MR on GitLab" '`glab mr update <N> --title "<title>" --description-file "<the description file>"`'
@@ -3249,6 +3907,16 @@ check "pr fetch in the worktree: the PR body" "Fixes the timeout when the queue 
 out=$(cat "$XC/review/mr-7.threads.md" 2>/dev/null)
 check "pr fetch in the worktree: the checkout is at the PR head" "the checkout of xr is at the PR head"
 
+# describe.sh names the description file of a repo, and pr.sh looks for it by that name
+for r in .github my.app; do
+  XD="$T/dot-descr/$r" XDC="$T/dot-descr/$r/context/T-49"
+  mkdir -p "$XDC" && git clone -q -b feature/x "$T/xorigin.git" "$XD/$r" 2>/dev/null
+  name=$("$S/describe.sh" "$XD" "$XDC" origin/release "$r" 2>&1 | sed -n 's/^=== repo: \([^ ]*\) .*/\1/p')
+  echo 'Fixes the timeout when the queue is empty.' > "$XDC/description.$name.md"
+  out=$(PATH="$T/gshim:$PATH" "$S/pr.sh" fetch "$XD" "$XDC" 7 "$r" 2>&1; cat "$XDC/review/mr-7.threads.md" 2>&1)
+  check "pr fetch: the description of the repo $r" "the PR body is description.$name.md"
+done
+
 # the runs of a review and the stop rule, on folders built by hand
 heading() { printf '\n## 2026-11-27 10:%s (round %s, full)\nreviewers: edge cases 0\ncommits: the whole change\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n' "$2" "$2" >> "$1/review/triage.md"; }
 row() { printf '| %s | xr/a.txt:1 (f) | edge cases | %s | %s | patch |  | %s |  |\n' "$2" "${5:-c}" "$3" "$4" >> "$1/review/triage.md"; }
@@ -3268,6 +3936,18 @@ echo 'No findings.' > "$A/review/simplicity.md" && touch -t 202601010000 "$A/rev
 xstate "$A"
 check "ext state: a started round" "next: round 1 is started; this round's reports: edge-cases.md"
 check_not "ext state: a report of an earlier round is not ready" "simplicity.md"
+printf 'diff --git a/note.go b/note.go\n--- a/note.go\n+++ b/note.go\n@@ -1 +1,2 @@\n package note\n+const Kind = 1\n' > "$A/review/xr.diff"
+echo 'No findings.' > "$A/review/edge-cases.md"
+xstate "$A"
+check_line "ext state: the rollout reviewer has no report" "rollout: due, reads the whole change: no finished round had this reviewer; review/rollout.md is missing"
+check_line "ext state: the kind of the round" "round: full"
+out=$(printf '%s\n' "$out" | tail -n 1); check_line "ext state: the next: line is the last one" "next: round 1 is started; this round's reports: edge-cases.md"
+echo 'No findings.' > "$A/review/rollout.md"
+xstate "$A"
+check_line "ext state: the report of the rollout reviewer" "next: round 1 is started; this round's reports: edge-cases.md rollout.md"
+printf 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # note\n+more\n' > "$A/review/xr.diff"
+xstate "$A"
+check_line "ext state: the rollout reviewer is not needed" "rollout: not needed: only documents, tests, images or generated files changed"
 rm -f "$A/review/xr.reviewed.next"
 heading "$A" 1
 xstate "$A"
@@ -3409,6 +4089,11 @@ check "review skill: open gets the PR number and the PR head" '`<scripts>/ext.sh
 check "review skill: the facts pass is marked" '`ext.sh mark'
 check "review skill: numbered claims" 'C1.'
 check "review skill: round 1 reviewers" 'Round 1 of each run runs simplicity, conventions, spec coverage, edge cases and verification gaps, then the sweep.'
+check "review skill: the rollout reviewer runs when it is due" 'In each round whose `rollout:` line says `due`, the rollout reviewer runs too, before the sweep.'
+check "review skill: the kind of a started round" 'Its `round:` line gives the kind of the round for the briefs and the heading.'
+check "review skill: the rollout reviewer on a resume" 'Launch the rollout reviewer only when the `rollout:` line of `ext.sh state` ends with `review/rollout.md is missing`.'
+check "review skill: the decision files of the rollout reviewer" '"Decision files" of the rollout reviewer: claims.md, `review/<name>.body.md` and facts.md.'
+check "review skill: silent failures are not checked" 'The header always has the line `silent failures: not checked`'
 check "review skill: the first round of the review step is round 1 of the run" 'The first round of `<review step>` is round 1 of the run: round `<m>` when `<m>` is `<n>`.'
 check "review skill: the repo skills are rules files" '"Rules files": the CLAUDE.md and AGENTS.md of `<project>` and of `<worktree>`, the `.claude/skills/*/SKILL.md` files and the `.md` files under `.claude/commands/` of `<worktree>`, and `<rules>`.'
 check "review skill: the workspace of the review step is the review folder" '- `<workspace>` in `<review step>` is `<ctx>`.'

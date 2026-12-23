@@ -143,11 +143,11 @@ state)
   if [ -e "$ctx/review_result_v$run.md" ]; then echo "next: none, run $run is done: review_result_v$run.md"
   elif ! grep -qx "facts $run" "$ctx/runs"; then echo "next: facts"
   elif ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1; then
-    newest=0 ready=
-    for f in "$ctx"/review/*.diff; do t=$(mtime "$f"); [ "$t" -gt "$newest" ] && newest=$t; done
-    for rep in simplicity conventions edge-cases verification-gaps spec-coverage sweep; do
+    newest=$(newest_diff "$ctx/review") ready=
+    for rep in simplicity conventions edge-cases verification-gaps spec-coverage rollout sweep; do
       [ -e "$ctx/review/$rep.md" ] && [ "$(mtime "$ctx/review/$rep.md")" -ge "$newest" ] && ready="$ready $rep.md"
     done
+    "$here/review.sh" rollout "$ctx" 2>/dev/null
     echo "next: round $m is started; this round's reports:${ready:- none}"
   else
     # k: the finished rounds of this run; last: the newest of them; new: its high and medium rows that no earlier

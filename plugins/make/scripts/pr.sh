@@ -224,7 +224,7 @@ def quote: gsub("\r"; "") | split("\n") | map("> " + .) | join("\n");
       ( if .missing > 0 then "", "\(.missing) more comment(s) of this thread were not fetched" else empty end ) )
 JQ
 
-rname() { if [ "$1" = . ]; then echo ROOT; else printf '%s' "$1" | tr / _; fi; }
+rname() { if [ "$1" = . ]; then echo ROOT; else printf '%s' "${1/#./_}" | tr / _; fi; }
 
 # meta <tool> <repo dir> <slug> <number>: the PR as one JSON object, nothing when it does not exist
 meta() {

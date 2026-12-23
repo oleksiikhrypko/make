@@ -15,6 +15,7 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
    Write `<ctx>/plan.md` from the template, every section filled:
    - real paths from these repos, relative to the workspace, each `path:line` taken from facts.md or from lines you printed (rule 7). Read the code a design line names when facts.md does not hold it: its ranges in one `<scripts>/show.sh` call;
    - no new types, helpers or interfaces unless spec.md's Decision needs them. The task file's explicit names, values and formats are binding;
+   - a line can accept a bad outcome, say that it does not occur or does not matter, or hide an error behind a fallback. In any section, such a line has its evidence in the line. Evidence is a line of code, a fact, a number with its source, or a decision of the user that names the outcome;
    - Decisions: the user's (the note, and the answers in spec.md's Open questions), spec.md's Decision, and any new one you make: the simplest option, marked "plan's choice";
    - a design that adds or changes an external interface or stored data says so under Interfaces and data; otherwise that section is left out.
 2. **Tasks.** Read `<skill>/templates/tasks.md`, and first the existing test files that the tests of plan.md change or extend, in ranges. Write `<ctx>/tasks.md` from the template:
@@ -29,5 +30,10 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
 
    > plan.md: <...>. tasks.md: <...>. spec.md: <...>. facts.md: <...>. Workspace: <...>. Repo folders: <...>. Scripts: <scripts>. Report: <ctx>/reports/plan-check.md.
 
-   Read the report. Check its problems yourself, all of them in one `<scripts>/show.sh` call, then fix each confirmed one with Edit on the affected lines of plan.md or tasks.md; mark unsupported statements "unverified" or remove them. First of all: a task that breaks or weakens an existing test, a test that cannot fail for the right reason, a requirement with no test. An outcome spec.md leaves open: add a Decisions row marked "plan's choice" and its test task, and list it in the report as a question with that default. Append `## Outcome` to the report file: the date, how many fixed, and each problem you did not confirm with what refutes it.
-5. The outcome names the counts. Report in at most 30 lines: the plan's decisions and risks (first, as questions with plan.md's choice as the default, each plan's choice that adds or changes an external interface, stored data or a dependency), tasks.md's phases with their task counts and the requirements each proves, the fixes made after the check, each problem of the check you did not confirm with what refutes it, and the findings left.
+   Read the report. Check its problems yourself, all of them in one `<scripts>/show.sh` call, then fix each confirmed one with Edit on the affected lines of plan.md or tasks.md; mark unsupported statements "unverified" or remove them. Item 9 of the check is about a line that accepts a bad outcome. For each of its problems, do one of three things:
+   - write the evidence into the line;
+   - handle the outcome in the plan;
+   - ask the user about it in the report, and name the outcome.
+
+   The mark "unverified" is not enough for such a line. First of all: a task that breaks or weakens an existing test, a test that cannot fail for the right reason, a requirement with no test. An outcome spec.md leaves open: add a Decisions row marked "plan's choice" and its test task, and list it in the report as a question with that default. Append `## Outcome` to the report file: the date, how many fixed, and each problem you did not confirm with what refutes it.
+5. The outcome names the counts. Report in at most 30 lines: the plan's decisions and risks (first, as questions with plan.md's choice as the default, each plan's choice that adds or changes an external interface, stored data or a dependency, and each line of item 9 that has no evidence, with its bad outcome), tasks.md's phases with their task counts and the requirements each proves, the fixes made after the check, each problem of the check you did not confirm with what refutes it, and the findings left.
