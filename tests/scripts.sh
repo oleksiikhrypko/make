@@ -928,6 +928,240 @@ out=$("$S/resolve.sh" "$L"); check "low: the call keeps the sum of the counts" "
 "$S/review.sh" decide "$LC" "fixed 2026-11-23 abc1234" r1 1 >/dev/null
 out=$("$S/resolve.sh" "$L"); check "low: the fix lowers the sum by one" "review: 0 finding(s) decided fix now and not fixed yet, 1 kept finding(s) without a decision"
 
+# review.sh history: the earlier findings on the functions of a finding, and the number of their patches
+H="$T/history" HC="$T/history/context/T-21"
+mkdir -p "$HC/review"
+printf '# T-21: history\n\n- **Kind**: feature\n- **Branch**: T-21\n' > "$HC/task.md"
+printf '# Spec: x\n**Status**: checked 2026-12-01\n' > "$HC/spec.md"
+echo '# Plan' > "$HC/plan.md"
+printf '# Tasks\n\n## Phase 1: R1 fare\n\n- [X] T001 [R1] test\n' > "$HC/tasks.md"
+: > "$HC/review/ROOT.diff"
+round_head() { printf '\n## 2026-12-0%s 10:00 (round %s, %s)\n\n| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |\n|---|---|---|---|---|---|---|---|---|\n' "$1" "$1" "$2"; }
+{
+  echo '# Review triage'
+  round_head 1 full
+  cat <<'EOF'
+| 1 | api/rates.py:4 (`fare`) | sweep | the toll at the start is not counted | medium | plan | fixed 2026-12-01 aaa1111 | api/rates.py:4 | count it |
+| 2 | api/rates.py:9 (Rates.get) | edge cases | an empty key \| a blank key is read | medium | patch | fixed 2026-12-01 bbb2222 | api/rates.py:9 | reject it |
+| 3 | api/rates.py:12 (Tolls.get) | edge cases | a toll key is not checked | medium | patch | fixed 2026-12-01 ccc3333 | api/rates.py:12 | check it |
+| 4 | api/tolls.py:3 (fare) | edge cases | the toll file rounds down | medium | patch | fixed 2026-12-01 ddd4444 | api/tolls.py:3 | round up |
+| 5 | api/rates.py:5 (fare) | simplicity | a name is not clear | low | patch | fixed 2026-12-01 eee5555 | api/rates.py:5 | rename it |
+EOF
+  round_head 2 delta
+  cat <<'EOF'
+| 1 | api/rates.py:6 (`fare`, `into_zone`) | edge cases | a ride with only an end zone pays two tolls | medium | plan | fixed 2026-12-02 abc2222 | after fix r1 #1 | one toll |
+| 2 | api/rates.py:7 (fare) | sweep | the short branch pays two tolls | high | patch | fixed 2026-12-02 abc2222 | after fix r1 #1 | one toll |
+| 3 | api/rates.py:14 (get) | verification gaps | no test reads the default | medium | patch | fixed 2026-12-02 | api/rates.py:14 | add it |
+EOF
+  round_head 3 delta
+  echo '| 1 | api/rates.py:6 (`fare`, `into_zone`) | sweep | a ride with only a start zone pays two tolls | medium | plan | fix now | after fix r2 #1 | one toll |'
+} > "$HC/review/triage.md"
+out=$("$S/review.sh" history "$HC" - r3 1)
+check_line "history: a fixed finding of an earlier round" 'r1 #1 [fixed 2026-12-01 aaa1111] medium, plan: api/rates.py:4 (`fare`): the toll at the start is not counted'
+check_line "history: patches, two findings with one commit count as one" 'patches: api/rates.py (fare): 2 (aaa1111, abc2222)'
+check_line "history: each name of the place has its own number" 'patches: api/rates.py (into_zone): 1 (abc2222)'
+check "history: a low finding is in the list" 'r1 #5 [fixed 2026-12-01 eee5555] low, patch'
+check_not "history: the same name in a different file" 'the toll file rounds down'
+check_not "history: a different function of the file" 'Rates.get'
+check_not "history: the finding in work" 'a ride with only a start zone'
+out=$("$S/review.sh" history "$HC" - r3 1 | grep '^patches:'); check_not "history: patches, a low fix does not count" 'eee5555'
+{
+  round_head 4 delta
+  cat <<'EOF'
+| 1 | api/rates.py:6 (fare) | edge cases | the toll from the start zone is 0 | medium | plan | fixed 2026-12-04 fed4444 | after fix r3 #1 | count it |
+| 2 | api/rates.py:6 (fare, the comment at :5) | edge cases | a ride with no zone before it pays 0 | low | drop |  | Dropped: such a ride is rare | |
+| 3 | api/rates.py:7 (fare) | sweep | the night toll is not in the sum | medium | defer | later | the night toll is older than this change | |
+| 4 | api/rates.py:7 (fare) | sweep | the name of the zone is cut | low | defer | later | the cut is in the print code | |
+| 5 | api/rates.py:7 (fare) | simplicity | the zone is a string | low | intent | leave | the zone is an open question | |
+| 6 | api/rates.py:7 (fare) | simplicity | the toll has no unit | low | intent | leave | the unit is in the name of the field | |
+| 7 | api/rates.py:8, tolls.py:5 (merge) | sweep | the two merges differ | medium | patch | leave | one is for the old file | |
+| 8 | api/rates.py:4 (`fare`) | edge cases | the toll at the start is not counted | medium | plan | fixed 2026-12-04 | carried: api/rates.py:4 | count it |
+| 9 | api/rates.py:7 (fare) | sweep | the toll can be negative | maybe-false (medium if true) | defer |  | no caller gives a negative toll | |
+| 10 | api/rates.py:20 (close) | sweep | the file closes two times | high | patch | fixed 2026-12-04 1234abc | api/rates.py:20 | close it one time |
+| 11 | api/rates.py:20 (close) | edge cases | the lock stays | medium | patch | fix now | the open close row | free it |
+| 12 | api/rates.py:21 (reclose) | sweep | a second call fails | medium | patch | fixed 2026-12-04 2345abc | api/rates.py:21 | ignore it |
+| 13 | api/old_rates.py:20 (close) | sweep | the old file stays open | medium | patch | fixed 2026-12-04 3456abc | api/old_rates.py:20 | close it |
+| 14 | api/rates.py:8 (merge) | sweep | the merge keeps a double toll | medium | patch | fixed 2026-12-04 5678abc | api/rates.py:8 | drop it |
+| 15 | api/rates.py:40 (open_file and read_file; parse + dump) | sweep | an empty file fails | medium | patch | fixed 2026-12-04 4567abc | api/rates.py:40 | accept it |
+| 16 | api/rates.py:50 (round_up) | sweep | a half cent is lost | medium | patch | fixed 2026-12-04, no commit: the task folder is in no repo | api/rates.py:50 | keep it |
+| 17 | api/rates.py:51 (round_up) | sweep | a negative toll rounds down | medium | patch | fixed 2026-12-04, no commit: the task folder is in no repo | api/rates.py:51 | round it up |
+| 18 | api/rates.py:52 (round_up) | sweep | a big toll loses its cents | maybe-false (medium if true) | patch | fixed 2026-12-04 6789abc | api/rates.py:52 | keep them |
+| 19 | api/rates.py:53 (round_up) | sweep | the round is to a cent or to ten cents | medium | intent |  | the open round question | ask |
+| 20 | api/rates.py:54 (round_up) | sweep | the old tolls are not round | medium | defer |  | the open old tolls | |
+EOF
+  round_head 7 'pr 12'
+  cat <<'EOF'
+| 1 | api/rates.py:6 (fare) | ann | a ride with no zone before it is free | high | plan | fix now | §1. api/rates.py:6 | A: count it |
+| 2 | api/rates.py:9 (the key check) | ann | a blank key is read | medium | patch | fix now | §2. api/rates.py:9 | A: reject it |
+| 3 | api/tolls.py:5 (merge) | ann | the merge drops a toll | medium | patch | fix now | §3. api/tolls.py:5 | A: keep it |
+| 4 | api/rates.py:30 (load) | ann | the file is read two times | medium | patch | fix now | §4. api/rates.py:30 | A: one time |
+| 5 | pr 12 | ann | the toll is not in the docs | medium | patch | fix now | §5. | A: add it |
+| 6 | api/rates.py:7 (fare) | ann | the short branch is free too | high | patch |  | §6. api/rates.py:7 | A: count it |
+| 7 | pr 12 (fare) | ann | the fare has no test | medium | patch | fix now | §7. | A: add it |
+EOF
+} >> "$HC/review/triage.md"
+printf '# Log: T-21\n\n- 2026-12-04 11:00 note: no question: r4 #4 low defer: later — route defer, the review step wrote it to deferred.md\n- 2026-12-04 11:01 note: no question: r4 #6 low intent: leave — the field name has the unit\n' > "$HC/log.md"
+"$S/review.sh" decide "$HC" "fixed 2026-12-03 0123abc" r3 1 >/dev/null
+out=$("$S/review.sh" history "$HC" - r7 1)
+check_line "history: a dropped finding" 'r4 #2 [no decision] low, drop: api/rates.py:6 (fare, the comment at :5): a ride with no zone before it pays 0'
+check_line "history: the reason of a dropped finding" '  reason: Dropped: such a ride is rare'
+check_line "history: the reason of a finding that was left" '  reason: the zone is an open question'
+check_not "history: a fixed finding has no reason line" '  reason: after fix r3 #1'
+check_line "history: patches, a carried copy with no commit does not count" 'patches: api/rates.py (fare): 4 (aaa1111, abc2222, 0123abc, fed4444)'
+check_line "history: a carried copy is a line with its mark" 'r4 #8 [fixed 2026-12-04] medium, plan: api/rates.py:4 (`fare`): the toll at the start is not counted (carried)'
+check_line "history: the reason of a maybe-false finding with no decision" '  reason: no caller gives a negative toll'
+check "history: a different open finding is in the list" 'r7 #6 [no decision] high, patch'
+check_not "history: an open finding is not rejected" '  reason: §6.'
+out=$("$S/review.sh" history "$HC" - r7 1 6)
+check_line "history: two findings in work, an open finding is no patch" 'patches: api/rates.py (fare): 4 (aaa1111, abc2222, 0123abc, fed4444)'
+check_not "history: two findings in work, the second is not in the list" 'the short branch is free too'
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #3 ')
+check "put off: the user put a medium row off" '  put off or left by an answer: ask before a fix closes it'
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #4 ')
+check_line "put off: auto mode put a low row off" '  decided by auto mode: route defer, the review step wrote it to deferred.md'
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #5 ')
+check_line "put off: the user left a low row" '  put off or left by an answer: ask before a fix closes it'
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #6 ')
+check_line "put off: auto mode left a low row" '  decided by auto mode: the field name has the unit'
+cp "$HC/log.md" "$HC/log.before"
+printf -- '- 2026-12-04 11:02 note: no question: r4 #6 low intent: did not hold — TestUnit\n' >> "$HC/log.md"
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #6 ')
+check_line "put off: an old note of auto mode does not count after a newer one" '  put off or left by an answer: ask before a fix closes it'
+printf -- '- 2026-12-04 11:03 note: no question: r4 #6 low intent: leave — the unit is in the docs\n' >> "$HC/log.md"
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #6 ')
+check_line "put off: the last note of auto mode counts" '  decided by auto mode: the unit is in the docs'
+mv "$HC/log.before" "$HC/log.md"
+"$S/review.sh" decide "$HC" leave r4 4 >/dev/null
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #4 ')
+check_line "put off: an answer changed the decision of auto mode" '  put off or left by an answer: ask before a fix closes it'
+out=$("$S/review.sh" history "$HC" - r7 1 | grep -A 2 '^r4 #2 ')
+check_line "put off: a dropped finding, its reason" '  reason: Dropped: such a ride is rare'
+check_not "put off: a dropped finding needs no question" 'ask before a fix closes it'
+out=$("$S/review.sh" history "$HC" - r7 2)
+check_line "history: a place with no function name" 'history: r7 #2: no function name in the place: api/rates.py:9 (the key check)'
+check_line "history: how to give the name" 'history: give the place with its function, a method as Store.Get: review.sh history <ctx> "<file>:<line> (<name>, <name>)" r<round> <#>'
+check_not "history: no number with no name" 'patches:'
+out=$("$S/review.sh" history "$HC" - r7 2 1)
+check "history: two findings in work, the place with no function name" 'history: r7 #2: no function name'
+check_line "history: two findings in work, the readable place keeps its history" 'patches: api/rates.py (fare): 4 (aaa1111, abc2222, 0123abc, fed4444)'
+out=$("$S/review.sh" history "$HC" "api/rates.py:9 (Rates.get)" r7 2)
+check_not "history: the name given" 'no function name in the place'
+check_line "history: a claim with a pipe" 'r1 #2 [fixed 2026-12-01 bbb2222] medium, patch: api/rates.py:9 (Rates.get): an empty key | a blank key is read'
+check "history: get is Rates.get" 'r2 #3 [fixed 2026-12-02] medium, patch: api/rates.py:14 (get)'
+check_not "history: Tolls.get is not Rates.get" 'a toll key is not checked'
+check_line "history: patches, a fix with no commit counts as one" 'patches: api/rates.py (Rates.get): 2 (bbb2222, r2 #3 with no commit)'
+out=$("$S/review.sh" history "$HC" - r7 3)
+check "history: a place with two files, the second file" 'r4 #7 [leave] medium, patch'
+check_not "history: a finding with no readable name on a different file" 'no readable function name'
+out=$("$S/review.sh" history "$HC" "api/rates.py:8 (merge)" r7 5)
+check "history: a place with two files, the first file" 'r4 #7 [leave] medium, patch'
+out=$("$S/review.sh" history "$HC" "api/rates.py:8, tolls.py:5 (merge)" r7 5)
+check "history: a finding in work with two files, the first file" 'the merge keeps a double toll'
+check "history: a finding in work with two files, the second file" 'the merge drops a toll'
+out=$("$S/review.sh" history "$HC" "rates.py:20 (close)" r7 5)
+check_line "history: patches, a high fix counts, an open finding does not" 'patches: rates.py (close): 1 (1234abc)'
+check "history: a finding that is fix now is in the list" 'r4 #11 [fix now] medium, patch'
+check_not "history: a finding that is fix now is not rejected" '  reason: the open close row'
+check_not "history: a function name that ends with the name" 'a second call fails'
+check_not "history: a file name that ends with the file name" 'the old file stays open'
+out=$("$S/review.sh" history "$HC" "api/rates.py:40 (read_file, parse, dump)" r7 5)
+check_line "history: a name after the word and" 'patches: api/rates.py (read_file): 1 (4567abc)'
+check_line "history: a name after a semicolon" 'patches: api/rates.py (parse): 1 (4567abc)'
+check_line "history: a name after a plus" 'patches: api/rates.py (dump): 1 (4567abc)'
+out=$("$S/review.sh" history "$HC" "api/rates.py:50 (round_up)" r7 5)
+check_line "history: patches, words in place of the commit, and a maybe-false fix is no patch" 'patches: api/rates.py (round_up): 2 (r4 #16 with no commit, r4 #17 with no commit)'
+check "history: an open intent finding is in the list" 'r4 #19 [no decision] medium, intent'
+check_not "history: an open intent finding is not rejected" '  reason: the open round question'
+check "history: an open defer finding is in the list" 'r4 #20 [no decision] medium, defer'
+check_not "history: an open defer finding is not rejected" '  reason: the open old tolls'
+out=$("$S/review.sh" history "$HC" "api/rates.py:9 ((*Rates).get)" r7 2)
+check "history: a name that it cannot read, the form of a method" 'a method as Store.Get'
+out=$("$S/review.sh" history "$HC" - r7 5)
+check_line "history: a general comment has no function name" 'history: r7 #5: no function name in the place: pr 12'
+out=$("$S/review.sh" history "$HC" "load" r7 5); check "history: a name with no brackets" 'history: r7 #5: no function name in the place: load'
+out=$("$S/review.sh" history "$HC" - r7 7); check_line "history: a function name with no file" 'history: r7 #7: no file:line in the place: pr 12 (fare)'
+out=$("$S/review.sh" history "$HC" - r7 4)
+check_line "history: no other finding" 'history: no other finding on this function'
+check_line "history: no patch" 'patches: api/rates.py (load): 0'
+check_line "history: a finding on the file with no readable name is named" 'history: no readable function name, same file: r7 #2'
+out=$("$S/review.sh" history "$HC" - r9 1); check_line "history: no such row" 'history: no row r9 #1 in review/triage.md'
+out=$("$S/review.sh" rows "$HC" r9 1); check_line "rows: no such row" 'rows: no row r9 #1 in review/triage.md'
+out=$("$S/review.sh" decide "$HC" leave r9 1); check_line "decide: no such row" 'decide: no row r9 #1 in review/triage.md'
+out=$("$S/review.sh" fixcell "$HC" "a way" r9 1); check_line "fixcell: no such row" 'fixcell: no row r9 #1 in review/triage.md'
+out=$("$S/review.sh" history "$HC" -); check "history: no row given" 'usage: review.sh history'
+out=$("$S/review.sh" history "$T/none" - r1 1); check_line "history: no triage.md" 'history: no review/triage.md'
+out=$("$S/review.sh"); check "history: the usage line" 'history <ctx> <place|-> r<round> <#>...'
+before=$("$S/resolve.sh" "$H" | grep '^review:'); "$S/review.sh" decide "$HC" "fixed 2026-12-07 9876fed" r4 2 >/dev/null
+out=$("$S/resolve.sh" "$H" | grep '^review:'); check_line "a dropped row that is fixed keeps the count" "$before"
+{ echo '# Review triage'; round_head 1 full
+  for i in $(seq 1 28); do echo "| $i | api/rates.py:$i (fare) | sweep | claim $i $(printf 'word %.0s' $(seq 1 60))end $i | medium | patch | $([ "$i" = 28 ] && echo 'fix now' || echo leave) | reason $(printf 'word %.0s' $(seq 1 60))stop $i | |"; done
+} > "$HC/review/triage.md"
+out=$("$S/review.sh" history "$HC" - r1 28 | grep -c 'word end'); check_line "history: 27 findings, whole" 27
+out=$("$S/review.sh" history "$HC" - r1 28 | grep -c 'word stop'); check_line "history: 27 reasons, whole" 27
+{ echo '# Review triage'; round_head 1 full
+  cat <<'EOF'
+| 1 | rates.py:5 (the key check) | sweep | a blank key is read | medium | patch | later | rates.py:5 | |
+| 2 | api/tolls.py:3 (the sum) | sweep | the sum rounds down | medium | patch | later | api/tolls.py:3 | |
+| 3 | api/rates.py:7 (fare) | sweep | the toll is 0 | medium | patch | fix now | api/rates.py:7 | |
+| 4 | api/rates.py:8 (mode day, a ride that is closed) | sweep | a closed ride pays | high | patch | fixed 2026-12-01 aaa1111 | api/rates.py:8 | |
+EOF
+} > "$HC/review/triage.md"
+out=$("$S/review.sh" history "$HC" - r1 3)
+check_line "history: two findings with no readable name, in one line" 'history: no readable function name, same file: r1 #1, r1 #4'
+{ echo '# Review triage'; round_head 1 full
+  cat <<'EOF'
+| 1 | api/rates.py:4 (fare) | sweep | the toll is not counted | medium | patch | fixed 2026-12-01 aaa1111 | api/rates.py:4 | |
+| 2 | api/tolls.py:3 (fare) | sweep | the toll file rounds down | medium | patch | fixed 2026-12-01 bbb2222 | api/tolls.py:3 | |
+EOF
+  round_head 2 delta
+  cat <<'EOF'
+| 1 | api/rates.py:4 (fare) | sweep | the toll is not counted | medium | patch | fix now | carried: api/rates.py:4 | |
+| 2 | api/rates.py:7 (fare) | sweep | the toll is 0 | medium | patch | fix now | api/rates.py:7 | |
+| 3 | api/rates.py:20 (load) | sweep | the file is read two times | medium | patch | leave | carried from the task T-20, r1 #4 | |
+| 4 | api/rates.py:21 (load) | sweep | the file stays open | medium | patch | fix now | api/rates.py:21 | |
+| 5 | api/tolls.py:5 (fare) | sweep | the toll file is empty | medium | patch | fix now | api/tolls.py:5 | |
+EOF
+} > "$HC/review/triage.md"
+out=$("$S/review.sh" history "$HC" - r2 2)
+check_line "history: a first row has no carried mark" 'r1 #1 [fixed 2026-12-01 aaa1111] medium, patch: api/rates.py:4 (fare): the toll is not counted'
+check_line "history: a carried copy that is open again" 'r2 #1 [fix now] medium, patch: api/rates.py:4 (fare): the toll is not counted (carried)'
+check_line "history: patches, an open carried copy is no patch" 'patches: api/rates.py (fare): 1 (aaa1111)'
+out=$("$S/review.sh" history "$HC" - r2 4)
+check_line "history: a carried copy with no first row in the file" 'r2 #3 [leave] medium, patch: api/rates.py:20 (load): the file is read two times (carried)'
+check_line "history: the reason of a carried copy" '  reason: carried from the task T-20, r1 #4'
+check_line "history: a carried copy that was left" '  put off or left by an answer: ask before a fix closes it'
+check_not "history: a carried copy is a different finding" 'no other finding on this function'
+out=$("$S/review.sh" history "$HC" - r2 2 5)
+check_line "history: patches, one name in two files, the first file" 'patches: api/rates.py (fare): 1 (aaa1111)'
+check_line "history: patches, one name in two files, the second file" 'patches: api/tolls.py (fare): 1 (bbb2222)'
+out=$("$S/review.sh" history "$HC" "api/rates.py:4, api/tolls.py:3 (fare)" r2 2 | grep '^patches:')
+check_line "history: patches, a place with two files, the first file" 'patches: api/rates.py (fare): 1 (aaa1111)'
+check_line "history: patches, a place with two files, the second file" 'patches: api/tolls.py (fare): 1 (bbb2222)'
+out=$("$S/review.sh" history "$HC" "api/rates.py:4, api/rates.py:7 (fare)" r2 2 | grep -c '^patches:'); check_line "history: patches, two lines of one file are one function" 1
+{ echo '# Review triage'; round_head 1 full
+  cat <<'EOF'
+| 1 | app/(shop)/page.tsx:5 (load_page) | sweep | the shop page is empty | medium | patch | fixed 2026-12-01 aaa1111 | app/(shop)/page.tsx:5 | |
+| 2 | app/(admin)/page.tsx:9 (load_page) | sweep | the admin page is empty | medium | patch | fix now | app/(admin)/page.tsx:9 | |
+| 3 | app/(shop)/page.tsx:7 (load_page) | sweep | the shop page is slow | medium | patch | fix now | app/(shop)/page.tsx:7 | |
+| 4 | app/b/list(old).ts:5 (go) | sweep | the old list is empty | medium | patch | fixed 2026-12-01 bbb2222 | app/b/list(old).ts:5 | |
+| 5 | app/b/cart(new).ts:5 (go) | sweep | the new cart is empty | medium | patch | fix now | app/b/cart(new).ts:5 | |
+| 6 | app/feed/(.)photo/page.tsx:5 (load) | sweep | the photo in the feed is empty | medium | patch | fixed 2026-12-01 ccc3333 | app/feed/(.)photo/page.tsx:5 | |
+| 7 | app/photo/page.tsx:5 (load) | sweep | the photo page is empty | medium | patch | fix now | app/photo/page.tsx:5 | |
+| 8 | app/feed/(..)(..)photo/page.tsx:5 (load) | sweep | the photo above the feed is empty | medium | patch | fixed 2026-12-01 ddd4444 | app/feed/(..)(..)photo/page.tsx:5 | |
+EOF
+} > "$HC/review/triage.md"
+out=$("$S/review.sh" history "$HC" - r1 2)
+check_not "history: one name in two folders with brackets" 'the shop page is empty'
+check_line "history: patches, a path with brackets" 'patches: app/(admin)/page.tsx (load_page): 0'
+out=$("$S/review.sh" history "$HC" - r1 3)
+check_line "history: patches, a path with brackets, the same file" 'patches: app/(shop)/page.tsx (load_page): 1 (aaa1111)'
+out=$("$S/review.sh" history "$HC" - r1 5)
+check_line "history: patches, a file name with brackets" 'patches: app/b/cart(new).ts (go): 0'
+out=$("$S/review.sh" history "$HC" - r1 7)
+check_line "history: patches, a folder name that starts with brackets" 'patches: app/photo/page.tsx (load): 0'
+out=$("$S/review.sh" history "$HC" "app/feed/(..)(..)photo/page.tsx:9 (load)" r1 7)
+check_line "history: patches, a folder name with two brackets, the same file" 'patches: app/feed/(..)(..)photo/page.tsx (load): 1 (ddd4444)'
+
 # step.sh asks: a step waits for the user's answers; the State block shows the wait, and next: is that step
 KW="$T/asks" K="$T/asks/context/T-10"
 mkdir -p "$K/review"
@@ -2122,6 +2356,7 @@ check "task skill: the final report lists each decision with no question" 'The r
 check "task skill: the final report greps the notes" 'grep -F '"'"' note: no question: '"'"' "<ctx>/log.md"'
 check_not "task skill: not one grep of the log each" 'record and the report at the end of an auto run each grep the log for one thing'
 check "task skill: record greps the log for two things" 'record greps the log for two things: the `not checked` notes and the `no question:` notes'
+check "task skill: fix greps the log for one note" 'fix greps it for the `no question:` note of a `low` finding that the history cannot match'
 check "task skill: the file table has questions.md" '| `questions.md` | a step that waits for the user (rule 16) |'
 check "task skill: answers to questions.md are input" 'With an `asks:` line, words that answer the questions of `<ctx>/questions.md` are such input.'
 check "task skill: answers go to the waiting step, also after a redirect" 'Such words go to the step that waits, also when a `redirect:` line names another step.'
@@ -2228,6 +2463,8 @@ check "README: the reviewers' values" 'All the reviewers run on opus. `make:edge
 check_not "README: diff-reviewer not on sonnet" '`make:diff-reviewer` runs on sonnet.'
 check "README: auto mode fixes low findings without a question" 'In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question'
 check "README: auto mode asks about medium and high findings" 'It asks you about `medium` and `high` findings and about the PR'"'"'s comments, as before.'
+check "README: auto mode decides on a rewrite" 'When a function already has two fixes of such findings, fix itself decides whether to rewrite it.'
+check "README: the rewrite that auto mode asks about" 'It asks you before a rewrite that changes spec.md or plan.md, or the option that you chose for a comment.'
 check_line "README: low patch and plan findings, a list line" '- it fixes the `patch` and `plan` findings;'
 check_line "README: low defer findings, a list line" '- it sets the `defer` findings to later;'
 check_line "README: low intent findings, a list line" '- it decides the `intent` findings itself.'
@@ -2387,6 +2624,81 @@ check "fix step: a batch that stopped keeps its fixed rows" 'A batch that stoppe
 check_not "fix step: not one fix per session" 'One fix per session'
 check_not "fix step: not take it" 'take it, and ask about no other.'
 check "fix step: the first fix now row without a batch" 'the first `fix now` row of the list, with the rows the same defect caused'
+check "fix step: an interrupted serious fix does the parts with no evidence" 'For a serious finding, first do the parts of these bullets of step 2 that its evidence does not show: **A serious finding**, **The test of a serious fix** and **The earlier patches hold**.'
+check "fix step: what a serious finding is" 'A serious finding has a verdict that starts with `high` or `medium`, in a round of any kind.'
+check_line "fix step: the history call before the first edit" '     - When this session takes a serious finding, run `<scripts>/review.sh history "<ctx>" - r<n> <k>...` with its rows before the first edit.'
+check "fix step: the history prints the reason of a rejected finding" 'A `reason:` line stands under each rejected one.'
+check_line "fix step: a carried copy is the finding that it repeats" '     - A line that ends with `(carried)` is the finding of an earlier row, written again. When that row is also in the list, take the two lines as one finding, with one question. The mark `decided by auto mode` of that row is also for the copy.'
+check "fix step: the history gives the commits of the patches" 'Its `patches:` lines give, for each function, the commits that already fixed a serious finding on it.'
+check "fix step: the same name in a different file has its own patches line" 'The same function name in a different file is a different function, with its own line.'
+check "fix step: the findings that the history cannot match" 'A `history: no readable function name, same file:` line names the findings that it cannot match. Read them with `review.sh rows`. When one is on the function, use it as a line of the list. Add its commit to the patches when it is a fixed serious finding.'
+check "fix step: a put-off finding that the history cannot match" 'When such a finding is `later` or `leave`, ask before the edit. Do not ask for a `low` one when the last line that `grep -F "note: no question: r<n> #<k> low" "<ctx>/log.md"` finds has the decision that the row has now.'
+check "fix step: the history of a place with no function name" 'When it says that a place has no function name, read the code there. Then run it again for that row with `"<file>:<line> (<name>, <name>)"` in place of `-`. Write a method as `Store.Get`.'
+check_line "fix step: a place whose code is in no function" '     - When the code there is in no function, write one line in the evidence that says so. Then go on with no history.'
+check "fix step: the batch takes no history" 'in a round of any kind. The batch takes no history.'
+check "fix step: the serious finding bullet" '**A serious finding.** These rules are for each fix with a `high` or `medium` row.'
+check "fix step: the rules of a serious finding come before the edit, in build.md with cat >>" 'Do them before the edit, in this order. Append their result to `reports/build.md` with `cat >>` and without reading the file.'
+check "fix step: one heading for the appends of a serious fix" 'The first append of a fix writes its `## Review fix, <date>` heading and its rows; the later appends of the same fix write no new heading.'
+check "fix step: one line for each combination of the conditions" 'Write the conditions that the place branches on. Then write one line for each combination of them: the input, the right result and the result today.'
+check_line "fix step: three conditions, 8 lines" '       - Three conditions give 8 lines.'
+check_line "fix step: at most four conditions" '       - With more than four conditions, take the four that are nearest to the finding. Name the others.'
+check "fix step: a combination that no input can reach" 'A combination that no input can reach stays in the list, with the reason.'
+check "fix step: a place with no condition" 'A place with no condition gets one line that says so.'
+check "fix step: each broken combination is in the failing test" 'Each broken combination is an input of the failing test.'
+check "fix step: a neighbor that needs a different fix stops the fix" 'When a broken neighbor needs a different fix, or no file states its right result, stop. Say why. Then ask, as for a fix that is bigger than its row. The row stays `fix now`.'
+check_line "fix step: a neighbor that stays as it is leaves the failing test and is put off" '       - When the answer is that the neighbor stays as it is, take its case out of the failing test, and keep the result that the case has today. When the correct fix cannot keep that result, stop. Say so. Then ask. Append the neighbor to `<ctx>/deferred.md`, as **Decisions** (step 1) says for a `later`. Do not append it when the answer says that the result of today is right: its case is then a guard test. Then go on with the fix.'
+check "fix step: a neighbor does not make the fix bigger" 'A broken neighbor case that the same fix closes does not make the fix bigger than its row. **The third patch** (step 2) says who decides on a rewrite.'
+check "fix step: a guard test for a case that is right today" 'a test that already passes is a guard test only for a fix that changes no behavior: say so. The one other guard test is for a case of **A serious finding** that is right today;'
+check "fix step: the third patch, no edit yet" 'When a `patches:` line has 2 or more, make no edit yet. Read the whole function. Write a table of all its cases, with the columns of the neighbor cases.'
+check "fix step: the third patch, the choice" 'Then choose: rewrite the function in a simpler form, or keep its form and complete the table.'
+check "fix step: the third patch, a test for each case" 'In both ways, each case of the table has a test.'
+check "fix step: the third patch, no removal proof for a rewrite" 'These tests are the proof of a rewrite, and **A removal fix** is not for it.'
+check "fix step: the third patch, the user decides with auto mode off" 'With auto mode off, show the table, the two ways and your recommendation. Then wait for the user (rule 16).'
+check "fix step: the third patch, auto mode decides and logs it" 'In auto mode, decide it yourself. Log it: `<scripts>/step.sh note "<ctx>" "no question: r<n> #<k> <verdict> <route>: <rewrite, or complete the table> — <why>"`.'
+check "fix step: the third patch, the limit of a rewrite" 'In both modes, ask before a rewrite that changes what spec.md or plan.md says. Also ask before a rewrite that leaves the option chosen for a row of a comments round.'
+check "fix step: the smallest change or the chosen rewrite" 'then the smallest change that makes it pass, or the rewrite that **The third patch** chose;'
+check "fix step: a chosen rewrite is not a bigger fix" 'A rewrite that **The third patch** chose is not a bigger fix.'
+check "fix step: the rejected findings to compare" 'Compare each finding that has a `reason:` line with the finding in work. Compare it also with the broken neighbors that this fix closes. The same function is not enough: the case must be the same.'
+check "fix step: the same fix closes a rejected finding with the same case" 'The same fix closes such a finding. This is the one exception to "ask about no other" of step 1.'
+check "fix step: a finding put off or left by an answer is asked" 'When its line says `put off or left by an answer`, ask before the edit. On no, the finding keeps its decision.'
+check "fix step: on no the fix does not change the case" 'On no, also take its case out of the failing test, and keep the result that the case has today. This case and the case of a neighbor that stays as it is are the two exceptions to "Each broken combination is an input of the failing test".'
+check "fix step: on no and a fix that cannot keep the case" 'is an input of the failing test". When the correct fix cannot keep that result, stop. Say so. Then ask.'
+check "fix step: the evidence keeps the old decision" 'Write its old decision and its reason into the evidence.'
+check "fix step: no fix now on a rejected finding" 'Do not set `fix now` on it: it gets its `fixed` decision together with this session'"'"'s rows.'
+check "fix step: a fixed finding leaves the put-off list" 'When `<ctx>/deferred.md` or Deviations and open of record.md has its item, delete the item there.'
+out=$(grep -A 1 -F 'and the rejected findings that this fix closes, with their carried copies' "$S/../skills/task/steps/fix.md" | tail -n 1)
+check "fix step: the item leaves the put-off list only after the fixed decision" 'When `<ctx>/deferred.md` or Deviations and open of record.md has its item, delete the item there'
+check "fix step: the item of the finding in work also leaves the put-off list" 'do this for each of this session'"'"'s rows, for each rejected finding that this fix closed and for each broken neighbor that it closed. When `<ctx>/deferred.md`'
+out=$(grep -cF 'delete the item there' "$S/../skills/task/steps/fix.md")
+check_line "fix step: the item is deleted in one place" '1'
+out=$(cat "$S/../skills/task/steps/fix.md")
+check "fix step: a finding with a different defect stays" 'A finding with a different defect does not change.'
+check "fix step: the fixed decision of a rejected finding" 'the carried copies of the rows included, and the rejected findings that this fix closes, with their carried copies (`fixed <date>`'
+check "fix step: the note of a rejected finding that a fix closes with no question" 'For each rejected finding that this fix closes with no question, log it in the same Bash call: `<scripts>/step.sh note "<ctx>" "no question: r<n> #<k> <verdict> <route>: fixed with <r<n> #<k> of the finding in work>"`'
+check "fix step: the Done line of a rejected comments row" 'a row of a comments round, also a rejected one that this fix closes: add `**Done** <date>:`'
+check "fix step: the test of a serious fix, the mutations of build.md" 'Do the mutation part of item 4 of `<skill>/steps/build.md` on the new conditions of the fix. The fix takes the place of the phase there.'
+check "fix step: the test of a serious fix, its evidence" 'The evidence has a line for each mutation: `file:line`, the change, and caught or the test strengthened.'
+check "fix step: the test of a serious fix with no new condition" 'A fix with no new condition gets one line that says so.'
+check "fix step: a test for each earlier patch" 'For each commit of the `patches:` lines, name in the evidence a test that holds what it fixed.'
+check "fix step: the evidence of an earlier patch" '`grep -nE '"'"'#<k>([^0-9]|$)'"'"' "<ctx>/reports/build.md"` finds the evidence of that fix. Take the lines of that round.'
+check "fix step: the round before each row number in the evidence" 'the rows, with the round before each number (`r1 #28, r1 #29`), the test and its red line, the commands and their results;'
+check "fix step: an earlier patch with no test gets one" 'A patch with no such test gets one.'
+check "fix step: the tests of the earlier patches pass" 'Run these tests: they pass. When one fails, correct the fix, not the test.'
+check "fix step: the report of a serious fix" 'For a serious finding, also report the neighbor cases that the fix closed. Report the choice of **The third patch** with its reason. Report each rejected finding that the fix closed, with the old decision.'
+check "fix step: the rules of a serious finding are not for the batch" 'They are not for the batch.'
+out=$(grep -cF 'This is not for the batch;' "$S/../skills/task/steps/fix.md")
+check_line "fix step: the two checks after a serious fix are not for the batch" '2'
+out=$(grep '^4\. ' "$S/../skills/task/steps/build.md")
+check "fix step: the mutations of build.md, at most three, one at a time" 'for at most three new comparisons, bounds, guards or branches, note the file'"'"'s `shasum`, change one with Edit'
+check "fix step: the mutations of build.md, the code goes back" 'then Edit the code back and check the `shasum`.'
+for f in review comments finish proof; do
+  out=$(cat "$S/../skills/task/steps/$f.md")
+  check "$f step: the brackets of the place hold only function names" 'On code, the brackets of the place hold only function names, with commas between them, for example `api/rates.py:8 (load, Rates.get)`'
+done
+for f in comments proof; do
+  out=$(cat "$S/../skills/task/steps/$f.md")
+  check "$f step: the item on the brackets ends as the other items of its list" 'for example `api/rates.py:8 (load, Rates.get)`;'
+done
 for f in spec plan build review fix finish record pr-check proof; do
   out=$(cat "$S/../skills/task/steps/$f.md")
   check "$f step: a question goes to questions.md" 'goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).'
@@ -2694,6 +3006,7 @@ check "outside step: the triage is step 3 of review.md" 'Read step 3 of `<skill>
 out=$(awk '/^3\. Triage/ {p = 1} /^4\. / {p = 0} p' "$S/../skills/task/steps/review.md")
 check "outside step: the triage of review.md, the grade of a reviewer" "The reviewer's confidence or severity does not count."
 check "outside step: the triage of review.md, a dropped finding gets a row" '**Log** every finding, dropped ones included'
+check "outside step: the triage of review.md, the brackets of the place" 'On code, the brackets of the place hold only function names, with commas between them, for example `api/rates.py:8 (load, Rates.get)`.'
 check "outside step: the triage of review.md, a finding with no row" 'A `done:` line: the table has another number of rows than the `reviewers:` line counts findings; add the rows that are missing or correct the line.'
 out=$(grep -cF 'open nothing in <workspace>/context' "$S/../skills/task/steps/outside.md" 2>&1)
 check_line "outside step: both briefs close the context folder" 2

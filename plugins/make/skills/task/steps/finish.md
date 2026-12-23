@@ -42,7 +42,7 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
    A failure becomes a row for fix. Append to `review/triage.md` (a new file starts with `# Review triage`) with `cat >>`, and do not read the file (rule 14):
    - a heading `## <date> <time> (round <n>, finish)`, where `<n>` is one more than `grep -c '^## 20' "<ctx>/review/triage.md"` prints;
    - the table header `| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |` and its separator line;
-   - one row per failure (a `|` inside a cell is written `\|`): reviewer `finish check`, verdict `high`, the route `patch` when the smallest fix is trivial and adds no public surface, else `plan`, an empty decision, the command and its failing line as evidence, and the smallest fix in one line.
+   - one row per failure (a `|` inside a cell is written `\|`): reviewer `finish check`, verdict `high`, the route `patch` when the smallest fix is trivial and adds no public surface, else `plan`, an empty decision, the command and its failing line as evidence, and the smallest fix in one line. On code, the brackets of the place hold only function names, with commas between them, for example `api/rates.py:8 (load, Rates.get)`.
 5. Run `<scripts>/step.sh done "<ctx>" finish "<the outcome in a few words>"`. It prints the next step:
    - record, when the change is the reviewed one;
    - review, after a conflict, a hook that changed a file, or a change by hand;
