@@ -88,7 +88,7 @@ The lookup and the stops of stage 1 make no rename, no log line and no file.
    - the table header `| # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |` and its separator line;
    - one row per failed requirement, with these cells (a `|` inside a cell is written `\|`):
      - the number of the row in this round, from 1;
-     - the file:line of the code that the requirement rests on;
+     - the file:line of the code that the requirement rests on. On code, the brackets of the place hold only function names, with commas between them, for example `api/rates.py:8 (load, Rates.get)`;
      - the reviewer `proof run`;
      - the claim `<R#> failed: <what the run showed>`;
      - the verdict `high`;

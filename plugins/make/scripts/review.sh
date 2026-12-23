@@ -14,6 +14,10 @@
 #   review.sh low <ctx>                                                the low rows of review and outside rounds with no decision:
 #                                                                      patch and plan get fix now, defer gets later;
 #                                                                      logs the note of each row that it sets
+#   review.sh history <ctx> <place|-> r<round> <#>... [...]            the other findings on the functions that those rows'
+#                                                                      place cells name (-), or that <place> names, and
+#                                                                      the number of patches of each function; names the
+#                                                                      findings on the same files that it cannot match
 # <ctx> is the task's folder, <workspace>/context/<task>. <repo> is a repo: line's path (. is the workspace itself);
 # <base> only when the task branched from another ref than origin/HEAD.
 #
@@ -79,13 +83,17 @@ rowlib='
   function cut(s, n) { return length(s) > n ? substr(s, 1, n) "..." : s }
   function brief() {
     return sprintf("r%d #%s [%s] %s, %s: %s: %s%s", round, c[1], (c[7] == "" ? "no decision" : c[7]), cut(c[5], 30), cut(c[6], 30), cut(c[2], 110), cut(c[4], 170), (c[8] ~ /^carried/ ? " (carried)" : ""))
+  }
+  function missing(mode,    n, i, want, w) {
+    n = split(sel, want, " ")
+    for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "%s: no row r%s #%s in review/triage.md\n", mode, w[1], w[2] }
   }'
 
-if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mode" = low ]; then
+if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mode" = low ] || [ "$mode" = history ]; then
   out="${1%/}/review"
   [ "$#" -gt 0 ] && shift
   [ -f "$out/triage.md" ] || { echo "$mode: no review/triage.md"; exit 0; }
-  if [ "$mode" = decide ] || [ "$mode" = fixcell ]; then text=$1; [ "$#" -gt 0 ] && shift; fi
+  if [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mode" = history ]; then text=$1; [ "$#" -gt 0 ] && shift; fi
   sel= cur=
   for a in "$@"; do
     case "$a" in
@@ -95,6 +103,88 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
       *) echo "$mode: neither a round (r<round>) nor a row number: $a"; exit 0 ;;
     esac
   done
+  if [ "$mode" = history ]; then
+    [ -n "$sel" ] || { echo "usage: review.sh history <ctx> <place|-> r<round> <#>... [r<round> <#>...]"; exit 0; }
+    PLACE="$text" awk -v sel="$sel " -v log_file="${out%/review}/log.md" "$rowlib"'
+      function read_place(p,    s, f, n, i, part) {
+        files = names = ""
+        gsub(/`/, "", p)
+        for (s = p; match(s, /([^ \t,;()]|\([^ \t,;()]*\))*[^ \t,;():]:[0-9]+/); s = substr(s, RSTART + RLENGTH)) {
+          f = substr(s, RSTART, RLENGTH); sub(/:[0-9]+$/, "", f); files = files " " f
+        }
+        for (; match(p, /[ \t]\([^()]*\)/); p = substr(p, RSTART + RLENGTH)) {
+          n = split(substr(p, RSTART + 2, RLENGTH - 3), part, /[,;+]| and /)
+          for (i = 1; i <= n; i++) {
+            gsub(/^[ \t]+|[ \t]+$/, "", part[i])
+            if (part[i] ~ /^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*$/) names = names " " part[i]
+          }
+        }
+      }
+      function ends(s, tail) { return length(s) > length(tail) && substr(s, length(s) - length(tail) + 1) == tail }
+      function same(a, b, sep) { return a == b || ends(a, sep b) || ends(b, sep a) }
+      function shares(list, one, sep,    n, i, a) {
+        n = split(list, a, " ")
+        for (i = 1; i <= n; i++) if (same(a[i], one, sep)) return 1
+        return 0
+      }
+      BEGIN {
+        while ((getline l < log_file) > 0)
+          if (match(l, / note: no question: r[0-9]+ #[0-9]+ low [a-z]+: [a-z]+/)) {
+            s = substr(l, RSTART + 20); split(s, w, " "); sub(/^#/, "", w[2])
+            id = substr(w[1], 2) ":" w[2]; auto[id] = w[5]; why[id] = s; sub(/^[^:]*: [a-z]+( — )?/, "", why[id])
+          }
+      }
+      FNR == 1 { ord = 0 }
+      /^## [0-9]/ { heading($0); next }
+      !/^\|[ ]*[0-9]+[ ]*\|/ || cells($0) < 8 { next }
+      { id = round ":" c[1]; mine = index(sel, " " id " ") }
+      NR == FNR {
+        if (!mine) next
+        hit[id] = 1
+        p = ENVIRON["PLACE"] == "-" ? c[2] : ENVIRON["PLACE"]
+        read_place(p)
+        if (files == "" || names == "") { printf "history: r%d #%s: no %s in the place: %s\n", round, c[1], (names == "" ? "function name" : "file:line"), p; bad = 1; next }
+        n = split(names, a, " "); m = split(files, b, " "); all_files = all_files files
+        for (i = 1; i <= n; i++) for (j = 1; j <= m; j++)
+          if (!((a[i], b[j]) in known)) { known[a[i], b[j]] = 1; fn[++fns] = a[i]; fn_file[fns] = b[j] }
+        next
+      }
+      mine { next }
+      {
+        read_place(c[2]); on = 0
+        if (names == "") {
+          m = split(files, b, " ")
+          for (j = 1; j <= m; j++) if (shares(all_files, b[j], "/")) { unread = unread (unread == "" ? "" : ", ") "r" round " #" c[1]; break }
+          next
+        }
+        for (i = 1; i <= fns; i++) {
+          if (!shares(names, fn[i], ".") || !shares(files, fn_file[i], "/")) continue
+          on = 1
+          if (c[5] ~ /^(high|medium)/ && c[7] ~ /^fixed/) {
+            split(c[7], w, " "); h = w[3] ~ /^[0-9a-f]+$/ && length(w[3]) >= 7 ? w[3] : ""
+            if (h == "" && c[8] ~ /^carried/) continue
+            if (h == "") h = "r" round " #" c[1] " with no commit"
+            if (!((i, h) in seen)) { seen[i, h] = 1; count[i]++; list[i] = list[i] (list[i] == "" ? "" : ", ") h }
+          }
+        }
+        if (!on) next
+        shown++
+        printf "r%d #%s [%s] %s, %s: %s: %s%s\n", round, c[1], (c[7] == "" ? "no decision" : c[7]), c[5], c[6], c[2], c[4], (c[8] ~ /^carried/ ? " (carried)" : "")
+        if (c[7] ~ /^(fixed|fix now)/ || (c[7] == "" && c[5] !~ /^(false|maybe-false)/ && c[6] ~ /^(patch|plan|intent|defer)/)) next
+        printf "  reason: %s\n", c[8]
+        if (c[7] !~ /^(later|leave)/) next
+        if (c[5] == "low" && (id in auto) && index(c[7], auto[id]) == 1) print "  decided by auto mode" (why[id] == "" ? "" : ": " why[id])
+        else print "  put off or left by an answer: ask before a fix closes it"
+      }
+      END {
+        missing("history")
+        if (bad) print "history: give the place with its function, a method as Store.Get: review.sh history <ctx> \"<file>:<line> (<name>, <name>)\" r<round> <#>"
+        if (fns && !shown) print "history: no other finding on this function"
+        for (i = 1; i <= fns; i++) printf "patches: %s (%s): %d%s\n", fn_file[i], fn[i], count[i], (count[i] ? " (" list[i] ")" : "")
+        if (unread != "") print "history: no readable function name, same file: " unread
+      }' "$out/triage.md" "$out/triage.md"
+    exit 0
+  fi
   if [ "$mode" != rows ]; then
     [ -n "$sel" ] || [ "$mode" = low ] || { echo "usage: review.sh $mode <ctx> <text> r<round> <#>... [r<round> <#>...]"; exit 0; }
     col=7; [ "$mode" = fixcell ] && col=9
@@ -130,8 +220,7 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
       }
       { print > new }
       END {
-        n = split(sel, want, " ")
-        for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "%s: no row r%s #%s in review/triage.md\n", mode, w[1], w[2] }
+        missing(mode)
         if (mode == "low" && !changed && !asked) print "low: no low row of a review round without a decision"
         exit !changed
       }' "$out/triage.md"; then mv -f "$new" "$out/triage.md"
@@ -178,8 +267,7 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
       }
     }
     END {
-      n = split(sel, want, " ")
-      for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "rows: no row r%s #%s in review/triage.md\n", w[1], w[2] }
+      missing("rows")
     }' "$out/triage.md"
   exit 0
 fi
@@ -188,7 +276,7 @@ feature=${1%/} work=${2%/}
 case "$mode" in
   round) want=$3 base=$4; [ "$#" -ge 4 ] && shift 4 ;;
   refresh|pending|outside|traces) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
-  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx>"; exit 0 ;;
+  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx> | history <ctx> <place|-> r<round> <#>..."; exit 0 ;;
 esac
 [ "$base" = - ] && base=
 [ -d "$feature" ] && [ -n "$work" ] && [ "$#" -gt 0 ] || { echo "review.sh: give the workspace, the task folder and the repos"; exit 0; }

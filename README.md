@@ -78,7 +78,7 @@ In auto mode, fix takes the `low` (cosmetic) findings of a review round without 
 - it sets the `defer` findings to later;
 - it decides the `intent` findings itself.
 
-It asks you about `medium` and `high` findings and about the PR's comments, as before. The report at the end lists each decision with no question.
+It asks you about `medium` and `high` findings and about the PR's comments, as before. When a function already has two fixes of such findings, fix itself decides whether to rewrite it. It asks you before a rewrite that changes spec.md or plan.md, or the option that you chose for a comment. The report at the end lists each decision with no question.
 
 The fourth question is "Ask me" (the default) or "By recommendation". With "By recommendation", the session answers the questions of the steps itself, the open findings included. It takes the recommended answer that keeps the decision and the requirements of the spec, and logs each answer with its reason. It still asks you when an answer changes the decision or a requirement of the spec, when it pushes, or when no answer keeps the requirements. record lists these answers too.
 
