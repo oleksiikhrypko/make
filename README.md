@@ -90,7 +90,7 @@ The fourth question is "Ask me" (the default) or "By recommendation". With "By r
 
 With "Edit each value", it asks one question per step, with the current value first.
 
-The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage` and `make:sweep` run at their own effort, high.
+The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage`, `make:rollout` and `make:sweep` run at their own effort, high.
 
 The values go to `context/<task>/options`, a file that you can read and edit. Here it has the Normal values:
 
@@ -115,7 +115,7 @@ The run stops:
 
 To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix, outside, finish or record.
 
-It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to six reviewers. After the outside review, the count starts again, so a run can have up to two times that number with no question.
+It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to seven reviewers. After the outside review, the count starts again, so a run can have up to two times that number with no question.
 
 This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 
@@ -159,7 +159,7 @@ A PR from a fork, and a PR whose target already holds its head, stop with a reas
 
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the eleven agents the steps launch, `scripts/` the shell scripts behind them.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the twelve agents the steps launch, `scripts/` the shell scripts behind them.
 - `tests/scripts.sh`: runs the scripts against a throwaway git project.
 
 ## Status

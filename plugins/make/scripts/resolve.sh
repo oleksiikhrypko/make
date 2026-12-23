@@ -292,6 +292,11 @@ case "$prline" in
 esac
 [ -z "$prline" ] || echo "pr: $prline"
 
+# after a dropped review no round reads the later commits: name each one with a sign of a rollout
+if skipped review && [ "${#rels[@]}" -gt 0 ] && [ "$prstate" != merged ] && [ "$prstate" != closed ]; then
+  "$here/review.sh" signs "$ws" "$ctx" "${base:--}" "${rels[@]}" 2>/dev/null
+fi
+
 # record.md and description.md describe the change as step.sh mark saw it
 recstale= recproof=
 if has record.md && [ -f "$ctx/reports/record.at" ]; then
@@ -340,13 +345,13 @@ else
   elif ! skipped finish && [ "$halted" = finish ]; then next=finish
   elif ! skipped review && ! ls "$ctx"/review/*.diff >/dev/null 2>&1; then next=review
   elif ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1; then
-    newest=0 ready=
-    for f in "$ctx"/review/*.diff; do t=$(mtime "$f"); [ "$t" -gt "$newest" ] && newest=$t; done
-    for r in simplicity conventions edge-cases verification-gaps spec-coverage sweep; do
+    newest=$(newest_diff "$ctx/review") ready=
+    for r in simplicity conventions edge-cases verification-gaps spec-coverage rollout sweep; do
       [ "$(mtime "$ctx/review/$r.md")" -ge "$newest" ] && ready="$ready $r.md"
     done
     if review_stale; then echo "review: a round was started and the code changed after it: the round starts again"
     else echo "review: round $(( $(grep -cE '^## [0-9]{4}-' "$ctx/review/triage.md" 2>/dev/null) + 1 )) is started and its triage is not written; this round's reports:${ready:- none}"
+      "$here/review.sh" rollout "$ctx" 2>/dev/null
     fi
     next=review
   elif [ "${tofix:-0}" -gt 0 ] || [ "${undecided:-0}" -gt 0 ]; then

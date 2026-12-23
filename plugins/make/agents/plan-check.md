@@ -18,6 +18,12 @@ Your first call, nothing before it: `refs.sh <workspace> <plan.md> <tasks.md>` p
 5. where plan.md contradicts spec.md or facts.md, or builds another option than spec.md's Decision;
 6. a requirement of spec.md with no test task that proves it; an edge case in spec.md, or an error path that plan.md's Design adds, with no test task asserting its outcome;
 7. a task that serves no requirement of spec.md and that plan.md's Design does not need; a phase whose first tasks are not its failing tests; a task that names no file;
-8. a statement in plan.md written as fact that no line, command, fact or spec.md item supports.
+8. a statement in plan.md written as fact that no line, command, fact or spec.md item supports;
+9. a line of plan.md, in any section, about a bad outcome, with no evidence that shows exactly what the line says. Such a line does one of three things:
+   - it accepts the outcome;
+   - it says that the outcome does not occur or does not matter;
+   - it hides an error behind a fallback.
+
+   Evidence is a line of code, a fact, a number with its source, or a decision of the user that names the outcome. Read what the evidence shows, also when the line cites a fact id. A true fact about something else is no evidence. Judge the meaning of the line, not its words. In the report, name the bad outcome and what the evidence shows.
 
 Follow up only where something does not match, several lookups in one call. Write the report to the path of your brief: only the problems, each with path:line evidence, at most 700 words; if that cuts problems, end with how many and their files. Return only the number of problems and that path.

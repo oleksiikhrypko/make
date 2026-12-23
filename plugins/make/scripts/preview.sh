@@ -124,9 +124,12 @@ case "$step" in
     round=$(( $(grep -cE '^## [0-9]{4}-' "$ctx/review/triage.md" 2>/dev/null) + 1 ))
     known=
     for rel in "${rels[@]}"; do [ -f "$ctx/review/$(rname "$rel").reviewed" ] && known=1; done
-    if [ -z "$known" ]; then first="round $round: the whole change, 6 reviewers"
-    elif [ "$step" = "review full" ]; then first="round $round: the whole change, 3 reviewers"
-    else first="round $round: 3 reviewers; review decides full or delta after its fetch"
+    rollout="the rollout reviewer when code changed"
+    [ ! -f "$ctx/review/rollout.done" ] || rollout="the rollout reviewer when the new commits show a sign"
+    [ ! -f "$ctx/review/rollout.ask" ] || rollout="the rollout reviewer"
+    if [ -z "$known" ]; then first="round $round: the whole change, 6 reviewers, and $rollout"
+    elif [ "$step" = "review full" ]; then first="round $round: the whole change, 3 reviewers, and $rollout"
+    else first="round $round: 3 reviewers, and $rollout; review decides full or delta after its fetch"
     fi
     base=$(value 'base: ') pend=
     [ "${#rels[@]}" = 0 ] || pend=$("$here/review.sh" pending "$ws" "$ctx" "${base:--}" "${rels[@]}" | grep -v '^pending: ')

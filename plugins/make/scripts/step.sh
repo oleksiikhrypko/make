@@ -116,7 +116,7 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
   echo "## Now"
   echo
   echo '```text'
-  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|asks:|redirect:|skip:|NO REPO)'
+  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|rollout:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|asks:|redirect:|skip:|NO REPO)'
   echo '```'
   echo
   echo "**Next**: ${nxt:-unknown}"

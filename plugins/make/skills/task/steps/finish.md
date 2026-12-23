@@ -12,6 +12,7 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
 
    Write under `## Preview`:
    - the lines of each repo;
+   - each `rollout: not checked` line of the State block, as it is: after the squash the script cannot tell this work apart. A finish that goes on after its squash keeps these lines of `## Preview`.
    - the squash message: `<task>: <the title of task.md after the id>`, a blank line, and the What we change line of spec.md's Overview;
    - the commands of the check (step 4): the command of each evidence line of a test task in `reports/build.md` (`- T<n> test ... — <command> — red: ...`) and of each `## Review fix` heading, each command once, and the lint or build under `### Checks` that the repo's CLAUDE.md asks for. Run only these commands, and no full suite of the repo.
 
@@ -34,6 +35,7 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
    - Resolve each file in conflict so that the Requirements of spec.md and the change of the base both hold.
    - Then `git -C <repo> add <file>`, and `GIT_EDITOR=true git -C <repo> rebase --continue` or `git -C <repo> commit --no-edit`.
    - Write each file, its two sides and the resolution under `## Base`.
+   - When the State block has a `skip: review` line, no round reads the resolution. After the rebase or the merge ends, run `<scripts>/resolve.sh "<workspace>" <task>`. Under `## Base`, write the `rollout: not checked` line of each commit that holds a resolution. After a rebase, this line also names the signs of reviewed work.
    - If the resolution needs a decision that spec.md does not give, abort it (`git -C <repo> rebase --abort` or `git -C <repo> merge --abort`). Then put the branch back where it was before the step: `git -C <repo> reset -q --keep <the hash before the squash>`, when step 2 squashed. Check that `git -C <repo> rev-parse --short HEAD` prints that hash. Write `STOP: <why>` under `## Base`, report it, and log no done. In a step agent, end with `STEP STOPPED: <why>`.
 
    After a rebase or a merge, run `<scripts>/step.sh note "<ctx>" "<rebased onto, or merged> <base> <its short hash> in finish"`. Write the result under `## Base`, or `none`.
@@ -50,4 +52,4 @@ A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` 
 
    After the answer "no squash" of step 1, run `<scripts>/step.sh skip "<ctx>" finish "<the user's words>"` after the done line. Then the wip commits that stay do not make finish the next step again. Words of the user can ask for finish again.
 
-   Report the preview, the squash of each repo, the action and each resolution, the check commands and their results, and the rows that a failure added. `Not checked:` (rule 3) names, for example, a resolution that no test covers, or a check command that did not run.
+   Report the preview, the squash of each repo, the action and each resolution, the check commands and their results, and the rows that a failure added. `Not checked:` (rule 3) names, for example, a resolution that no test covers, or a check command that did not run. It also names each `rollout: not checked` line of `## Preview` and `## Base`. Put these lines also into the outcome of item 5, because record finds them there.

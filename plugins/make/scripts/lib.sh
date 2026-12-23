@@ -5,8 +5,9 @@ ctxname=context
 # external diff tool, textconv or the a/ and b/ prefixes
 plain_diff=(--no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/)
 
-# the name a repo's files get in review/: ROOT for the workspace itself, else its path with / as _
-rname() { if [ "$1" = . ]; then echo ROOT; else printf '%s' "$1" | tr / _; fi; }
+# the name a repo's files get in review/: ROOT for the workspace itself, else its path with / as _, and with a dot at its
+# start as _, because a pattern such as *.diff skips a file whose name starts with a dot. pr.sh has a copy
+rname() { if [ "$1" = . ]; then echo ROOT; else printf '%s' "${1/#./_}" | tr / _; fi; }
 
 # sets own: the pathspec that keeps the task files out when the workspace itself is the repo (.)
 own_spec() { if [ "$1" = . ]; then own=(-- . ":!$ctxname"); else own=(); fi; }
@@ -103,6 +104,13 @@ field() { sed -n "s/^[-* ]*\*\*$1\*\*:[[:space:]]*//p" "$2" 2>/dev/null | head -
 
 # a line of the task's options file, which turns auto mode on: "name: value"
 option() { sed -n "s/^$1:[[:space:]]*//p" "$2/options" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//'; }
+
+# the newest modification time of a review folder's diffs, 0 with none: a report of the started round is not older
+newest_diff() {
+  local f t newest=0
+  for f in "$1"/*.diff; do t=$(mtime "$f"); [ "$t" -gt "$newest" ] && newest=$t; done
+  echo "$newest"
+}
 
 # the id of a repo's whole change against its base; it has no context lines, so a squash and a rebase keep it
 change_id() {

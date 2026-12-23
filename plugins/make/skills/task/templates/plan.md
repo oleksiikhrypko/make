@@ -56,7 +56,7 @@ Unchanged, checked: [files read and left as they are, and why]
 
 ## Risks
 
-[Downstream and operational effects with path:line and numbers, and what the plan does about each: accepted, handled, follow-up]
+[Downstream and operational effects with path:line and numbers, and what the plan does about each: accepted, handled, follow-up. If the plan accepts a risk, or says that it does not occur or does not matter, its line has the evidence. The evidence is a path:line, a fact id, a number with its source, or the user's decision that names the outcome]
 
 ## Tests (written first)
 
@@ -64,7 +64,7 @@ Unchanged, checked: [files read and left as they are, and why]
 
 ## Decisions
 
-[Each decision: what was chosen, by whom (the user, spec.md, or "plan's choice"), and the options rejected]
+[Each decision: what was chosen, by whom (the user, spec.md, or "plan's choice"), and the options rejected; for a decision that accepts a bad outcome, the outcome and the evidence for it]
 
 ## Complexity
 
