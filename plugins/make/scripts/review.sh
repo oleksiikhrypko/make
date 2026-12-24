@@ -198,6 +198,7 @@ fi
 # heading of the older format) and head
 rowlib='
   function cells(line,    n, i, v) {
+    split("", c)
     gsub(/\\\|/, "\001", line)
     n = split(line, raw, "|")
     for (i = 2; i < n; i++) { v = raw[i]; gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/\001/, "|", v); c[i - 1] = v }
@@ -209,7 +210,7 @@ rowlib='
   }
   function cut(s, n) { return length(s) > n ? substr(s, 1, n) "..." : s }
   function brief() {
-    return sprintf("r%d #%s [%s] %s, %s: %s: %s%s", round, c[1], (c[7] == "" ? "no decision" : c[7]), cut(c[5], 30), cut(c[6], 30), cut(c[2], 110), cut(c[4], 170), (c[8] ~ /^carried/ ? " (carried)" : ""))
+    return sprintf("r%d #%s [%s] %s, %s%s: %s: %s%s", round, c[1], (c[7] == "" ? "no decision" : c[7]), cut(c[5], 30), cut(c[6], 30), (c[9] ~ /^Test only:/ ? ", test only" : ""), cut(c[2], 110), cut(c[4], 170), (c[8] ~ /^carried/ ? " (carried)" : ""))
   }
   function missing(mode,    n, i, want, w) {
     n = split(sel, want, " ")
@@ -326,7 +327,7 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
         }
         return to ? substr(line, 1, from) " " val " " substr(line, to) : line
       }
-      BEGIN { val = ENVIRON["VAL"]; gsub(/\|/, "\\|", val) }
+      BEGIN { val = ENVIRON["VAL"]; gsub(/[\n\r\t]+/, " ", val); gsub(/\|/, "\\|", val) }
       /^## [0-9]/ { heading($0) }
       /^\|[ ]*[0-9]+[ ]*\|/ && mode == "low" {
         if ((kind == "full" || kind == "delta" || kind == "outside") && cells($0) >= 8 && c[5] == "low" && c[7] == "") {

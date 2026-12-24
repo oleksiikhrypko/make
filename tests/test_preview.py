@@ -19,6 +19,7 @@ from helpers import (
     step,
     table_row,
     write_options,
+    write_rounds,
     write_task,
     write_triage,
 )
@@ -53,6 +54,10 @@ def open_tasks(count):
 
 def fix_row(number, claim, verdict="low", route="patch", decision="fix now", fix="fix it"):
     return row(number, f"calc.go:{number} (Add)", claim, verdict, route, decision, f"calc.go:{number}", fix)
+
+
+def marked_row(number, claim, verdict="medium", **cells):
+    return fix_row(number, claim, verdict, fix=f"Test only: {claim}", **cells)
 
 
 def write_rows(app, *rows, kinds=("delta",)):
@@ -261,6 +266,96 @@ def test_a_fix_with_no_low_row_shows_the_first_row_to_fix_now(built):
     has_line(out, SAME_DEFECT)
 
 
+def test_a_fix_shows_only_the_first_of_two_rows_that_each_take_a_fix(built):
+    write_rows(built, marked_row(1, "one"), fix_row(2, "two", "high"), fix_row(3, "three", "high"))
+
+    out = preview(built)
+
+    assert out == f"r1 #2 [fix now] high, patch: calc.go:2 (Add): two — fix: fix it\n{SAME_DEFECT}\n"
+
+
+@pytest.mark.parametrize(
+    "others, first",
+    [
+        ([], "r1 #1"),
+        ([fix_row(2, "two", "high")], "r1 #2"),
+        ([fix_row(2, "two", "high", fix="x" * 119 + "— tail")], "r1 #2"),
+    ],
+    ids=["alone", "other row", "other row cut in a character"],
+)
+def test_a_cut_in_a_character_keeps_the_marked_row_after_the_others(built, others, first):
+    marked = fix_row(1, "one", "medium", fix="Test only: " + "x" * 108 + "— tail")
+    write_rows(built, marked, *others)
+
+    out = script("preview.sh", built, "T-7", env={"LC_ALL": "en_US.UTF-8"}).stdout
+
+    has(out, f"{first} [fix now] ")
+    assert (SAME_DEFECT in out) == bool(others)
+
+
+def test_the_rows_that_need_only_a_test_are_fixed_together(built):
+    rounds = {"round 1, full": [marked_row(1, "one")], "round 2, delta": [marked_row(1, "two", "high")]}
+    write_rounds(ctx_of(built), rounds)
+
+    out = preview(built)
+
+    has_line(out, "r1 #1 [fix now] medium, patch, test only: calc.go:1 (Add): one — fix: Test only: one")
+    has_line(out, "r2 #1 [fix now] high, patch, test only: calc.go:1 (Add): two — fix: Test only: two")
+    has_not(out, SAME_DEFECT)
+
+
+@pytest.mark.parametrize(
+    "others",
+    [[], [fix_row(2, "two", "high", decision="")], [marked_row(2, "two", decision="")]],
+    ids=["alone", "undecided row", "undecided marked row"],
+)
+def test_one_row_that_needs_only_a_test_is_a_batch(built, others):
+    write_rows(built, marked_row(1, "one"), *others)
+
+    out = preview(built)
+
+    assert out == "r1 #1 [fix now] medium, patch, test only: calc.go:1 (Add): one — fix: Test only: one\n"
+
+
+@pytest.mark.parametrize("claim", ["the preview shows [fix now] rows", "each [fix now] low, line"])
+def test_a_claim_with_the_words_of_a_decision_does_not_hold_the_batch(built, claim):
+    write_rows(built, marked_row(1, "one"), fix_row(2, claim, "medium", decision=""))
+
+    out = preview(built)
+
+    assert out == "r1 #1 [fix now] medium, patch, test only: calc.go:1 (Add): one — fix: Test only: one\n"
+
+
+def test_the_low_rows_come_before_the_rows_that_need_only_a_test(built):
+    rows = [marked_row(1, "one"), fix_row(2, "two", "high"), fix_row(3, "three")]
+    write_rows(built, *rows)
+
+    out = preview(built)
+
+    assert out == "r1 #3 [fix now] low, patch: calc.go:3 (Add): three — fix: fix it\n"
+
+
+@pytest.mark.parametrize(
+    "kind, other, line",
+    [
+        ("delta", fix_row(1, "two", "high"), "high, patch: calc.go:1 (Add): two — fix: fix it"),
+        (
+            "delta",
+            marked_row(1, "two", route="plan"),
+            "medium, plan, test only: calc.go:1 (Add): two — fix: Test only: two",
+        ),
+        ("pr 12", marked_row(1, "two"), "medium, patch, test only: calc.go:1 (Add): two — fix: Test only: two"),
+    ],
+    ids=["no mark", "route plan", "a comment"],
+)
+def test_each_other_row_comes_before_the_rows_that_need_only_a_test(built, kind, other, line):
+    write_rounds(ctx_of(built), {"round 1, full": [marked_row(1, "one")], f"round 2, {kind}": [other]})
+
+    out = preview(built)
+
+    assert out == f"r2 #1 [fix now] {line}\n{SAME_DEFECT}\n"
+
+
 @pytest.mark.parametrize("kind", ["pr 12", "mr 12"])
 def test_a_low_row_of_the_comments_is_fixed_alone(built, kind):
     write_rows(built, fix_row(1, "thread one", fix="A: answer the thread"), kinds=(kind,))
@@ -281,6 +376,14 @@ def test_rows_with_no_decision_are_shown_before_the_question(built):
     has_line(out, "r1 #3 [no decision] low, plan: calc.go:3 (Add): three")
     has_line(out, ASKS_FIRST)
     has_not(out, "— fix:")
+
+
+def test_a_marked_row_with_no_decision_is_shown_before_the_question(built):
+    write_rows(built, marked_row(1, "one", decision=""))
+
+    out = preview(built)
+
+    assert out == f"r1 #1 [no decision] medium, patch, test only: calc.go:1 (Add): one\n{ASKS_FIRST}\n"
 
 
 def test_the_note_is_one_of_the_12_lines(built):

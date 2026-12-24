@@ -102,13 +102,16 @@ case "$step" in
   fix)
     # the rows that fix takes: steps/fix.md, This session's rows
     list=$("$here/review.sh" rows "$ctx" | grep -E '^r[0-9]+ #')
-    batch=$(with_fix "$(printf '%s\n' "$list" | grep -F '[fix now] low,')" drop)
-    first=$(printf '%s\n' "$list" | grep -F '[fix now]' | head -n 1)
+    batch=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] low,')" drop)
+    tests=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] (high|medium), patch, test only: ')" drop)
+    first=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] ')" "" | LC_ALL=C grep -vxF -f <(printf '%s\n' "$tests") | head -n 1)
     undecided=$(printf '%s\n' "$list" | grep -F '[no decision]')
     if [ -n "$batch" ]; then
       cap "$batch" ""
     elif [ -n "$first" ]; then
-      cap "$(with_fix "$first" "")" "fix can add the rows that the same defect caused"
+      cap "$first" "fix can add the rows that the same defect caused"
+    elif [ -n "$tests" ]; then
+      cap "$tests" ""
     elif [ -n "$undecided" ]; then
       cap "$undecided" "fix asks first which rows to fix now, later or leave"
     else

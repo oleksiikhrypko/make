@@ -114,6 +114,38 @@ def test_rows_lists_the_open_rows_after_low(built):
     has(out, "r2 #1 [no decision]")
 
 
+def test_rows_names_each_row_that_needs_only_a_test(built):
+    no_fix_cell = "| 4 | api/rates.py:6 (fare) | sweep | the fee is lost | medium | patch | fix now | x |\n"
+    rows = [
+        row(1, claim="no test at midnight", decision="fix now", fix="Test only: the toll at midnight"),
+        row(2, claim="no test at noon", decision="fix now", fix="Round the toll. Test only: the toll at noon"),
+        row(3, claim="no test at dawn", fix="Test only: the toll at dawn"),
+        no_fix_cell,
+    ]
+    write_rounds(ctx_of(built), {"round 1, full": rows})
+
+    out = review(built, "rows")
+
+    has_line(out, "r1 #1 [fix now] medium, patch, test only: api/rates.py:6 (fare): no test at midnight")
+    has_line(out, "r1 #2 [fix now] medium, patch: api/rates.py:6 (fare): no test at noon")
+    has_line(out, "r1 #3 [no decision] medium, patch, test only: api/rates.py:6 (fare): no test at dawn")
+    has_line(out, "r1 #4 [fix now] medium, patch: api/rates.py:6 (fare): the fee is lost")
+
+
+def test_a_row_that_needs_only_a_test_keeps_the_start_of_a_low_row(built):
+    rows = [
+        row(1, decision="fix now", fix="Test only: the toll at midnight"),
+        row(2, verdict="low", decision="fix now", claim="a wrong word"),
+        row(3, verdict="low", decision="fix now", fix="Test only: the toll at noon"),
+    ]
+    write_rounds(ctx_of(built), {"round 1, full": rows})
+
+    out = review(built, "rows")
+
+    has_line(out, "r1 #2 [fix now] low, patch: api/rates.py:6 (fare): a wrong word")
+    has(out, "r1 #3 [fix now] low, patch")
+
+
 def test_a_second_low_changes_nothing(built):
     write_rounds(ctx_of(built), EACH_ROW)
     review(built, "low")
@@ -189,6 +221,24 @@ def test_fixcell_writes_the_way_of_the_fix_and_keeps_the_decision(built):
     out = review(built, "rows", "r1", "4")
     has_line(out, "  fix: the agent's way")
     has(out, "decision: fix now")
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
+@pytest.mark.parametrize(
+    "mode, start, line",
+    [
+        ("fixcell", "Defect: noon", "  fix: Defect: noon 0, not 1"),
+        ("decide", "fixed 2026-12-07", "  verdict: medium | route: patch | decision: fixed 2026-12-07 0, not 1"),
+    ],
+    ids=["fixcell", "decide"],
+)
+def test_a_text_of_two_lines_stays_in_its_row(built, mode, start, line, line_break):
+    write_rounds(ctx_of(built), {"round 1, full": [row(1, decision="fix now"), row(2)]})
+
+    review(built, mode, f"{start}{line_break}0, not 1", "r1", "1")
+
+    has_line(review(built, "rows", "r1", "1"), line)
+    has(review(built, "rows", "r1", "2"), "r1 #2, ")
 
 
 def test_a_dropped_row_that_is_fixed_keeps_the_count(built):
