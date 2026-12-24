@@ -25,8 +25,6 @@ To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
 It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin needs `python3`.
 
-Optional: a language server for the repo's language. Three reviewers of the `review` step ask Claude Code's `LSP` tool who uses a changed name and where a call leads; it answers when a language-server plugin (`gopls-lsp`, `pyright-lsp`, `typescript-lsp` and others in the official marketplace) is enabled and its server is on `PATH`. Without one they search the code.
-
 ## The flow
 
 | Step | What it does | Where it waits for you |
@@ -160,11 +158,23 @@ A PR from a fork, and a PR whose target already holds its head, stop with a reas
 ## What is in the repository
 
 - `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the twelve agents the steps launch, `scripts/` the shell scripts behind them.
-- `tests/scripts.sh`: runs the scripts against a throwaway git project.
+- `tests/`: the pytest tests. They run the scripts against throwaway git projects.
+
+## Tests
+
+The tests need [uv](https://docs.astral.sh/uv/), git 2.36 or newer, ssh-keygen and jq. The first run downloads pytest.
+
+- One test, by a part of its name: `uv run pytest tests/test_state.py -k open_phase_1`
+- One topic: `uv run pytest tests/test_state.py`
+- The whole set, in parallel: `uv run pytest -n auto --dist worksteal`
+
+While you develop, run only the tests of your change. Run the whole set one time, at the end.
+
+pytest keeps the folder of a failed test. When a fixture fails, pytest deletes the folder. To keep it, run the test again with `-o tmp_path_retention_policy=all`.
 
 ## Status
 
-The scripts pass `tests/scripts.sh`. The flow is in use on real tasks.
+The scripts pass the tests in `tests/`. The flow is in use on real tasks.
 
 ## License
 
