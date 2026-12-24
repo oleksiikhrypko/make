@@ -1,5 +1,6 @@
 import json
 import re
+import subprocess
 import textwrap
 from datetime import datetime
 
@@ -302,6 +303,26 @@ def test_the_scripts_read_the_decisions_of_fix(built):
     assert [line.split(" medium")[0] for line in open_rows.splitlines()] == ["r1 #1 [fix now]"]
     assert out.count("put off or left by an answer") == 2
     has(out, "1 (r1 #4 with no commit)")
+
+
+def test_the_search_of_fix_finds_a_defect_that_was_put_off(built):
+    [form] = re.findall(r"`(fixed <date> <[^>]*> \(defect put off: [^`]*)`", step_text("fix"))
+    [searched] = re.findall(r"grep -nE '([^']*defect put off[^']*)' \"<ctx>/review/triage\.md\"", step_text("fix"))
+    decision = form.replace("<date>", "2026-12-01").replace("<the commit of its tests>", "aaa1111")
+    with_no_commit = decision.replace(" aaa1111", "")
+    mentions = row(3, claim="the decision has no (defect put off: x)", decision="fixed 2026-12-01 ccc3333")
+    rows = [row(1, place="tests/test_rates.py:9 (test_fare)"), row(2), mentions, row(4)]
+    write_rounds(ctx_of(built), {"round 1, full": rows, "round 2, full": [row(1)]})
+    review(built, "decide", decision, "r1", 1, 4)
+    review(built, "decide", with_no_commit, "r1", 2)
+
+    triage = ctx_of(built) / "review/triage.md"
+    found = subprocess.run(["grep", "-E", searched, triage], capture_output=True, text=True).stdout.splitlines()
+    out = history(built, "r2", "1")
+
+    assert [line[:4] for line in found] == ["## 2", "| 1 ", "| 2 ", "| 4 ", "## 2"]
+    has(out, f"r1 #2 [{with_no_commit}] medium, patch")
+    has_line(out, "patches: api/rates.py (fare): 3 (r1 #2 with no commit, ccc3333, aaa1111)")
 
 
 def test_the_scripts_read_the_escaped_pipe_of_finish(built):

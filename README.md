@@ -34,7 +34,7 @@ It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:
 | `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | The first call after spec: auto mode or by hand, the set, the review round limit and who answers the questions of the steps |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
 | `review` | Fetches the base branch; reviewers find and judge; no code changes | — |
-| `fix` | Your decision; then all `low` findings of the review in one session, or one other finding; for each: a failing test, the fix, a commit | Your decision |
+| `fix` | Your decision; then all `low` findings of the review in one session, or one other finding, and last all findings that need only a test in one session; for each: a failing test, the fix, a commit; in this last session: the test, a mutation that it fails for, a commit | Your decision |
 | `outside` | One time, after the last clean review round: two commands of other plugins look for silent failures and bugs in the finished change; each finding is checked at the code and goes to `fix` | — |
 | `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build | By hand: one question at its start |
 | `record` | The outcome and the PR description, on the final history | — |
