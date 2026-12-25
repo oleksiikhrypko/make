@@ -249,6 +249,24 @@ finished=$(logfact finished 2) repub=$(logfact repub 2)
 if [ -f "$log" ]; then echo "last: $(tail -n 1 "$log" | sed 's/^- //')"; fi
 [ -z "$halted" ] || echo "interrupted: $halted was started at $halted_at and logged no outcome (or still runs in another session)"
 [ -z "$asking" ] || echo "asks: $asking waits for the user's answers: $rel_ctx/questions.md (asked at $asked_at)"
+# the answers of a step that does not wait now stay in answers.md until it asks again. An interrupted step can have
+# stopped before its asks: line. The line counts no permission: that holds only in the call that gave it, and the State
+# block is from the start of a call
+if [ -n "$asking$halted" ] && has answers.md && has questions.md; then
+  LC_ALL=C awk -v path="$rel_ctx/answers.md" -v asking="$asking" -v halted="$halted" "$set_awk"'
+    FNR == 1 { fence = number = "" }
+    part == "answers" { if (/^- used:/) used = 1; else if (/^- /) answered[$2 + 0] = 1; next }
+    { read_line() }
+    name == "" && sub(/^# Questions:[ \t]*/, "") { sub(/( full)?[ \t]*$/, ""); name = $0 }
+    option_starts() && !(number in seen) { seen[number] = 1; all++ }
+    END {
+      if (used || (asking == "" && name != halted)) exit
+      for (number in answered) if (!(number in permission)) { saved = 1; if (number in seen) count++ }
+      if (!saved) exit
+      if (all > 0 && count == all) print "answers: each question has an answer, and no step used them yet: " path
+      else print "answers: " count + 0 " of " all + 0 " questions have an answer: " path
+    }' part=answers "$ctx/answers.md" part=questions "$ctx/questions.md"
+fi
 printf '%s\n' "$logfacts" | awk -F'\t' '$1 == "skip" {print "skip: " $2 " — " $3}'
 
 # sets stale to what no finished round has reviewed: the task's commits and uncommitted files that review.sh's lists
@@ -409,6 +427,15 @@ if [ "$(option auto "$ctx")" = true ]; then
     recommendation) flag=", decide recommendation" ;;
     *) bad+=("decide $decide; decide is ask or recommendation") ;;
   esac
+  # <YYYY-MM-DD HH:MM[:SS]>; questions.py has a copy
+  deadline_form='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$'
+  deadline=$(option deadline "$ctx")
+  if [ -n "$deadline" ] && ! [[ "$deadline" =~ $deadline_form ]]; then
+    bad+=("deadline $deadline; a deadline is <YYYY-MM-DD HH:MM>")
+  elif [ -n "$deadline" ] && [ -z "$flag" ]; then
+    if [[ "$deadline" > "$(date '+%F %T')" ]]; then flag=", deadline $deadline"
+    else flag=", decide recommendation, the deadline $deadline is over"; fi
+  fi
   echo "auto: on (${steps#, }, review rounds ${limit:-none}$flag)"
   for b in "${bad[@]}"; do echo "auto: stop: options has a bad value: $b"; done
   case "$next" in

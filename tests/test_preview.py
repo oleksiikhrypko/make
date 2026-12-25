@@ -198,15 +198,26 @@ def test_a_run_shows_each_step_from_the_next_one(building):
 
 
 @pytest.mark.parametrize(
-    "decide, line",
+    "values, line",
     [
-        (None, "the questions of the steps: you answer them"),
-        ("recommendation", "the questions of the steps: the main session answers them by recommendation"),
+        ({}, "the questions of the steps: you answer them"),
+        (
+            {"decide": "recommendation"},
+            "the questions of the steps: the main session answers them by recommendation",
+        ),
+        (
+            {"decide": "ask", "deadline": "2099-01-01 08:00"},
+            "the questions of the steps: you answer them until 2099-01-01 08:00, then the main session by recommendation",
+        ),
+        (
+            {"decide": "ask", "deadline": "2020-01-01 08:00"},
+            "the questions of the steps: the main session answers them by recommendation",
+        ),
     ],
-    ids=["no decide line", "recommendation"],
+    ids=["no decide line", "recommendation", "before the deadline", "after the deadline"],
 )
-def test_a_run_says_who_answers_the_questions(building, decide, line):
-    write_options(building, decide=decide)
+def test_a_run_says_who_answers_the_questions(building, values, line):
+    write_options(building, **values)
 
     has_line(preview(building), line)
 

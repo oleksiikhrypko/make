@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="{{language}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfaf7;--card:#fff;--ink:#22252a;--soft:#5c626b;--line:#dcd9d1;--mark:#b3400f;--markbg:#fdeadf;--pick:#1f5f99;--pickbg:#e4eef7}
+@media (prefers-color-scheme:dark){:root{--bg:#17191c;--card:#202327;--ink:#eceae5;--soft:#a9afb8;--line:#3a3e45;--mark:#ffab80;--markbg:#47281a;--pick:#8cc1ee;--pickbg:#21384c}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:32px 16px 64px}
+section{margin-top:40px}
+h1{font-size:30px;line-height:1.2;margin:0 0 12px}
+h2{font-size:22px;line-height:1.3;margin:0 0 12px}
+h3{font-size:17px;margin:20px 0 8px}
+p,ul,ol,dl{margin:0 0 12px}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+pre{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.part{overflow-x:auto}
+.part table{border-collapse:collapse;width:100%;font-size:15px}
+.part table:not(:last-child){margin-bottom:12px}
+.part th,.part td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.part .chosen{background:var(--pickbg);box-shadow:inset 0 0 0 1px var(--pick)}
+dt{font-weight:650}
+dd{margin:0 0 8px}
+.soft{color:var(--soft)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.scheme{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;overflow-wrap:anywhere}
+.scheme>li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;line-height:1.4}
+.scheme>.broken{background:var(--markbg);border:2px solid var(--mark)}
+.scheme .sign{font-weight:700;margin-right:6px}
+.scheme .broken .sign{color:var(--mark)}
+.scheme .fork{white-space:pre-wrap;color:var(--soft);font-size:15px}
+.scheme .about{display:block;font-size:14px;color:var(--pick)}
+.steps>li{border-left:3px solid var(--line);padding:4px 12px}
+.steps>[aria-current]{border-color:var(--pick);background:var(--pickbg)}
+.now-then>button{margin:0 8px 8px 0}
+.dfn{font:inherit;color:inherit;background:none;border:0;border-bottom:1px dashed var(--pick);border-radius:0;padding:0}
+.reference{font:inherit;color:var(--pick);background:none;border:0;padding:0;text-decoration:underline}
+.reference:disabled{color:inherit;text-decoration:none;cursor:text}
+.say{color:var(--soft)}
+.drawing{margin:12px 0}
+.drawing iframe{width:100%;height:320px;border:1px solid var(--line);border-radius:10px;background:#fff;color-scheme:light}
+fieldset{border:0;margin:16px 0 0;padding:0;display:grid;gap:10px;min-width:0}
+.option{display:grid;grid-template-columns:auto 1fr;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer}
+.option:has(:checked){border-color:var(--pick);box-shadow:inset 0 0 0 1px var(--pick)}
+.option input{align-self:start;margin:6px 0 0}
+.badge{display:inline-block;font-size:14px;color:var(--pick);margin-left:6px}
+textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--pick);background:var(--pickbg)}
+button:disabled{color:var(--soft);cursor:not-allowed}
+.apply{font-weight:650;border-color:var(--pick)}
+.ask{display:flex;gap:8px;margin-top:14px;font-size:15px}
+.ask input{flex:1;min-width:0}
+.example{border-left:3px solid var(--pick);padding-left:14px}
+fieldset:disabled{opacity:.6}
+fieldset~*{margin-top:16px}
+.example h3{margin-top:0}
+:focus-visible{outline:3px solid var(--pick);outline-offset:2px}
+</style>
+</head>
+<body>
+<main></main>
+<script type="application/json" id="data">{{data}}</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const {words, parts} = data;
+const asked = (data.questions ?? []).filter(question => !question.permission);
+
+const make = (name, props = {}, ...children) => {
+  const element = Object.assign(document.createElement(name), props);
+  element.append(...children.filter(child => child != null));
+  return element;
+};
+const fill = (text, values) => text.replace(/\{(\w+)\}/g, (whole, name) => values[name] ?? whole);
+const plurals = (() => { try { return new Intl.PluralRules(words.code) } catch { return new Intl.PluralRules("en") } })();
+const counted = (forms, count) => fill(forms[plurals.select(count)] ?? forms.other, {count});
+// `code` and **bold** of questions.md
+const inline = text => text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map(piece =>
+  /^`.+`$/.test(piece) ? make("code", {}, piece.slice(1, -1))
+    : /^\*\*.+\*\*$/.test(piece) ? make("strong", {}, piece.slice(2, -2)) : piece);
+
+// The draft stays in the browser. A question is found by its mark, so a rewritten question has none
+const draft = {
+  key: name => `make:${location.pathname}:${name}`,
+  read(name) { try { return localStorage.getItem(this.key(name)) ?? "" } catch { return "" } },
+  write(name, text) { try { localStorage.setItem(this.key(name), text) } catch { /* the page works with no draft */ } },
+};
+const kept = (field, name, changed = () => {}) => {
+  field.value = draft.read(name);
+  field.addEventListener("input", () => { draft.write(name, field.value); changed() });
+  return field;
+};
+
+const answers = new Map(asked.map(question => {
+  let saved = {};
+  try { saved = JSON.parse(draft.read(question.mark)) } catch { /* no draft */ }
+  return [question.number, {choice: saved.choice ?? "", own: saved.own ?? "", from: saved.from, touched: saved.touched}];
+}));
+// When the user chose the page after the last answer, the page asks again and each saved answer is its choice. The
+// draft remembers the answer that it comes from, so it holds only when it is the newer one. The agent did not see what
+// the user did on the page, so its answer takes the place of nothing there
+const takeSaved = saved => {
+  for (const {number, mark} of asked) {
+    const answer = answers.get(number), from = JSON.stringify(saved?.[number]);
+    if (!from || from === answer.from) continue;
+    const {agent, ...choice} = saved[number];
+    Object.assign(answer, agent && answer.touched && isOwn(answer) ? {from} : {...choice, from, touched: false});
+    draft.write(mark, JSON.stringify(answer));
+  }
+};
+const recommended = question => question.options.find(option => option.recommended)?.letter;
+const isOwn = ({choice, own}) => choice === "own" ? own.trim() !== "" : choice !== "";
+// The program of the session, wait.py. A file beside the page has its address and its state
+const program = {file: null, lost: 0, state: null, misses: 0, sending: false, failed: ""};
+// the answers that are saved already, from the chat too: the letter by the number, "" for own words
+let taken = {};
+let notSaved = [];
+const waiting = () => asked.filter(({number}) => !(number in taken));
+const WORK_MS = 120_000;
+const status = () => {
+  if (program.state) return !waiting().length ? "accepted" : program.state.explains ? "prepares" : "waits";
+  const {state, at, explains, version} = program.file ?? {};
+  // the file of an earlier page says nothing of this one, whose version is the time of its build
+  const older = Number(version) < data.version;
+  if (["accepted", "decided"].includes(state) && !older) return state;
+  if (state && state !== "closed" && state !== "waits" && Date.now() - (older ? data.version : at) < WORK_MS) return explains ? "prepares" : "works";
+  return "closed";
+};
+const canSend = () => program.state && !program.sending;
+
+// the letter that the page shows as the answer now; none for own words
+const letterOf = question => {
+  if (question.number in taken) return taken[question.number];
+  const answer = answers.get(question.number);
+  return isOwn(answer) ? (answer.choice === "own" ? "" : answer.choice) : recommended(question);
+};
+const followers = [];
+const follow = () => followers.forEach(follower => follower());
+
+const schemeOf = lines => {
+  const list = make("ol", {className: "scheme"});
+  for (const line of lines.filter(line => line.trim())) {
+    const [, sign, text, about] = line.match(/^\s*([→✗]?)\s*(.*?)\s*(?:←\s*(.*))?$/);
+    if (/^[├└]─/.test(text) && list.lastElementChild) {
+      list.lastElementChild.append(make("div", {className: "fork"}, text));
+    } else {
+      list.append(make("li", {className: sign === "✗" ? "broken" : ""}, sign && make("span", {className: "sign"}, sign), text));
+    }
+    if (about) list.lastElementChild.append(make("span", {className: "about"}, about));
+  }
+  return list;
+};
+
+// a reference to a line of code, such as cart.py:12, opens the file with the program
+const pattern = data.references?.length && new RegExp(
+  `(?<![\\w./-])(${data.references.map(text => text.replace(/[^\w\s]/g, "\\$&")).join("|")})(?!\\d)`);
+const withLinks = root => {
+  if (!pattern) return root;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest("button, textarea, .reference")) texts.push(walker.currentNode);
+  for (const text of texts) {
+    const pieces = text.data.split(pattern);
+    if (pieces.length > 1) text.replaceWith(...pieces.map((piece, place) => place % 2 ? linkOf(piece) : piece));
+  }
+  return root;
+};
+const linkOf = reference => {
+  const link = make("button", {type: "button", className: "reference", disabled: true, onclick: () => call("open", {reference}).catch(() => link.replaceWith(reference))}, reference);
+  followers.push(() => { link.disabled = !program.state?.code });
+  return link;
+};
+
+const drawingOf = (figure, drawings) => {
+  const frame = make("iframe", {title: figure.textContent.trim()});
+  frame.setAttribute("sandbox", "allow-scripts");
+  const size = "<script>addEventListener('load',()=>new ResizeObserver(()=>parent.postMessage({height:document.body.offsetHeight+16},'*')).observe(document.body))<\/script>";
+  frame.srcdoc = `<!doctype html><meta charset="utf-8">${size}${drawings[figure.dataset.file]}`;
+  addEventListener("message", event => {
+    const height = Number(event.data?.height);
+    if (event.source === frame.contentWindow && height > 0) frame.style.height = `${Math.min(height + 4, 1600)}px`;
+  });
+  figure.prepend(frame);
+};
+
+let diagrams;
+const mermaid = () => diagrams ??= new Promise((done, failed) => document.head.append(make("script", {
+  src: "https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js",
+  integrity: "sha384-o+g/BxPwhi0C3RK7oQBxQuNimeafQ3GE/ST4iT2BxVI4Wzt60SH4pq9iXVYujjaS",
+  crossOrigin: "anonymous", onerror: failed,
+  onload() {
+    const theme = matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "neutral";
+    window.mermaid.initialize({startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme});
+    done(window.mermaid);
+  },
+})));
+let diagramCount = 0;
+
+const blocks = {
+  "pre.scheme": block => block.replaceWith(schemeOf(block.textContent.split("\n"))),
+  "ol.steps": block => {
+    const steps = [...block.children];
+    if (!steps.length) return;
+    let now = 0;
+    const show = () => steps.forEach((step, place) =>
+      place === now ? step.setAttribute("aria-current", "step") : step.removeAttribute("aria-current"));
+    block.after(make("button", {type: "button", onclick() { now = (now + 1) % steps.length; show() }}, words.next));
+    show();
+  },
+  ".now-then": block => {
+    const sides = [...block.children];
+    if (sides.length !== 2) return;
+    const buttons = sides.map((side, place) => make("button", {type: "button", onclick: () => show(place)},
+      `${place ? words.then : words.now}: ${side.dataset.say ?? ""}`));
+    const show = place => sides.forEach((side, other) => {
+      side.hidden = other !== place;
+      buttons[other].setAttribute("aria-pressed", other === place);
+    });
+    block.prepend(...buttons);
+    show(1);
+  },
+  "table.cases, table.compare": (block, number) => {
+    const question = asked.find(question => question.number === Number(block.dataset.question ?? number));
+    const heads = [...block.querySelectorAll("th[data-answer]")];
+    if (question) followers.push(() => heads.forEach(head => [...block.rows].forEach(row =>
+      row.cells[head.cellIndex]?.classList.toggle("chosen", head.dataset.answer === letterOf(question)))));
+  },
+  "dfn[data-say]": block => {
+    const say = make("span", {className: "say", hidden: true}, ` (${block.dataset.say})`);
+    const word = make("button", {type: "button", className: "dfn", onclick() {
+      say.hidden = !say.hidden;
+      word.setAttribute("aria-expanded", !say.hidden);
+    }}, block.textContent);
+    word.setAttribute("aria-expanded", false);
+    block.replaceWith(word, say);
+  },
+  "pre.mermaid": async block => {
+    try {
+      const {svg} = await (await mermaid()).render(`diagram-${++diagramCount}`, block.textContent);
+      const figure = make("figure", {className: "drawing"});
+      figure.innerHTML = svg;
+      block.replaceWith(figure);
+    } catch { /* the text of the diagram stays */ }
+  },
+};
+
+const draw = ({text, drawings}, number) => {
+  const root = make("div", {className: "part"});
+  root.innerHTML = text;
+  for (const figure of root.querySelectorAll("figure.drawing")) drawingOf(figure, drawings);
+  for (const [selector, enhance] of Object.entries(blocks)) {
+    for (const block of root.querySelectorAll(selector)) {
+      try { enhance(block, number) } catch (error) { console.error(error) }
+    }
+  }
+  return withLinks(root);
+};
+const part = (name, number) => {
+  const found = parts[name];
+  if (!found) return null;
+  const root = draw(found, number);
+  if (found.old) root.append(make("details", {}, make("summary", {}, words.earlier), draw(found.old, number)));
+  return root;
+};
+// a part can have a heading of its own, which says more than the fixed one
+const section = (heading, ...children) => {
+  const found = children.filter(child => child);
+  if (!found.length) return null;
+  const own = found[0].querySelector?.(":scope > h2:first-child");
+  return make("section", {}, own ? null : make("h2", {}, heading), ...found);
+};
+
+const unclear = (name, number = null) => {
+  const field = kept(make("input", {type: "text", placeholder: words.unclear_what}), `unclear:${name}`);
+  field.setAttribute("aria-label", words.unclear_what);
+  const button = make("button", {type: "button", disabled: true, onclick: () => send("explain", {question: number, words: field.value.trim()}, () => {
+    field.value = "";
+    draft.write(`unclear:${name}`, "");
+  })}, words.explain);
+  followers.push(() => { button.disabled = !canSend() || program.state.explains || !waiting().length });
+  return make("div", {className: "ask"}, field, button);
+};
+
+const optionOf = (question, letter, ...children) => {
+  const answer = answers.get(question.number);
+  const choose = () => {
+    Object.assign(answer, {choice: letter, touched: true});
+    draft.write(question.mark, JSON.stringify(answer));
+    follow();
+  };
+  const input = make("input", {type: "radio", name: `question-${question.number}`, checked: answer.choice === letter});
+  // a click on the input that is chosen already fires no change event
+  input.addEventListener("click", choose);
+  input.addEventListener("change", choose);
+  followers.push(() => { input.checked = answer.choice === letter });
+  return {input, choose, card: make("label", {className: "option"}, input, make("div", {}, ...children))};
+};
+
+const questionOf = question => {
+  const {number} = question;
+  if (question.permission) {
+    const root = make("section", {className: "card"}, fill(words.permission, {number, topic: question.tab}));
+    root.dataset.question = number;
+    return root;
+  }
+  const cards = question.options.map(({letter, label, recommended, text, box}) => optionOf(question, letter,
+    make("strong", {}, `${letter}. `, ...inline(label)),
+    recommended ? make("span", {className: "badge"}, ` (${words.recommended})`) : null,
+    make("div", {}, ...inline(text)),
+    box ? make("pre", {}, box.join("\n")) : null).card);
+
+  const answer = answers.get(number);
+  const field = make("textarea", {rows: 2, value: answer.own});
+  field.setAttribute("aria-label", words.own);
+  const hint = make("div", {className: "soft"}, words.own_empty);
+  const own = optionOf(question, "own", make("strong", {}, words.own), field, hint);
+  field.addEventListener("input", () => { answer.own = field.value; own.input.checked = true; own.choose() });
+
+  const example = make("div", {className: "example"});
+  example.setAttribute("aria-live", "polite");
+  const results = new Map(question.options.map(({letter}) => [letter, part(`q${number}${letter}`, number)]));
+  const choices = make("fieldset", {}, ...cards, own.card);
+  const accepted = make("p", {hidden: true});
+  let shown;
+  followers.push(() => {
+    // a choice after the last answer goes nowhere, and the next saved answer would replace it
+    choices.disabled = number in taken || status() === "accepted";
+    if (field.value !== answer.own) field.value = answer.own;
+    accepted.hidden = !(number in taken);
+    accepted.textContent = fill(words.answered, {answer: taken[number] || words.own});
+    hint.hidden = choices.disabled || !(answer.choice === "own" && !answer.own.trim());
+    const letter = letterOf(question), result = results.get(letter);
+    // the same example again would start its drawing and its steps from the beginning
+    if (letter === shown) return;
+    shown = letter;
+    example.hidden = !result;
+    if (result) example.replaceChildren(make("h3", {}, fill(words.example, {letter})), result);
+  });
+  const root = make("section", {className: "card"},
+    make("h2", {}, `${number}. `, ...inline(question.title)),
+    question.now ? make("p", {}, ...inline(question.now)) : null,
+    part(`q${number}`, number),
+    choices,
+    accepted,
+    example,
+    question.reason ? make("p", {}, make("strong", {}, `${words.why}: `), ...inline(question.reason)) : null,
+    unclear(question.mark, number));
+  root.dataset.question = number;
+  return root;
+};
+
+const comment = make("textarea", {rows: 3});
+const applyText = () => {
+  const open = waiting();
+  const own = open.filter(({number}) => isOwn(answers.get(number))).length;
+  const goes = [
+    own && counted(words.yours, own),
+    own < open.length && fill(words.by_rest, {count: open.length - own}),
+    comment.value.trim() && words.with_comment,
+  ].filter(Boolean);
+  return goes.length ? `${words.apply}: ${goes.join(", ")}` : words.apply;
+};
+// the form that ask.sh answer takes. There a new answer starts at the start of a line, so the lines of own words do not
+const replyText = () => {
+  const lines = [];
+  for (const {number} of waiting()) {
+    const answer = answers.get(number);
+    if (isOwn(answer)) lines.push(`${number}: ${answer.choice === "own" ? answer.own.trim().replaceAll("\n", "\n  ") : answer.choice}`);
+  }
+  if (lines.length < waiting().length) lines.push("rest: recommended");
+  if (comment.value.trim()) lines.push(`comment: ${comment.value.trim()}`);
+  return (data.task ? "/make:task " : "") + lines.join("\n");
+};
+
+const pressed = () => ({
+  answers: waiting().map(({number, mark}) => {
+    const answer = answers.get(number);
+    const given = !isOwn(answer) ? {} : answer.choice === "own" ? {own: answer.own.trim()} : {letter: answer.choice};
+    return {number, mark, ...given};
+  }),
+  comment: comment.value.trim(),
+});
+
+const applyPart = () => {
+  const apply = () => {
+    const sent = pressed();
+    send("answers", sent, reply => {
+      notSaved = reply.not_saved;
+      draft.write(`comment:${data.set}`, "");
+      // a later set can ask the same question again
+      for (const {number, mark} of sent.answers) if (!notSaved.includes(number)) draft.write(mark, "");
+    });
+  };
+  const button = make("button", {type: "button", className: "apply", disabled: true, onclick: apply});
+  const says = make("p");
+  says.setAttribute("role", "status");
+  const missing = make("p", {hidden: true});
+  const reply = make("textarea", {readOnly: true, rows: 4});
+  reply.setAttribute("aria-label", words.reply);
+  const copy = make("button", {type: "button", async onclick() {
+    reply.select();
+    try { await navigator.clipboard.writeText(reply.value) } catch { if (!document.execCommand("copy")) return }
+    copy.textContent = words.copied;
+  }}, words.copy);
+  const byHand = make("div", {}, make("p", {}, words.reply), reply, copy);
+  const texts = {...words, waits: "", closed: data.task ? words.closed : words.closed_talk};
+  followers.push(() => {
+    const now = status(), failed = now === "accepted" ? "" : program.failed;
+    button.disabled = !canSend() || now === "accepted";
+    button.textContent = applyText();
+    comment.disabled = now === "accepted";
+    says.replaceChildren(...inline([{answers: words.not_sent, explain: words.not_asked}[failed], texts[now]].filter(Boolean).join(" ")));
+    missing.hidden = !notSaved.length;
+    missing.textContent = fill(words.not_saved, {numbers: notSaved.join(", ")});
+    // the recommendation takes the place of no answer of the agent, so a text with nothing else would change nothing
+    const left = comment.value.trim() || waiting().some(({number}) => isOwn(answers.get(number)));
+    byHand.hidden = now === "decided" ? !left : now !== "closed" && failed !== "answers";
+    const text = replyText();
+    if (reply.value !== text) {
+      reply.value = text;
+      copy.textContent = words.copy;
+    }
+  });
+  return make("section", {}, button, says, missing, byHand);
+};
+
+const call = async (verb, body) => {
+  const reply = await fetch(`${program.file.address}/${verb}`, {signal: AbortSignal.timeout(body ? 10_000 : 3000), ...(body && {method: "POST", body: JSON.stringify(body)})});
+  if (!reply.ok) throw new Error(`${verb}: ${reply.status}`);
+  return reply.json();
+};
+const send = async (verb, body, done) => {
+  program.sending = true;
+  program.failed = "";
+  follow();
+  try { done(await call(verb, body)) } catch { program.failed = verb }
+  await running;
+  await tick();
+  program.sending = false;
+  follow();
+};
+
+const loadFile = () => new Promise(done => {
+  let file = null;
+  window.makeLive = found => { file = found };
+  const script = make("script", {src: `${data.live}?${Date.now()}`});
+  script.onload = script.onerror = () => { script.remove(); done(file) };
+  document.head.append(script);
+});
+const reloadFor = version => {
+  try {
+    if (sessionStorage.getItem(draft.key("reloaded")) === String(version)) return false;
+    sessionStorage.setItem(draft.key("reloaded"), version);
+  } catch { return false }
+  location.reload();
+  return true;
+};
+let lastLook = "";
+const look = async () => {
+  const before = program.state;
+  const file = await loadFile();
+  program.lost = file ? 0 : program.lost + 1;
+  // one load that fails is not the end of the session: the program can replace the file at this moment
+  if (file || program.lost > 1) program.file = file;
+  if (Number(program.file?.version) > data.version && reloadFor(program.file.version)) return;
+  let state = null;
+  if (program.file?.state === "waits") {
+    state = await call("state").catch(() => null);
+    program.misses = state ? 0 : program.misses + 1;
+    // one request that fails is not the end of the session
+    if (!state && program.misses < 2) state = before;
+  }
+  program.state = state;
+  if (state) taken = state.answered;
+  // a page that opens after the end of the program finds the saved answers only in its file
+  const saved = state ? state.saved : Number(program.file?.version) === data.version ? program.file.saved : null;
+  takeSaved(saved);
+  const now = JSON.stringify([status(), state, taken, saved]);
+  if (now !== lastLook) {
+    // each field keeps its words for the user, and the page of a later set starts with empty ones
+    if (status() === "accepted") for (const field of ["comment", "unclear:page"]) draft.write(`${field}:${data.set}`, "");
+    // the program ends before the page can see the last answers in its state
+    for (const {number, mark} of asked) if (number in taken || status() === "accepted") {
+      draft.write(mark, "");
+      // the next saved answer is newer than the choice in this page, also when it is the same one as before
+      const answer = answers.get(number);
+      delete answer.from;
+      // the user gave the last answer, so the answers of the agent hold too
+      if (status() === "accepted") answer.touched = false;
+    }
+    follow();
+  }
+  lastLook = now;
+};
+let running = null;
+const tick = () => running ??= look().finally(() => { running = null });
+const watch = () => {
+  tick();
+  setInterval(tick, 1000);
+  document.addEventListener("visibilitychange", tick);
+  // the timer of a page that is hidden gets slow, and the one of a worker does not
+  try {
+    new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000)"]))).onmessage = tick;
+  } catch { /* the timer of the page stays */ }
+};
+
+const page = document.querySelector("main");
+const title = part("decide") ?? make("div");
+if (!title.querySelector("h1")) title.prepend(make("h1", {}, words.decide));
+const children = [
+  make("header", {}, title, data.questions ? make("p", {className: "soft"}, counted(words.asked, asked.length)) : null),
+  section(words.intro, part("intro")),
+  section(words.terms, part("words")),
+  data.scheme ? make("section", {}, schemeOf(data.scheme)) : null,
+  section(words.where, part("where")),
+  section(words.broken, part("broken")),
+  section(words.change, part("change")),
+];
+if (data.questions) {
+  children.push(section(words.unclear, unclear(`page:${data.set}`)), ...data.questions.map(questionOf));
+  if (data.last) {
+    kept(comment, `comment:${data.set}`, follow).setAttribute("aria-label", data.last.title);
+    children.push(make("section", {className: "card"}, make("h2", {}, `${data.last.number}. ${data.last.title}`), comment));
+  }
+  children.push(applyPart());
+}
+if (parts.details) children.push(make("section", {}, make("details", {}, make("summary", {}, words.details), part("details"))));
+page.append(...children.filter(Boolean));
+withLinks(page);
+follow();
+if (data.questions) watch();
+</script>
+</body>
+</html>

@@ -21,7 +21,7 @@ Write all output in ASD-STE100 Simplified Technical English (STE):
 - the commit messages, the PR and MR descriptions and the replies to review comments;
 - the comments and the user-facing text in the code that you change.
 
-Write in English, also when the user writes in a different language. If the user asks for a different language, use it in the chat until the user asks again. If the user asks for a different language for one output (a page, a file, a description), write that output in that language. All other output stays in English. In a different language, the STE rules for sentences, instructions and paragraphs continue to apply.
+Write in English, also when the user writes in a different language. If the user asks for a different language, use it in the chat until the user asks again. If the user asks for a different language for one output (a page, a file, a description), write that output in that language. All other output stays in English. The questions that a step of make:task asks the user, with their page and their cards, and the report of an auto run use the page language of the task. In a different language, the STE rules for sentences, instructions and paragraphs continue to apply.
 
 Do not change these items: names from the code, commands, paths, log lines, error text and words that you quote.
 

@@ -6,6 +6,23 @@
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/title.sh" }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"${CLAUDE_PLUGIN_ROOT}\"/scripts/ask.sh hook card",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "exec \"${CLAUDE_PLUGIN_ROOT}\"/scripts/ask.sh hook wait",
+            "timeout": 86400,
+            "asyncRewake": true
+          }
+        ]
+      }
     ]
   }
 }

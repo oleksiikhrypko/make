@@ -21,7 +21,7 @@ It needs a `has:` line for a description file and no `record: stale` line; other
    Use the task's `base:` line in place of `origin/HEAD` when the State block has one. A repo with no commit after its base has no work: leave it out. `gh` or `glab` missing or not signed in: say which, and that the user can open the PR by hand from the description file; stop.
 
    An open PR or MR of the branch is already there: create no second one, and go to step 3 for that repo.
-2. **Show and ask**, all repos with work in one message:
+2. **Show and ask**, all repos with work in one message. The question follows rule 16: one question per repo, marked `permission`. The choices below are its options. The question itself names the branch, the base, the number of commits, the title and the description file:
    - the description file's path (its markdown preview shows the diagrams), and that it becomes the PR's body as it is: the user reads it before answering;
    - the branch that would be pushed, with its commits, and the base branch the PR would target;
    - the title: `<task>: <the rest of record.md's first line>`;
@@ -29,7 +29,7 @@ It needs a `has:` line for a description file and no `record: stale` line; other
    - the choices: create, create as a draft, not now. Several repos with work: one PR each; the user may take some and leave others.
 
    `not now`: the outcome is `not created: the user said not now`, and the next call offers again when no other repo of this call has or got a PR (step 3, step 5). When another repo of this call has or got a PR, this repo does not get its create offer on the next call. The create offer comes again on the user's words, or after the next record while the other PR is open. Tell the user so in the report. The user will open it themselves: `<scripts>/step.sh skip "<ctx>" pr "<their words>"`. On yes, go to step 4.
-3. **An open PR: show and ask**, all repos with an open PR in one message, together with step 2 when other repos have no PR:
+3. **An open PR: show and ask**, by rule 16 as in step 2, all repos with an open PR in one message, together with step 2 when other repos have no PR:
    - the PR's number and link;
    - the commits that the remote branch does not have: `git -C "$repo" log --format='%h %s' "origin/<its branch>..HEAD"`;
    - the description file's path, and that it becomes the PR's body as it is, with the title `<task>: <the rest of record.md's first line>`;

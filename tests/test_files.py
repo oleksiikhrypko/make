@@ -1,3 +1,4 @@
+import ast
 import json
 import re
 import subprocess
@@ -75,9 +76,34 @@ def test_a_skill_has_the_name_of_its_folder(path):
     has_line(header(path), f"name: {path.parent.name}")
 
 
-@pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
+TYPED = [path for path in SKILLS if path.parent.name != "show"]
+
+
+@pytest.mark.parametrize("path", TYPED, ids=lambda path: path.parent.name)
 def test_only_a_typed_command_starts_a_skill(path):
     has_line(header(path), "disable-model-invocation: true")
+
+
+def test_an_agent_can_start_show():
+    lines = skill_header("show")
+    [description] = re.findall(r"^description: (.*)", lines, flags=re.MULTILINE)
+
+    has_not(lines, "disable-model-invocation")
+    # Claude Code cuts a longer one
+    assert len(description) <= 1536
+
+
+def test_the_guide_has_at_most_200_lines():
+    assert len((PLUGIN / "skills/show/guide.md").read_text().splitlines()) <= 200
+
+
+def test_the_reader_reads_no_project_rules():
+    has_line(agent_header("reader"), "omitClaudeMd: true")
+
+
+@pytest.mark.parametrize("path", sorted((PLUGIN / "scripts").glob("*.py")), ids=lambda path: path.name)
+def test_the_python_files_parse_with_the_grammar_of_3_9(path):
+    ast.parse(path.read_text(), feature_version=(3, 9))
 
 
 @pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
@@ -93,8 +119,13 @@ def test_the_scripts_that_a_skill_may_run_exist(path):
         ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *)"),
         ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/preview.sh *)"),
         ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/proofs.sh *)"),
+        ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ask.sh *)"),
         ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/plugin.sh state *)"),
+        ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/vscode.sh check *)"),
+        ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/vscode.sh no *)"),
         ("task", "mcp__claude-vscode__renameSession"),
+        ("show", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *)"),
+        ("show", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ask.sh *)"),
         ("review", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ext.sh *)"),
         ("review", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *)"),
     ],
@@ -103,8 +134,8 @@ def test_a_skill_may_use_a_tool_with_no_question(skill, tool):
     has(skill_header(skill), tool)
 
 
-@pytest.mark.parametrize("mode", ["scripts/plugin.sh *)", "plugin.sh add"])
-def test_the_task_skill_asks_before_it_adds_a_plugin(mode):
+@pytest.mark.parametrize("mode", ["scripts/plugin.sh *)", "plugin.sh add", "scripts/vscode.sh *)", "vscode.sh add"])
+def test_the_task_skill_asks_before_it_changes_the_setup_of_the_user(mode):
     has_not(skill_header("task"), mode)
 
 
@@ -444,6 +475,16 @@ def test_the_prompt_hook_runs_title_sh():
         "type": "command",
         "command": '"${CLAUDE_PLUGIN_ROOT}"/scripts/title.sh',
     }
+
+
+def test_the_stop_hooks_run_ask_sh():
+    hooks = [hook for entry in json.loads((PLUGIN / "hooks/hooks.json").read_text())["hooks"]["Stop"] for hook in entry["hooks"]]
+    command = 'exec "${CLAUDE_PLUGIN_ROOT}"/scripts/ask.sh hook '
+
+    assert hooks == [
+        {"type": "command", "command": f"{command}card", "timeout": 10},
+        {"type": "command", "command": f"{command}wait", "timeout": 86400, "asyncRewake": True},
+    ]
 
 
 def test_the_plugin_has_five_license_copies():
