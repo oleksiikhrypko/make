@@ -45,7 +45,7 @@ From stage 3 on the note of the call is the user's answers. A session that start
    - at most five line ranges: read them yourself in one `<scripts>/show.sh` call, and add each one you rely on to facts.md as the next `F` item, marked `verified (session)`;
    - anything bigger: new questions for the facts agent. Continue it with SendMessage; if it is gone, launch it again with the brief above, the new questions in place of the groups, and "round 2: add to the existing facts.md and keep its numbers". At most two more rounds.
 
-   Write `<ctx>/spec.md`, at most about 11 KB when finished. Stage 3 writes the header, the Overview without its After diagram, Problem, Findings and Open questions; stage 4 adds the rest.
+   Write `<ctx>/spec.md`, at most about 11 KB when finished. Stage 3 writes the header, the Overview without its After diagram and its Live check line, Problem, Findings and Open questions; stage 4 adds the rest.
 
    ````markdown
    # Spec: <title>
@@ -56,6 +56,7 @@ From stage 3 on the note of the call is the user's answers. A session that start
    - **Why**: bug: the root cause; feature: where the change hooks in. One sentence.
    - **What we change**: stage 3: `not decided: A or B, see Open questions`. Stage 4: the decision, one sentence.
    - **Still open**: the open questions that could change the decision.
+   - **Live check**: stage 4: `yes: <where a person sees the change>` or `no: <why>`.
    ### Before
    ```mermaid
    sequenceDiagram
@@ -114,6 +115,10 @@ From stage 3 on the note of the call is the user's answers. A session that start
    - Match each numbered answer to an option of its question. The user's own words under a number are the answer to that question, also when they match no option. Ask again only when you cannot tell what they decide. The comment is no answer to a question: `<ask>` says what to do with it (After the answers).
    - Write each answer into Open questions: `Decided on <date> by the user: <answer>`. Then run `<scripts>/ask.sh used "<ctx>"`. The lines that it prints also start the message of a turn that ends while the agent of stage 5 works. An answer that contradicts a fact: quote the fact with its path:line and ask before going on. An answer that needs a fact facts.md lacks: stage 3's rule for a missing fact. An answer that names an option the table lacks: add its row, with what it assumes.
    - Finish spec.md with Edit on its lines, not a rewrite: the ✔ in the Options table, the Overview's What we change and Still open, the After diagram, Decision, Requirements, Risks, Tests to write first. Set `**Status**: decided, not checked`.
+   - Write the line `- **Live check**: ` of the Overview: does a person see the change? After the first review, make then offers the user 3 to 5 steps to try by hand. The scripts read this line, so keep its form.
+     - `yes: <where>` when a person can see a requirement with own eyes: on a screen, in the output of a command, in a file or a message that a person reads. `<where>` is a few plain words, for example `yes: the booking screen of the app`.
+     - `no: <why>` when only other code meets the result, for example `no: only the queue between two services`.
+     - When you are not sure, write `yes`: a wrong yes costs one question, and a wrong no costs the check.
    - Requirements say what, never how: no file, function or type names (those are the plan's). Nothing in them goes past the task, the user's answers, the user's comment and the Decision; the task's explicit names, values and formats are binding and stand in them as written.
    - The State block has a `has:` line for plan.md and this stage changed the decision, a requirement or a test: `<scripts>/step.sh next "<ctx>" plan "redo: spec.md changed on <date>: <what, in a few words>"`. The plan step then reworks plan.md and tasks.md.
 5. **Check.** Launch one `make:spec-check` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
@@ -121,7 +126,7 @@ From stage 3 on the note of the call is the user's answers. A session that start
    > spec.md: <...>. facts.md: <...>. Task file: <...>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Memory: <the memory.sh lines, or none>. Scripts: <scripts>. Report: <ctx>/reports/spec-check.md.
 
    Read the report. Check its problems yourself, all of them in one `<scripts>/show.sh` call, then fix spec.md with Edit on the affected lines only: correct what is wrong, mark unsupported claims "unverified" or remove them, and correct a wrong fact in facts.md too. Recheck Decision, Requirements, Risks and the Overview against the corrections. A correction that overturns the decision: put it first in the report and ask; never switch options silently. Append `## Outcome` to the report file: the date, how many fixed, how many marked unverified, and each problem you did not confirm with the path:line or output that refutes it. Set `**Status**: checked <date>`. When this stage asks a question, keep `**Status**: decided, not checked` until the answer, so that the `spec:` line holds back the later steps (rule 2). On `asks: spec` after a question of this stage, the note is its answer: an answer that keeps the decision goes on as the last two sentences of stage 6 say, with no check again; an answer that changes it does stage 4 again, then this stage with the check.
-6. The outcome names the decision and the check's counts. Report in at most 25 lines: the Overview's four lines, the change site or the root cause with file:line, the decision with what it assumes and who backed each assumption, the requirements in a line each, the main risks, the questions still open with their defaults, and the check's result (fixed, marked unverified, not confirmed); then that spec.md's markdown preview (⇧⌘V) shows the Before and After diagrams.
+6. The outcome names the decision and the check's counts. Report in at most 25 lines: the Overview's five lines, the change site or the root cause with file:line, the decision with what it assumes and who backed each assumption, the requirements in a line each, the main risks, the questions still open with their defaults, and the check's result (fixed, marked unverified, not confirmed); then that spec.md's markdown preview (⇧⌘V) shows the Before and After diagrams.
 
    When stage 5 asked no question, make no offer of auto mode. End as rule 3 says, with the last line `Next: in a new session (or after /clear), /make:task`. Above it, say that the next call asks: auto mode or by hand, the set and the round limit.
 

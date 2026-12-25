@@ -6,6 +6,9 @@ import pytest
 
 from helpers import (
     ROLLOUT_DUE,
+    TABLE,
+    append,
+    commit,
     ctx_of,
     finish_round,
     git,
@@ -13,7 +16,9 @@ from helpers import (
     has_line,
     has_not,
     move_base,
+    old_log,
     revision,
+    row,
     script,
     start_round,
     state,
@@ -249,6 +254,15 @@ def test_a_word_that_is_no_step_is_refused(task):
     assert not (task.ctx / "log.md").exists()
 
 
+@pytest.mark.parametrize("name", ["nonsense", "review full", ""], ids=["no step", "a step of 0.1.24", "no name"])
+@pytest.mark.parametrize("verb", ["skip", "next"])
+def test_a_change_of_course_refuses_a_word_that_is_no_step(task, verb, name):
+    out = step(task.workspace, verb, name, "the user: not needed", code=1)
+
+    has(out, f"not a step: {name or '(none)'};")
+    assert not (task.ctx / "log.md").exists()
+
+
 def test_facts_end_stage_2_of_spec(task):
     (task.ctx / "facts.md").write_text("# Facts\n")
 
@@ -407,6 +421,215 @@ def test_a_commit_after_a_round_is_not_reviewed(reviewed):
     has_line(out, "next: review")
 
 
+def start_a_round(task):
+    """The start of a review round, after one more commit."""
+    wip(task, (task.app / "calc.go").read_text() + "// one more line\n")
+    start_round(task.workspace, "app")
+
+
+def later_round(task, *rows):
+    """A second review round with these findings."""
+    start_a_round(task)
+    finish_round(task.workspace, 2, "full", f"edge cases {len(rows)}", "".join(rows))
+
+
+def test_a_later_round_with_each_row_put_off_ends_the_reviews(reviewed):
+    wip(reviewed, CALC_WITH_SUB)
+    has_line(state(reviewed.workspace), "next: review")
+
+    later_round(reviewed, row(1, decision="later"))
+
+    has_line(state(reviewed.workspace), "next: outside")
+
+    finish_round(reviewed.workspace, 3, "outside")
+
+    has_line(state(reviewed.workspace), "next: finish")
+
+
+def test_the_state_shows_the_advice(reviewed):
+    later_round(reviewed, row(1, run="normal: a sum of two numbers"), row(2, verdict="low"))
+    advice = "advice: fix: a normal run meets: r2 #1"
+
+    lines = state(reviewed.workspace).splitlines()
+
+    count = "review: 0 finding(s) decided fix now and not fixed yet, 2 kept finding(s) without a decision"
+    assert lines[lines.index(count) + 1] == advice
+    step(reviewed.workspace, "state")
+    has_line((reviewed.ctx / "state.md").read_text(), advice)
+
+
+@pytest.mark.parametrize("name, after", [("calc_test.go", "outside"), ("calc.go", "review")], ids=["tests", "code"])
+def test_a_stop_leads_to_the_tests_and_then_to_outside(reviewed, name, after):
+    later_round(reviewed, row(1, run="rare: a sum of two zeros"), row(2, fix="Test only: the sum of zeros"))
+    script("review.sh", "settle", reviewed.ctx, "stop")
+
+    out = state(reviewed.workspace)
+    has_line(out, "next: fix")
+    has(out, "r2 #2 [fix now] medium, patch, test only")
+    has_not(out, "r2 #1")
+    has_not(out, "advice:")
+
+    commit(reviewed.app, name, "// zeros\n", "T-7: wip fix r2 #2")
+    script("review.sh", "decide", reviewed.ctx, "fixed 2026-12-02 abc1234", "r2", "2")
+
+    has_line(state(reviewed.workspace), f"next: {after}")
+
+
+def offer_live_check(task, answer="yes: the State block"):
+    """The line of spec.md that says whether a person sees the change."""
+    append(task.ctx / "spec.md", f"- **Live check**: {answer}\n")
+
+
+def write_live_check(task, result="not run"):
+    (task.ctx / "reports").mkdir(exist_ok=True)
+    (task.ctx / "reports/live-check.md").write_text(f"# Live check: x\n\n- **Result**: {result}\n")
+
+
+LIVE_CHECK = "live check: the State block"
+
+
+@pytest.mark.parametrize("fixed, after", [(True, "review"), (False, "outside")], ids=["a code fix", "no code fix"])
+def test_the_state_offers_a_live_check(reviewed, fixed, after):
+    offer_live_check(reviewed)
+    if fixed:
+        write_finding(reviewed, "fixed 2026-12-02 abc1234")
+        wip(reviewed, (reviewed.app / "calc.go").read_text() + "// one more line\n")
+
+    out = state(reviewed.workspace)
+
+    has_line(out, LIVE_CHECK)
+    has_line(out, f"next: {after}")
+    step(reviewed.workspace, "state")
+    has_line((reviewed.ctx / "state.md").read_text(), LIVE_CHECK)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda task: None, id="no round"),
+        pytest.param(lambda task: write_triage(task.ctx, "proof", row=row(1, decision="fixed")), id="a fixed proof"),
+        pytest.param(lambda task: write_triage(task.ctx, "proof", row=row(1, decision="fix now")), id="a failed proof"),
+        pytest.param(lambda task: write_triage(task.ctx, "outside"), id="the outside review"),
+        pytest.param(lambda task: start_round(task.workspace, "app"), id="a started round"),
+    ],
+)
+def test_no_live_check_before_the_first_review(planned, change):
+    offer_live_check(planned)
+    tick(planned, "T001", "T002", "T003")
+    wip(planned, CALC_WITH_SUB, "build 1")
+    change(planned)
+
+    out = state(planned.workspace)
+
+    has_line(out, "next: review")
+    has_not(out, "live check:")
+
+
+@pytest.mark.parametrize("answer", [None, "no: only the log has it"], ids=["no line", "no"])
+def test_no_live_check_without_a_yes(reviewed, answer):
+    if answer:
+        offer_live_check(reviewed, answer)
+
+    has_not(state(reviewed.workspace), "live check:")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(write_finding, id="a row with no decision"),
+        pytest.param(lambda task: write_finding(task, "fix now"), id="a row to fix"),
+        pytest.param(lambda task: write_triage(task.ctx, "full", "full"), id="a second review"),
+        pytest.param(lambda task: write_triage(task.ctx, "full", "outside"), id="the outside review"),
+        pytest.param(lambda task: write_triage(task.ctx, "full", "outside", "full"), id="a review after outside"),
+        pytest.param(lambda task: write_triage(task.ctx, "full", "outside", "full", "full"), id="two after outside"),
+        pytest.param(start_a_round, id="a started round"),
+        pytest.param(lambda task: step(task.workspace, "skip", "review", "the user: not needed"), id="a dropped review"),
+        pytest.param(write_live_check, id="an earlier offer"),
+    ],
+)
+def test_no_live_check_after(reviewed, change):
+    offer_live_check(reviewed)
+    has_line(state(reviewed.workspace), LIVE_CHECK)
+
+    change(reviewed)
+
+    has_not(state(reviewed.workspace), "live check:")
+
+
+def test_an_offer_that_stopped_before_its_question_comes_again(reviewed):
+    offer_live_check(reviewed)
+    write_live_check(reviewed, "waiting for the user")
+
+    has_line(state(reviewed.workspace), LIVE_CHECK)
+
+    step(reviewed.workspace, "asks", "fix")
+
+    out = state(reviewed.workspace)
+    has(out, "asks: fix waits for the user's answers")
+    has_not(out, "live check:")
+
+
+def write_problem(task):
+    """What a live check leaves when a step shows a wrong result."""
+    write_live_check(task)
+    rows = f"\n## 2026-12-02 10:00 (round 2, proof)\n{TABLE}{row(1, verdict='high', decision='fix now')}"
+    append(task.ctx / "review/triage.md", rows)
+
+
+def test_a_problem_of_the_live_check_is_fixed_before_the_next_review(reviewed):
+    offer_live_check(reviewed)
+    wip(reviewed, (reviewed.app / "calc.go").read_text() + "// one more line\n")
+    write_problem(reviewed)
+
+    out = state(reviewed.workspace)
+    has_line(out, "next: fix")
+    has_not(out, "live check:")
+
+    script("review.sh", "decide", reviewed.ctx, "fixed 2026-12-02 abc1234", "r2", "1")
+
+    out = state(reviewed.workspace)
+    has_line(out, "next: review")
+    has_not(out, "live check:")
+
+
+def test_outside_comes_again_after_a_problem_of_its_live_check(reviewed):
+    offer_live_check(reviewed)
+    has_line(state(reviewed.workspace), "next: outside")
+
+    step(reviewed.workspace, "started", "outside")
+    write_problem(reviewed)
+    step(reviewed.workspace, "done", "outside", "no outside review: live check: a wrong sum; new rows: r2 #1")
+    has_line(state(reviewed.workspace), "next: fix")
+
+    script("review.sh", "decide", reviewed.ctx, "fixed 2026-12-02 abc1234", "r2", "1")
+    start_a_round(reviewed)
+    finish_round(reviewed.workspace, 3, "full")
+
+    has_line(state(reviewed.workspace), "next: outside")
+
+
+@pytest.mark.parametrize(
+    "lines, runs",
+    [
+        (["started", "done — 2 fixed", "done — 2 fixed; live check: not run"], 1),
+        (["started", "done — 2 fixed", "started, to ask", "done — 2 fixed; live check: right"], 1),
+        (["started, to ask", "done — 2 fixed"], 1),
+        (["done — 2 fixed"], 1),
+        (["started", "done — 2 fixed", "started", "done — 1 fixed"], 2),
+        (["started", "started"], 2),
+    ],
+    ids=["a second outcome", "a question after the outcome", "only a question", "only an outcome", "two", "a stop"],
+)
+def test_the_state_counts_the_runs_of_a_step(reviewed, lines, runs):
+    for line in lines:
+        old_log(reviewed.ctx, f"fix: {line}")
+
+    step(reviewed.workspace, "state")
+
+    [cells] = re.findall(r"^\| fix \| (.*) \|$", (reviewed.ctx / "state.md").read_text(), flags=re.MULTILINE)
+    assert cells.split(" | ")[1] == str(runs)
+
+
 def test_the_number_of_a_round_counts_the_outside_review(reviewed):
     write_triage(reviewed.ctx, "full", "outside")
     wip(reviewed, CALC_WITH_SUB)
@@ -416,22 +639,68 @@ def test_the_number_of_a_round_counts_the_outside_review(reviewed):
     has(out, "round 3:")
 
 
-def test_a_full_round_closes_the_delta_rounds(reviewed):
-    write_triage(reviewed.ctx, "full", "outside", "delta")
+@pytest.mark.parametrize("earlier", [["full"], ["full", "delta", "full"]], ids=["one full round", "two full rounds"])
+def test_a_full_round_closes_the_delta_rounds(reviewed, earlier):
+    write_triage(reviewed.ctx, *earlier, "outside", "delta")
 
-    has_line(state(reviewed.workspace), "next: review full")
+    out = state(reviewed.workspace)
+
+    has(out, "review: the last round read only new commits")
+    has_line(out, "next: review")
 
 
-def test_a_review_that_waits_for_answers_stays_full(reviewed):
-    write_triage(reviewed.ctx, "full", "outside", "delta")
-    step(reviewed.workspace, "asks", "review")
+def test_an_old_request_for_the_closing_pass_gives_a_review(reviewed):
+    old_log(reviewed.ctx, "next: review full — the user: all of it")
 
-    has_line(state(reviewed.workspace), "next: review full")
+    has_line(state(reviewed.workspace), "next: review")
+
+
+def test_a_skip_of_review_drops_an_old_request_for_the_closing_pass(reviewed):
+    old_log(reviewed.ctx, "next: review full — the user: all of it")
+    step(reviewed.workspace, "skip", "review", "the user: no review")
+
+    has_not(state(reviewed.workspace), "redirect:")
+
+
+def end_finish(task):
+    step(task.workspace, "done", "finish", "squashed")
+
+
+def open_a_pr(task):
+    step(task.workspace, "done", "pr", "https://example.com/app/pull/12")
+
+
+past_finish = pytest.mark.parametrize(
+    "ends",
+    [[end_finish], [write_record], [open_a_pr], [end_finish, write_record]],
+    ids=["finish", "a record", "a PR", "finish and a record"],
+)
+
+
+@past_finish
+def test_a_finished_task_of_an_earlier_version_gets_no_review(reviewed, ends):
+    write_triage(reviewed.ctx, "full", "delta", "full", "delta")
+    for end in ends:
+        end(reviewed)
+
+    has_not(state(reviewed.workspace), "next: review")
+
+
+@past_finish
+def test_a_finished_task_with_one_full_round_gets_a_review(reviewed, ends):
+    write_triage(reviewed.ctx, "full", "delta")
+    for end in ends:
+        end(reviewed)
+
+    out = state(reviewed.workspace)
+
+    has(out, "review: the last round read only new commits")
+    has_line(out, "next: review")
 
 
 def test_a_dropped_full_round_gives_finish(reviewed):
     write_triage(reviewed.ctx, "full", "outside", "delta")
-    step(reviewed.workspace, "skip", "review full", "the user: not needed")
+    old_log(reviewed.ctx, "skip: review full — the user: not needed")
 
     out = state(reviewed.workspace)
 
@@ -443,8 +712,7 @@ def test_a_commit_and_a_clean_round_do_not_bring_the_outside_review_back(reviewe
     write_triage(reviewed.ctx, "full", "outside")
     wip(reviewed, CALC_WITH_SUB)
     start_round(reviewed.workspace, "app")
-    finish_round(reviewed.workspace, 3, "delta")
-    step(reviewed.workspace, "skip", "review full", "the user: not needed")
+    finish_round(reviewed.workspace, 3, "full")
 
     has_line(state(reviewed.workspace), "next: finish")
 

@@ -19,6 +19,7 @@ from helpers import (
     has_line,
     has_not,
     history,
+    preview,
     review,
     revision,
     row,
@@ -156,11 +157,14 @@ def test_resolve_reads_the_form_of_options(calc):
     has_not(out, "auto: stop:")
 
 
-@pytest.mark.parametrize("name", ["finish", "proof", "outside"])
+HEADINGS = ["steps/review", "steps/finish", "steps/proof", "steps/outside", "steps/comments", "live-check"]
+
+
+@pytest.mark.parametrize("name", HEADINGS)
 def test_resolve_reads_the_round_heading_of_a_step(reviewed, name):
-    text = step_text(name)
+    text = (PLUGIN / f"skills/task/{name}.md").read_text()
     [form] = set(re.findall(r"\(round <n>, [^)]*\)", text))
-    heading = f"\n## 2026-11-19 11:00 {form.replace('<n>', '2')}\n"
+    heading = f"\n## 2026-11-19 11:00 {form.replace('<n>', '2').replace('<pr or mr> <N>', 'pr 12')}\n"
     append(reviewed.ctx / "review/triage.md", heading + TABLE + row(1, decision="fix now"))
 
     out = state(reviewed.workspace)
@@ -225,6 +229,59 @@ def test_resolve_reads_each_status_of_spec(built):
     for form in forms:
         (ctx_of(built) / "spec.md").write_text(f"# Spec: x\n**Status**: {form}\n")
         has(state(built), stages[re.match(r"\w+", form)[0]])
+
+
+def test_resolve_reads_the_live_check_line_of_spec(reviewed):
+    [start] = set(re.findall(r"`(- \*\*Live check\*\*: )`", step_text("spec")))
+    [(yes, no)] = re.findall(r"\*\*Live check\*\*: stage 4: `([^`]+)` or `([^`]+)`", step_text("spec"))
+    spec = reviewed.ctx / "spec.md"
+    checked = spec.read_text()
+
+    spec.write_text(f"{checked}{start}{yes}\n")
+    has_line(state(reviewed.workspace), "live check: <where a person sees the change>")
+
+    spec.write_text(f"{checked}{start}{no}\n")
+    has_not(state(reviewed.workspace), "live check:")
+
+
+def test_resolve_reads_the_result_of_the_form_of_live_check(reviewed):
+    text = (PLUGIN / "skills/task/live-check.md").read_text()
+    [form] = re.findall(r"^ *```markdown\n(.*?)^ *```$", text, flags=re.MULTILINE | re.DOTALL)
+    [not_run] = set(re.findall(r"Set `(\*\*Result\*\*: [^`]+)`", text))
+    waiting = textwrap.dedent(form)
+    append(reviewed.ctx / "spec.md", "- **Live check**: yes: the State block\n")
+    file = reviewed.ctx / "reports/live-check.md"
+    file.parent.mkdir(exist_ok=True)
+
+    file.write_text(waiting)
+    has_line(state(reviewed.workspace), "live check: the State block")
+
+    file.write_text(re.sub(r"\*\*Result\*\*: .*", not_run, waiting))
+    has_not(state(reviewed.workspace), "live check:")
+
+
+def test_the_scripts_read_the_marks_of_the_run_of_review(built):
+    normal, rare = re.findall(r"^ *- `(\w+: <[^`]+>)`: ", step_text("review"), flags=re.MULTILINE)
+    write_rounds(ctx_of(built), {"round 1, full": [], "round 2, full": [row(1, run=normal), row(2, run=rare)]})
+
+    assert review(built, "done") == ""
+    has_line(review(built, "advice"), "advice: fix: a normal run meets: r2 #1")
+
+
+def test_the_scripts_read_the_start_of_a_missing_test_of_review(built):
+    [start] = re.findall(r"starts with `([^`]+:)`", step_text("review"))
+    rows = [row(1, fix=f"{start} the toll at noon", run="normal: a ride at noon")]
+    write_rounds(ctx_of(built), {"round 1, full": [], "round 2, full": rows})
+
+    has_line(review(built, "advice"), "advice: stop: only low findings and missing tests")
+
+
+def test_preview_reads_the_start_of_a_defect_of_fix(built):
+    [defect] = set(re.findall(r'review\.sh fixcell "<ctx>" "([^"]*<the right result>[^"]*)"', step_text("fix")))
+    write_rounds(ctx_of(built), {"round 1, full": [row(n, decision="fix now") for n in (1, 2)]})
+    review(built, "fixcell", defect, "r1", 1)
+
+    assert [line[:6] for line in preview(built).splitlines()] == ["r1 #2 "]
 
 
 def routes(name):

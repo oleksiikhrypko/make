@@ -334,6 +334,20 @@ def test_a_review_round_reads_the_change_of_the_pr_only(opened):
     has_not(diff, "release after fork")
 
 
+def test_the_first_round_of_a_second_run_reads_the_whole_change(opened):
+    ctx = review_of(opened)
+    start = ("review.sh", "round", ctx, ctx, "auto", "origin/release", "app")
+    script(*start)
+    (ctx / "review/rollout.md").write_text("No findings.\n")
+    (ctx / "review/triage.md").write_text("## 2026-12-01 10:00 (round 1, full)\nreviewers: edge cases 0\n")
+    script("review.sh", "done", ctx)
+    commit(worktree_of(opened), "y.txt", "one more line\n", "y")
+
+    has(script(*start).stdout, "round 2: full")
+
+    has((ctx / "review/app.diff").read_text(), "+feature line")
+
+
 def test_the_threads_of_the_pr_come_from_its_worktree(opened):
     ctx = review_of(opened)
 

@@ -254,8 +254,13 @@ def row(
     decision="",
     evidence="x",
     fix="y",
+    run=None,
 ):
-    return f"| {number} | {place} | sweep | {claim} | {verdict} | {route} | {decision} | {evidence} | {fix} |\n"
+    """A row of the triage table. With run, it has the tenth cell, which names the run that meets the finding."""
+    cells = [number, place, "sweep", claim, verdict, route, decision, evidence, fix]
+    if run is not None:
+        cells.append(run)
+    return f"| {' | '.join(map(str, cells))} |\n"
 
 
 def write_triage(ctx, *kinds, row=""):
@@ -285,6 +290,11 @@ def write_rounds(ctx, rounds):
 def append(path, text="more\n"):
     with open(path, "a") as file:
         file.write(text)
+
+
+def old_log(ctx, text):
+    """A line of the log that step.sh of an earlier version wrote, and that it does not take now."""
+    append(ctx / "log.md", f"- 2026-12-01 10:00 {text}\n")
 
 
 def commit(repo, name, text, subject, *options):

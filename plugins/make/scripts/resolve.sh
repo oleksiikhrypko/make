@@ -180,7 +180,8 @@ fi
 
 # log.md: "- <date> <time> <key>: <text>"; a step writes "started" first and "done — <outcome>" last, so a step whose
 # newest line is "started" died (or still runs in another session); "next" and "skip" lines are the user's redirections,
-# and a "skip" of the step that a "next" line names clears that line; a "skip" of review also drops review full and outside;
+# and a "skip" of the step that a "next" line names clears that line; a "skip" of review also drops outside;
+# "review full" is a step that only an earlier version wrote;
 # outside runs between two steps, so its "next" line keeps the step of an earlier "next" line for after it;
 # an "asks: <step>" line is a step that waits for the user's answers, until a newer "started" or "done" line of any step
 # or a "skip" of that step
@@ -331,6 +332,7 @@ if has record.md && [ -f "$ctx/reports/record.at" ]; then
   done
 fi
 
+advice=
 if [ "$stage" != checked ]; then next=spec
 elif ! has plan.md || ! has tasks.md || [ "$halted" = plan ]; then next=plan
 else
@@ -338,14 +340,19 @@ else
   # review rounds from triage.md's headings ("(round 3, delta)"); a comments round ("(round 4, pr 12)") is the
   # reviewers' pass, a finish round ("(round 5, finish)") is the failed checks of finish and a proof round
   # ("(round 6, proof)") is the failed requirements of a proof run, none of them over the code; an outside round
-  # ("(round 7, outside)") is the commands of other plugins, and the count for the round limit starts again after it
-  rounds=$(awk '/^## [0-9]/ { if ($0 ~ /\(round [0-9]+, outside\)/) { o = 1; s = 0; next }
+  # ("(round 7, outside)") is the commands of other plugins, and the count for the round limit starts again after it.
+  # agreed: the decision of the newest review or outside round is to fix, which is also the yes to one more round
+  rounds=$(awk '/^## [0-9]/ { cur = 0
                               if ($0 ~ /\(round [0-9]+, ((pr|mr) [0-9]+|finish|proof)\)/) next
+                              cur = 1; agreed = 0
+                              if ($0 ~ /\(round [0-9]+, outside\)/) { o = 1; s = 0; next }
                               s++
-                              if ($0 ~ /delta\)/) { d++; last = "delta" } else { f++; last = "full" } }
-                END { printf "%d %d %d %d %s", f, d, s, o, last }' "$ctx/review/triage.md" 2>/dev/null)
+                              if ($0 ~ /delta\)/) last = "delta"; else { f++; last = "full" }
+                              next }
+                cur && /^decision: fix,/ { agreed = 1 }
+                END { printf "%d %d %d %d %s", f, s, o, agreed, last }' "$ctx/review/triage.md" 2>/dev/null)
   set -- $rounds
-  reviews=${3:-0} outside=${4:-0}
+  reviews=${2:-0} outside=${3:-0} agreed=${4:-0} last=$5
   # rows decided "fix now" and not marked fixed yet, and kept rows the user has not decided
   todo=$(awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|outside|finish|proof|(pr|mr) [0-9]+)\)/); next }
               cur && /^\|[ ]*[0-9]+[ ]*\|/ {
@@ -356,6 +363,14 @@ else
                 else if (c[8] == "" && c[7] ~ /^(patch|plan|intent|defer)/) u++ }
               END { printf "%d %d", f, u }' "$ctx/review/triage.md" 2>/dev/null)
   tofix=${todo%% *} undecided=${todo##* }
+  # one offer to try the change by hand, after the fixes of the first review: spec.md says where a person sees it. A file
+  # that waits for the user with no asks: line is of a session that stopped before its question
+  live=$(sed -n 's/^- \*\*Live check\*\*: yes: *//p' "$ctx/spec.md" | head -n 1)
+  if [ -n "$live" ] && [ "$reviews" = 1 ] && [ "$outside" = 0 ] && [ "${tofix:-0}${undecided:-0}" = 00 ] && ! skipped review &&
+     ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1 && { ! has reports/live-check.md ||
+       { [ -z "$asking" ] && grep -q '^- \*\*Result\*\*: waiting for the user' "$ctx/reports/live-check.md"; }; }; then
+    echo "live check: $live"
+  fi
   if [ -n "$open" ]; then next="build $open"
   elif case "$halted" in "build "*) true ;; *) false ;; esac; then next=$halted
   elif [ -n "$cround" ]; then next=comments
@@ -374,13 +389,17 @@ else
     next=review
   elif [ "${tofix:-0}" -gt 0 ] || [ "${undecided:-0}" -gt 0 ]; then
     echo "review: $tofix finding(s) decided fix now and not fixed yet, $undecided kept finding(s) without a decision"
+    advice=$("$here/review.sh" advice "$ctx" 2>/dev/null)
+    [ -z "$advice" ] || printf '%s\n' "$advice"
     # the rows themselves, so that fix does not read triage.md to find them
     "$here/review.sh" rows "$ctx" 2>/dev/null | awk 'NR <= 12 { print "  " $0 } END { if (NR > 12) print "  and " NR - 12 " more: review.sh rows" }'
     next=fix
   elif ! skipped review && review_stale; then echo "review: stale, $stale"; next=review
-  elif ! skipped review && ! skipped "review full" && [ "$5" = delta ] && [ "$1" = 1 ]; then
-    echo "review: $2 delta round(s) since the only full one: a closing full pass is next"
-    next="review full"
+  # a task of an earlier version, whose delta rounds read only the new commits
+  elif ! skipped review && ! skipped "review full" && [ "$last" = delta ] &&
+       { [ "$1" = 1 ] || { ! has record.md && [ -z "$finished$prstate" ]; }; }; then
+    echo "review: the last round read only new commits: one review of the whole change is next"
+    next=review
   elif ! skipped review && ! skipped outside && [ "${outside:-0}" = 0 ] && ! has record.md && [ -z "$finished$prstate" ]; then next=outside
   elif ! skipped finish && { { ! has record.md && [ -z "$finished" ]; } ||
        { [ -n "$finished" ] && [ "$fresh" -gt 0 ] && [ "$prstate" != merged ] && [ "$prstate" != closed ]; }; }; then next=finish
@@ -401,9 +420,9 @@ else
     esac
   fi
 fi
-if [ -n "$asking" ]; then
-  case "$next" in "$asking"|"$asking full") ;; *) next=$asking ;; esac
-fi
+[ -z "$asking" ] || next=$asking
+# "review full" is a line of an earlier version
+rnext=${rnext% full}
 if [ -n "$rnext" ]; then
   echo "redirect: next is $rnext, not $next: $rwhy"
   next=$rnext
@@ -439,15 +458,19 @@ if [ "$(option auto "$ctx")" = true ]; then
   echo "auto: on (${steps#, }, review rounds ${limit:-none}$flag)"
   for b in "${bad[@]}"; do echo "auto: stop: options has a bad value: $b"; done
   case "$next" in
-    plan|"build "*|review|"review full"|fix|outside|finish|record|"none: "*) ;;
+    plan|"build "*|review|fix|outside|finish|record|"none: "*) ;;
     *) echo "auto: stop: $next runs by hand; auto mode runs plan, build, review, fix, outside, finish and record" ;;
   esac
+  what=
+  case "$next:$advice" in
+    review:*) [ "${agreed:-0}" = 1 ] || what="one more" ;;
+    "fix:advice: fix: "*) what="the fixes: fix and one more round, or stop" ;;
+  esac
   # a started round is one the user already agreed to
-  if [ -n "$valid" ] && [ "${reviews:-0}" -ge "$limit" ] && ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1 &&
-     case "$next" in review|"review full") true ;; *) false ;; esac; then
+  if [ -n "$valid" ] && [ "${reviews:-0}" -ge "$limit" ] && [ -n "$what" ] && ! ls "$ctx"/review/*.reviewed.next >/dev/null 2>&1; then
     after=
     [ "${outside:-0}" = 0 ] || after=" after the outside review"
-    echo "auto: ask: $reviews review rounds ran$after, and auto mode runs $limit without a question; ask the user before one more"
+    echo "auto: ask: $reviews review rounds ran$after, and auto mode runs $limit without a question; ask the user before $what"
     awk '/^## [0-9]/ { cur = 0
                        if (match($0, /\(round [0-9]+, (full|delta|outside)\)/)) { cur = ++k; name[k] = substr($0, RSTART + 1, RLENGTH - 2) }
                        next }

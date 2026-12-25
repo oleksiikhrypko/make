@@ -26,7 +26,7 @@ if printf '%s\n' "$st" | grep -q '^auto: stop: options has a bad value'; then
 fi
 if [ -n "$(value 'auto: on ')" ] && [ -z "$(value 'auto: stop: ')" ]; then
   case "$step" in
-    plan|"build "*|review|"review full"|fix|outside|finish|record)
+    plan|"build "*|review|fix|outside|finish|record)
       on=
       for s in plan build review fix outside finish record; do
         [ "$s" = "${step%% *}" ] && on=1
@@ -78,7 +78,8 @@ table() {
   printf '%s\n' "$row" | awk -v s="$step" -F' [|] ' '{ sub(/ [|]$/, "", $3); if ($3 == "—") $3 = "none"; print s ": " $2; print "stops for you: " $3 }'
 }
 
-# the given lines of the review.sh rows list, each with its fix cell; with drop, without the rows of a comments round
+# the given lines of the review.sh rows list, each with its fix cell; with drop, without the rows that no batch takes:
+# those of a comments round and those that ask first
 with_fix() {
   [ -n "$1" ] || return 0
   "$here/review.sh" rows "$ctx" $(printf '%s\n' "$1" | sed -E 's/^r([0-9]+) #([0-9]+) .*/r\1 \2/') |
@@ -89,7 +90,7 @@ with_fix() {
         n = split(ENVIRON["LIST"], line, "\n")
         for (i = 1; i <= n; i++) {
           split(line[i], w, " "); id = w[1] " " w[2]
-          if (drop && comments[id]) continue
+          if (drop && (comments[id] || fix[id] ~ /^Defect:/)) continue
           f = fix[id]; if (length(f) > 120) f = substr(f, 1, 120) "..."
           print line[i] " — fix: " f
         }
@@ -104,8 +105,8 @@ case "$step" in
   fix)
     # the rows that fix takes: steps/fix.md, This session's rows
     list=$("$here/review.sh" rows "$ctx" | grep -E '^r[0-9]+ #')
-    batch=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] low,')" drop)
-    tests=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] (high|medium), patch, test only: ')" drop)
+    batch=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] (low, [^:,]+|(high|medium), patch): ')" drop)
+    tests=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] (high|medium|low), patch, test only: ')" drop)
     first=$(with_fix "$(printf '%s\n' "$list" | grep -E '^r[0-9]+ #[0-9]+ \[fix now\] ')" "" | LC_ALL=C grep -vxF -f <(printf '%s\n' "$tests") | head -n 1)
     undecided=$(printf '%s\n' "$list" | grep -F '[no decision]')
     if [ -n "$batch" ]; then
@@ -115,12 +116,13 @@ case "$step" in
     elif [ -n "$tests" ]; then
       cap "$tests" ""
     elif [ -n "$undecided" ]; then
-      cap "$undecided" "fix asks first which rows to fix now, later or leave"
+      advice=$(value 'advice: ')
+      cap "$undecided" "${advice:+advice: }${advice:-fix asks first which rows to fix now, later or leave}"
     else
       table
     fi
     ;;
-  review|"review full")
+  review)
     # review goes on with a started round, and review.sh pending counts the commits of that round as reviewed
     started=$(value 'review: ' | grep -E '^(round [0-9]+ is started|a round was started) ')
     if [ -n "$started" ]; then cap "$started" ""; exit 0; fi
@@ -133,8 +135,7 @@ case "$step" in
     [ ! -f "$ctx/review/rollout.done" ] || rollout="the rollout reviewer when the new commits show a sign"
     [ ! -f "$ctx/review/rollout.ask" ] || rollout="the rollout reviewer"
     if [ -z "$known" ]; then first="round $round: the whole change, 6 reviewers, and $rollout"
-    elif [ "$step" = "review full" ]; then first="round $round: the whole change, 3 reviewers, and $rollout"
-    else first="round $round: 3 reviewers, and $rollout; review decides full or delta after its fetch"
+    else first="round $round: the whole change, 3 reviewers, and $rollout"
     fi
     base=$(value 'base: ') pend=
     [ "${#rels[@]}" = 0 ] || pend=$("$here/review.sh" pending "$ws" "$ctx" "${base:--}" "${rels[@]}" | grep -v '^pending: ')

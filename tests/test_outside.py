@@ -11,18 +11,21 @@ from helpers import (
     copy_of,
     copy_two_repos,
     ctx_of,
+    finish_round,
     git,
     has,
     has_line,
     has_not,
+    has_row,
     move_base,
+    old_log,
     preview,
     reviewed_rounds,
     revision,
     script,
+    start_round,
     state,
     step,
-    table_row,
     write_options,
     write_task,
     write_triage,
@@ -98,12 +101,7 @@ def test_the_preview_of_a_run_from_review_has_the_outside_review(clean):
 
 
 def test_the_preview_of_the_outside_review_is_its_row_of_the_step_table(clean):
-    does, _ = table_row("outside")
-
-    out = preview(clean)
-
-    has_line(out, f"outside: {does}")
-    has_line(out, "stops for you: none")
+    has_row(preview(clean), "outside")
 
 
 def test_the_user_can_drop_the_outside_review(clean):
@@ -123,12 +121,12 @@ def test_a_skip_of_review_drops_the_outside_review(clean):
 
 
 def test_a_skip_of_the_closing_pass_keeps_the_outside_review(clean):
-    step(clean, "skip", "review full", "the user: no closing pass")
+    old_log(ctx_of(clean), "skip: review full — the user: no closing pass")
 
     has_line(state(clean), "next: outside")
 
 
-@pytest.mark.parametrize("name", ["outside", "review full"])
+@pytest.mark.parametrize("name", ["outside", "review"])
 def test_a_skip_of_review_clears_the_words_that_asked_for_a_review(clean, name):
     step(clean, "next", name, "the user: run it")
     step(clean, "skip", "review", NO_REVIEW)
@@ -247,12 +245,23 @@ def test_a_newer_change_of_course_replaces_the_kept_step(after_plan):
     has_line(state(after_plan), "next: finish")
 
 
-def test_a_skip_of_review_drops_a_kept_full_review(ended):
-    step(ended, "next", "review full", "the user: review it all")
+def test_a_skip_of_review_drops_a_kept_review(ended):
+    step(ended, "next", "review", "the user: review it all")
     step(ended, "next", "outside", AGAIN)
     step(ended, "skip", "review", NO_REVIEW)
 
     has_line(state(ended), "next: finish")
+
+
+def test_a_code_fix_after_outside_brings_a_review_and_no_second_outside(reviewed):
+    write_triage(reviewed.ctx, "full", "outside")
+    commit(reviewed.app, "calc.go", "// the fix\n", "T-7: wip fix r2 #1")
+    has_line(state(reviewed.workspace), "next: review")
+
+    start_round(reviewed.workspace, "app")
+    finish_round(reviewed.workspace, 3, "full")
+
+    has_line(state(reviewed.workspace), "next: finish")
 
 
 def test_a_task_past_finish_gets_no_outside_review(clean):

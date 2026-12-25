@@ -86,7 +86,7 @@ Each stage ends in a file. A call goes on from the first stage whose file is not
    - `NO MERGE BASE`, or `round: nothing to review` in run 1: report the line and stop.
    - `round: nothing to review` from run 2 on: no new commit of the PR needs a review, for example after a merge of the base or a rebase. Report the line, and go to stage 5.
    - `round: nothing changed`, in each run: the diff against the merge base has no changed text line (a rename, a mode change and a binary file count as none). For example, the target already holds the PR head after a merge with a merge commit, or the commits of the PR cancel out. Report the line, write it in the header of the result, and go to stage 5.
-   - `next: round <m> is started; this round's reports: <names>`: the files of step 1 are there. Launch only the reviewers of the round whose report is not there, the sweep last. Launch the rollout reviewer only when the `rollout:` line of `ext.sh state` ends with `review/rollout.md is missing`. Its `round:` line gives the kind of the round for the briefs and the heading. When the round has all its reports, go to the triage.
+   - `next: round <m> is started; this round's reports: <names>`: the files of step 1 are there. Launch only the reviewers of the round whose report is not there, the sweep last. Launch the rollout reviewer only when the `rollout:` line of `ext.sh state` ends with `review/rollout.md is missing`. Its `round:` line gives the kind of the round for the heading. A `delta` round is from an earlier version of make: `<review step>` says how it goes on. When the round has all its reports, go to the triage.
    - Step 2, the briefs:
      - "Task files" of the two `make:diff-reviewer` agents and of spec coverage: claims.md, `review/<name>.body.md` and facts.md.
      - Edge cases: the kind of stage 3, and these claims files under the line "Claims files: do not read them before step 4": claims.md, `review/<name>.body.md` and facts.md.
@@ -99,6 +99,7 @@ Each stage ends in a file. A call goes on from the first stage whose file is not
      - claims.md, the PR description and facts.md take the place of spec.md and plan.md.
      - The routes are `patch`, `intent` and `defer`. Do not use `plan`. Write nothing to deferred.md.
      - If a thread already holds a finding, start the evidence of its row with `raised T<k>`, the number of that thread. Such a row is not new.
+     - Each kept `high` and `medium` row gets its `run` cell, as **The run** of `<review step>` says. The user there is the user of the PR's code.
      - The decision column stays empty. "After a fix" does not apply, because no fix step runs here.
      - Then run `<scripts>/review.sh done "<ctx>"`.
    - If a reviewer fails, launch it one more time with the same brief. After a second failure, the reviewer is `not run`. Write no triage for the round, keep `review/*.reviewed.next`, report it and stop.

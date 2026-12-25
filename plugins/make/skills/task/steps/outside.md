@@ -1,8 +1,8 @@
 # outside
 
-One more review of the finished change, by two commands of other plugins. `/pr-review-toolkit:review-pr errors` looks for silent failures. The built-in `/code-review xhigh` looks for bugs. The step runs one time for a task: after the last clean review round and before finish. The user's words run it again. This step finds and judges. It changes no code, asks no question and takes no decision on a finding: fix does that. `review/` here is `<ctx>/review/`.
+One more review of the finished change, by two commands of other plugins. `/pr-review-toolkit:review-pr errors` looks for silent failures. The built-in `/code-review xhigh` looks for bugs. The step runs one time for a task: after the last review round and before finish. The user's words run it again. This step finds and judges. It changes no code and takes no decision on a finding: fix does that. It asks no question. The one exception is the live check, when no earlier step offered it. `review/` here is `<ctx>/review/`.
 
-Stages and the files that close each (rule 12): 1 `review/outside.next`; 2 `review/outside-errors.md` and `review/outside-code-review.md`; 4 the heading in `review/triage.md`, then `review.sh done`. Stage 3 writes no file. Except after **A stopped run that has its triage**, always start with the command of stage 1: it says which reports are left to write.
+Stages and the files that close each (rule 12): 1 `review/outside.next`; 2 `review/outside-errors.md` and `review/outside-code-review.md`; 4 the heading in `review/triage.md`, then `review.sh done`. Stage 3 writes no file. Except after **A stopped run that has its triage**, always start the stages with the command of stage 1: it says which reports are left to write.
 
 **A stopped run that has its triage.** Do this check first, before the next part and before rule 3. It is for a run that stopped after it wrote its heading. It applies when both of these are true:
 - the State block at the start of this call has `interrupted: outside was started at <time>`;
@@ -21,6 +21,8 @@ To close the stopped run, log no new `started` line and launch nothing. Run `<sc
 - a `comments:` line.
 
 With one of them, name its step, and stop: that step goes first. Else run `<scripts>/step.sh next "<ctx>" outside "<the user's words>"`, so that an interrupted outside step stays next. Then follow rule 3.
+
+**The live check.** When the State block has a `live check:` line, no earlier step ended the offer. For example, the first review kept no finding, so no fix session ran. Read `<skill>/live-check.md` and do it before stage 1. On `asks: outside`, the set is the question of the live check: go on in that file. A problem that it finds is fixed first: then this step runs no stage and launches nothing. After the fix comes a review of the whole change, and then this step comes again.
 
 1. **The change.**
 
@@ -63,7 +65,8 @@ With one of them, name its step, and stop: that step goes first. Else run `<scri
 4. **The triage.** Read step 3 of `<skill>/steps/review.md`, and do it with these changes:
    - the reports are `review/outside-errors.md` and `review/outside-code-review.md`. The first call is `<scripts>/refs.sh "<workspace>" "<ctx>/review/outside-errors.md" "<ctx>/review/outside-code-review.md"`, with the reports that are there;
    - each finding of the two reports gets one row. Its place starts at the workspace, for example `api/rates.py:8`. Its reviewer is `review-pr errors` or `code-review xhigh`;
-   - a finding that an earlier row settled is carried, with the decision that **Carry** gives it;
+   - a finding that an earlier row settled is carried, with the decision that **Carry** gives it. This round is a later round there;
+   - each kept `high` and `medium` row gets its `run` cell, as **The run** says. The commands do not know the user, so take the run from the callers and from spec.md;
    - a finding that the change did not cause gets the route `defer`, also when the command calls it `pre_existing`;
    - the heading is `## <date> <time> (round <n>, outside)`, with the `<n>` of stage 1;
    - the first line under the heading is `reviewers: review-pr errors <n>, code-review xhigh <n>`, with `not run` in place of a number. Then one line `not run: <command>: <the reason>` for each command that did not run, one line `traces: <the lines of stage 3, or none>`, and `commits: the whole change`;

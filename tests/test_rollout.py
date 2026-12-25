@@ -21,6 +21,7 @@ from helpers import (
     has_line,
     has_not,
     move_base,
+    old_log,
     rollout,
     script,
     start_round,
@@ -185,7 +186,7 @@ def test_a_round_that_does_not_need_the_reviewer_ends_with_no_report(documents_r
 
 def test_a_request_in_a_later_round_of_documents_outlives_a_new_start(documents_reviewed):
     commit(documents_reviewed, "README.md", "more\n", "T-7: more documents")
-    has(start_round(documents_reviewed), "round 2: delta")
+    has(start_round(documents_reviewed), "round 2: full")
 
     has_line(rollout(documents_reviewed, "ask"), ASKED_WHOLE + MISSING)
 
@@ -258,7 +259,7 @@ def test_a_round_names_each_sign(noted):
         out,
         "rollout: due, reads the new commits: background job (jobs/clean.py), external call (jobs/clean.py)",
     )
-    has(out, "round 2: delta")
+    has(out, "round 2: full")
 
 
 def test_a_sign_after_bytes_that_are_not_utf_8_is_due(noted):
@@ -340,8 +341,8 @@ def test_a_merge_that_drops_a_setting_by_hand_is_due(conflict):
 
 @pytest.mark.parametrize(
     ("kind", "name", "earlier_version"),
-    [("auto", "delta", False), ("auto", "delta", True), ("full", "full", False)],
-    ids=["delta", "delta of an earlier version", "full"],
+    [("auto", "full", False), ("auto", "delta", True), ("full", "full", False)],
+    ids=["a later round", "delta of an earlier version", "asked for"],
 )
 def test_a_refresh_keeps_the_kind_of_the_round(noted, kind, name, earlier_version):
     commit(noted, "db/migrations/0002_note.sql", MIGRATION, "T-7: a migration")
@@ -355,6 +356,24 @@ def test_a_refresh_keeps_the_kind_of_the_round(noted, kind, name, earlier_versio
     refresh(noted)
 
     has_line(state(noted), f"round: {name}")
+
+
+@pytest.mark.parametrize("kind_file", [True, False], ids=["0.1.24", "a version with no round.next"])
+def test_a_started_delta_round_of_an_earlier_version_ends_and_brings_a_review(noted, kind_file):
+    commit(noted, "note.go", "// plain\n", "T-7: plain")
+    start_round(noted)
+    if kind_file:
+        (review_of(noted) / "round.next").write_text("delta\n")
+    else:
+        (review_of(noted) / "round.next").unlink()
+    has_line(state(noted), "round: delta")
+
+    finish_round(noted, 2, "delta", report=False)
+
+    out = state(noted)
+    has(out, "review: the last round read only new commits")
+    has_line(out, "next: review")
+    has(start_round(noted), "round 3: full (the last round read only new commits)")
 
 
 def test_the_kind_of_an_earlier_round_does_not_count(noted):
@@ -697,14 +716,14 @@ def test_a_commit_that_only_removes_a_setting_is_named(signs):
     "steps_before",
     [
         [],
-        [("skip", "review", NO_MORE_REVIEW), ("done", "review", "round 7, delta")],
-        [("skip", "review full", "the user: no closing pass")],
+        [f"skip: review — {NO_MORE_REVIEW}", "review: done — round 7, delta"],
+        ["skip: review full — the user: no closing pass"],
     ],
     ids=["no skip", "a review after the skip", "only the closing pass was dropped"],
 )
 def test_a_finish_that_ended_with_a_review_named_no_job(noted, job, steps_before):
-    for words in steps_before:
-        step(noted, *words)
+    for line in steps_before:
+        old_log(ctx_of(noted), line)
     step(noted, "done", "finish", "squashed, a conflict resolved by hand")
     step(noted, "skip", "review", NO_MORE_REVIEW)
 

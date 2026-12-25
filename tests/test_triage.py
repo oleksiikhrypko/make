@@ -1,6 +1,22 @@
+import re
+
 import pytest
 
-from helpers import ctx_of, has, has_line, has_not, history, review, row, script, state, step, write_rounds
+from helpers import (
+    TABLE,
+    append,
+    ctx_of,
+    has,
+    has_line,
+    has_not,
+    history,
+    review,
+    row,
+    script,
+    state,
+    step,
+    write_rounds,
+)
 
 
 IN_WORK = {"round 7, delta": [row(1, decision="fix now", claim="the finding in work")]}
@@ -45,6 +61,35 @@ FARE = {
         ),
     ],
 }
+NORMAL = "normal: a ride at noon"
+RARE = "rare: two rides in one second"
+ONLY_SMALL = "advice: stop: only low findings and missing tests"
+NOTHING_NORMAL = "advice: stop: no finding is high, and no normal run meets a medium one"
+ONLY_OLD = (
+    "advice: stop: this change caused no high finding, and no medium one that a normal run meets; "
+    "not caused by this change: "
+)
+MISSING_TEST = "Test only: the toll at noon"
+EARLIER = {"round 1, full": [row(1, decision="fixed 2026-12-01 aaa1111")]}
+SMALL_ROWS = [
+    row(1, verdict="low"),
+    row(2, verdict="low", route="plan"),
+    row(3, verdict="low", route="intent"),
+    row(4, verdict="low", route="defer"),
+    row(5, verdict="high", fix=MISSING_TEST, run=NORMAL),
+]
+LATE_ROWS = [
+    row(1, verdict="low", claim="a wrong word"),
+    row(2, route="plan", run=NORMAL, claim="the toll is lost"),
+    row(3, fix=MISSING_TEST, run=NORMAL),
+    row(4, verdict="low", fix="Test only: the toll at dawn"),
+    row(5, route="intent", run=RARE, claim="which toll counts"),
+    row(6, route="defer", run=RARE),
+    row(7, verdict="maybe-false (high if true, unverified)", route="defer"),
+    row(8, verdict="false", route="drop"),
+    row(9, verdict="low", route="defer"),
+    row(10, verdict="low", route="intent", claim="which word counts"),
+]
 PUT_OFF = "  put off or left by an answer: ask before a fix closes it"
 
 
@@ -52,7 +97,325 @@ def triage_of(app):
     return ctx_of(app) / "review/triage.md"
 
 
-@pytest.mark.parametrize("kind", ["full", "delta", "outside"])
+def write_later(app, rows, kind="round 2, full"):
+    write_rounds(ctx_of(app), {**EARLIER, kind: rows})
+
+
+def decisions(app, round_, count):
+    """The decision of each row of the round, by its number."""
+    out = review(app, "rows", round_, *range(1, count + 1))
+    return dict(enumerate(re.findall(r"\| decision: (.*)", out), 1))
+
+
+def deferred(app):
+    path = ctx_of(app) / "deferred.md"
+    return path.read_text() if path.exists() else ""
+
+
+def test_rows_shows_the_run_of_a_finding(built):
+    write_rounds(ctx_of(built), {"round 1, full": [row(1, run=NORMAL), row(2, run=""), row(3)]})
+
+    out = review(built, "rows", "r1", "1", "2", "3")
+
+    has_line(out, "  run: normal: a ride at noon")
+    assert out.count("  run:") == 1
+
+
+@pytest.mark.parametrize("kind", ["full", "outside"])
+def test_done_names_a_finding_with_no_run(built, kind):
+    rows = [
+        row(1),
+        row(2, verdict="low"),
+        row(3, verdict="false", route="drop"),
+        row(4, run=RARE),
+        row(5, verdict="high", route="defer", run="at noon"),
+        row(6, verdict="high", run=NORMAL),
+        row(7, verdict="maybe-false (high if true, unverified)", route="defer"),
+        row(8, route="drop"),
+        row(9, run="rare: "),
+        row(10, run="normal:"),
+    ]
+    write_rounds(ctx_of(built), {"round 1, full": [row(11)], f"round 2, {kind}": rows})
+
+    [line] = review(built, "done", *(["outside"] if kind == "outside" else [])).splitlines()
+
+    assert line.startswith("done: ")
+    assert re.findall(r"#\d+", line) == ["#1", "#5", "#9", "#10"]
+
+
+@pytest.mark.parametrize(
+    "rows, line",
+    [
+        ([row(1, run=NORMAL), row(2, verdict="low")], "advice: fix: a normal run meets: r2 #1"),
+        ([row(1, verdict="high", run=RARE)], "advice: fix: high: r2 #1"),
+        (
+            [row(1, verdict="high", run=NORMAL), row(2, run=NORMAL), row(3, route="intent", run=NORMAL)],
+            "advice: fix: high: r2 #1; a normal run meets: r2 #2, r2 #3",
+        ),
+        ([row(1, run=RARE), row(2, verdict="low")], NOTHING_NORMAL),
+        ([row(1)], "advice: fix: a normal run meets: r2 #1"),
+        ([row(1, verdict="low"), row(2, verdict="low", route="defer")], ONLY_SMALL),
+        ([row(1, fix=MISSING_TEST), row(2, verdict="high", fix=MISSING_TEST)], ONLY_SMALL),
+        ([row(1, verdict="maybe-false (high if true, unverified)", route="defer")], NOTHING_NORMAL),
+        ([row(1, verdict="high", route="defer", run=NORMAL)], f"{ONLY_OLD}r2 #1"),
+        ([row(1, route="defer", run=NORMAL), row(2, route="defer")], f"{ONLY_OLD}r2 #1, r2 #2"),
+        ([row(1, route="defer", run=RARE)], f"{ONLY_OLD}r2 #1"),
+        ([row(1, verdict="high", route="defer", run=RARE), row(2, run=RARE)], f"{ONLY_OLD}r2 #1"),
+        (
+            [row(1, verdict="high", route="defer", run=NORMAL), row(2, run=NORMAL), row(3, route="defer", run=RARE)],
+            "advice: fix: a normal run meets: r2 #2; not caused by this change: r2 #1, r2 #3",
+        ),
+        (
+            [row(1, route="defer", run=RARE), row(2, verdict="high", route="plan", run=RARE)],
+            "advice: fix: high: r2 #2; not caused by this change: r2 #1",
+        ),
+        ([], None),
+        ([row(1, decision="fix now"), row(2, verdict="false", route="drop")], None),
+    ],
+    ids=[
+        "medium and normal",
+        "high and rare",
+        "high and medium",
+        "medium and rare",
+        "medium with no mark",
+        "only low",
+        "only tests",
+        "not proven",
+        "old and high",
+        "old, medium and normal",
+        "old, medium and rare",
+        "old and high, new and rare",
+        "old and high, new and normal",
+        "old and rare, new and high",
+        "no finding",
+        "no open finding",
+    ],
+)
+def test_the_advice_of_a_later_round(built, rows, line):
+    write_later(built, rows)
+
+    assert review(built, "advice").splitlines() == ([line] if line else [])
+
+
+@pytest.mark.parametrize(
+    "earlier, kind",
+    [("round 1, full", "round 2, outside"), ("round 1, full", "round 2, delta"), ("round 1", "round 2, full")],
+    ids=["outside", "delta of an earlier version", "after a heading of the older format"],
+)
+def test_the_advice_of_each_kind_of_later_round(built, earlier, kind):
+    write_rounds(ctx_of(built), {earlier: [], kind: [row(1, run=NORMAL)]})
+
+    has_line(review(built, "advice"), "advice: fix: a normal run meets: r2 #1")
+
+
+@pytest.mark.parametrize("kind", ["pr 12", "finish", "proof"])
+def test_a_round_that_is_no_review_has_no_advice(built, kind):
+    write_later(built, [row(1, run=NORMAL)], f"round 2, {kind}")
+
+    assert review(built, "advice") == ""
+
+
+def test_the_first_review_after_a_proof_has_no_advice(built):
+    write_rounds(ctx_of(built), {"round 1, proof": [], "round 2, full": [row(1, run=NORMAL)]})
+
+    assert review(built, "advice") == ""
+
+
+def test_a_decided_round_has_no_advice(built):
+    write_later(built, [row(1, route="intent", run=NORMAL)])
+    path = triage_of(built)
+    path.write_text(path.read_text().replace("(round 2, full)\n", "(round 2, full)\ndecision: stop, 2026-12-02\n"))
+
+    assert review(built, "advice") == ""
+
+
+def test_settle_fix_takes_the_findings_that_a_file_can_settle(built):
+    write_later(built, LATE_ROWS)
+
+    out = review(built, "settle", "fix")
+
+    assert decisions(built, "r2", 10) == {
+        1: "fix now",
+        2: "fix now",
+        3: "fix now",
+        4: "fix now",
+        5: "none yet",
+        6: "none yet",
+        7: "later",
+        8: "none yet",
+        9: "later",
+        10: "none yet",
+    }
+    assert re.findall(r"^to decide: (r\d #\d+)", out, flags=re.MULTILINE) == ["r2 #5", "r2 #6", "r2 #10"]
+    assert re.search(r"\(round 2, full\)\ndecision: fix, \d{4}-\d\d-\d\d\n", triage_of(built).read_text())
+    assert deferred(built) == ""
+
+
+def test_settle_stop_keeps_only_the_missing_tests(built):
+    write_later(built, LATE_ROWS)
+
+    review(built, "settle", "stop")
+
+    assert decisions(built, "r2", 10) == {
+        1: "later",
+        2: "later",
+        3: "fix now",
+        4: "fix now",
+        5: "later",
+        6: "later",
+        7: "later",
+        8: "none yet",
+        9: "later",
+        10: "later",
+    }
+    assert re.search(r"\(round 2, full\)\ndecision: stop, \d{4}-\d\d-\d\d\n", triage_of(built).read_text())
+    lines = deferred(built).splitlines()
+    assert [re.sub(r"^- \d{4}-\d\d-\d\d ", "", line) for line in lines] == [
+        "review: a wrong word — api/rates.py:6 (fare) — x",
+        "review: the toll is lost — api/rates.py:6 (fare) — x",
+        "review: which toll counts — api/rates.py:6 (fare) — x",
+        "review: which word counts — api/rates.py:6 (fare) — x",
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows, added",
+    [([row(1, verdict="low"), row(2, route="defer", run=RARE)], 1), ([row(1, route="defer", run=RARE)], 0)],
+    ids=["a new item", "no new item"],
+)
+def test_settle_stop_keeps_the_earlier_items(built, rows, added):
+    write_later(built, rows)
+    earlier = "- 2026-12-01 review: an old toll — api/tolls.py:3 (fare) — x\n"
+    (ctx_of(built) / "deferred.md").write_text(earlier)
+
+    review(built, "settle", "stop")
+
+    first, *others = deferred(built).splitlines(keepends=True)
+    assert first == earlier
+    assert len(others) == added
+
+
+def test_a_second_settle_replaces_the_decision(built):
+    write_later(built, LATE_ROWS)
+    review(built, "settle", "stop")
+    put_off = deferred(built)
+
+    out = review(built, "settle", "fix")
+
+    text = triage_of(built).read_text()
+    assert re.findall(r"^decision: (\w+)", text, flags=re.MULTILINE) == ["fix"]
+    rows = "r2 #1, r2 #2, r2 #5, r2 #6, r2 #7, r2 #9, r2 #10"
+    stopped = f"an earlier stop put off {rows}: mark each one to fix with review.sh decide"
+    assert out.splitlines() == [f"settle: no finding without a decision, no row changed; {stopped}"]
+    assert deferred(built) == put_off
+
+
+@pytest.mark.parametrize(
+    "rows, first, newer, second",
+    [
+        (LATE_ROWS, "stop", [], "fix"),
+        (LATE_ROWS, "stop", [row(1, decision="later")], "fix"),
+        ([row(1, fix=MISSING_TEST)], "stop", None, "fix"),
+        ([row(1, verdict="low", route="defer")], "fix", None, "fix"),
+        (LATE_ROWS, "stop", None, "stop"),
+    ],
+    ids=[
+        "a newer round with no row",
+        "a newer round that no stop decided",
+        "a stop that put off no row",
+        "fix two times",
+        "stop two times",
+    ],
+)
+def test_a_second_settle_names_no_row(built, rows, first, newer, second):
+    write_later(built, rows)
+    review(built, "settle", first)
+    if newer is not None:
+        append(triage_of(built), f"\n## 2026-12-02 10:00 (round 3, full)\n{TABLE}{''.join(newer)}")
+
+    out = review(built, "settle", second)
+
+    assert out.splitlines() == ["settle: no finding without a decision, no row changed"]
+
+
+def test_a_second_settle_names_only_the_rows_of_the_newest_round(built):
+    write_later(built, LATE_ROWS)
+    review(built, "settle", "stop")
+    append(triage_of(built), f"\n## 2026-12-02 10:00 (round 3, full)\n{TABLE}{row(1)}")
+    review(built, "settle", "stop")
+
+    assert re.findall(r"r\d #\d+", review(built, "settle", "fix")) == ["r3 #1"]
+
+
+def test_settle_leaves_the_first_round(built):
+    write_rounds(ctx_of(built), {"round 1, full": [row(1)], "round 2, full": []})
+
+    out = review(built, "settle", "stop")
+
+    assert out.splitlines() == ["settle: no finding without a decision, no row changed"]
+    assert decisions(built, "r1", 1) == {1: "none yet"}
+    assert re.findall(r"(round \d), full\)\ndecision: ", triage_of(built).read_text()) == ["round 2"]
+
+
+def test_settle_marks_each_round_whose_rows_it_takes(built):
+    rounds = {"round 2, full": [row(1)], "round 3, outside": [row(1)], "round 4, full": []}
+    write_rounds(ctx_of(built), {**EARLIER, **rounds})
+
+    review(built, "settle", "stop")
+
+    marked = re.findall(r"(round \d), \w+\)\ndecision: stop, ", triage_of(built).read_text())
+    assert marked == ["round 2", "round 3", "round 4"]
+
+
+def test_settle_with_no_later_round_changes_nothing(built):
+    write_rounds(ctx_of(built), {"round 1, full": [row(1)]})
+    before = triage_of(built).read_text()
+
+    has_line(review(built, "settle", "fix"), "settle: no review after the first one")
+    assert triage_of(built).read_text() == before
+
+
+def test_settle_with_no_choice_prints_its_usage(built):
+    write_later(built, LATE_ROWS)
+
+    has(review(built, "settle", "later"), "usage: review.sh settle <ctx> <fix|stop>")
+    has_not(triage_of(built).read_text(), "decision: ")
+
+
+@pytest.mark.parametrize("kind", ["round 2, full", "round 2, outside", "round 2, delta"])
+def test_low_puts_off_a_later_round_of_low_rows(built, kind):
+    write_later(built, SMALL_ROWS, kind)
+
+    review(built, "low")
+
+    assert decisions(built, "r2", 5) == {1: "later", 2: "later", 3: "later", 4: "later", 5: "fix now"}
+    log = (ctx_of(built) / "log.md").read_text()
+    assert re.findall(r"note: no question: (.*)", log) == [
+        "r2 #1 low patch: later — only low findings and missing tests",
+        "r2 #2 low plan: later — only low findings and missing tests",
+        "r2 #3 low intent: later — only low findings and missing tests",
+        "r2 #4 low defer: later — only low findings and missing tests",
+        "r2 #5 high patch: fix now — only low findings and missing tests",
+    ]
+
+
+@pytest.mark.parametrize(
+    "serious, line",
+    [
+        (row(2, run=RARE), NOTHING_NORMAL),
+        (row(2, verdict="high", route="defer", run=NORMAL), f"{ONLY_OLD}r2 #2"),
+    ],
+    ids=["medium", "old and high"],
+)
+def test_low_leaves_a_later_round_with_a_serious_row(built, serious, line):
+    write_later(built, [row(1, verdict="low"), serious, row(3, fix=MISSING_TEST)])
+    before = triage_of(built).read_text()
+
+    assert review(built, "low").splitlines() == [line]
+    assert triage_of(built).read_text() == before
+
+
+@pytest.mark.parametrize("kind", ["full", "delta"])
 def test_low_decides_the_low_rows_of_a_review_round_by_their_route(built, kind):
     write_rounds(ctx_of(built), {f"round 1, {kind}": LOW_ROWS})
 
