@@ -129,3 +129,46 @@ else
   mtime() { stat -f %m "$1" 2>/dev/null || echo 0; }
   mdate() { date -r "$(stat -f %m "$1" 2>/dev/null)" '+%F' 2>/dev/null; }
 fi
+
+# for awk: read_line() finds in questions.md what read() of questions.py finds: number is the question of this line, code
+# says if the line is of a code block, and permission[number] if the tab label has this mark. Call it for each line, one
+# time, and set fence = number = "" at the start of a file. It makes a blank of each white space in $0, as one_line() of
+# questions.py does for the mark of a question. The bytes are UTF-8, so awk needs LC_ALL=C
+set_awk='
+  function in_code(  mark) {
+    gsub(/[\v\f\r\034-\037]|\302[\205\240]|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200/, " ")
+    if (match($0, /^[ \t]*(````*|~~~~*)/)) { mark = substr($0, 1, RLENGTH); gsub(/[ \t]/, "", mark) }
+    if (fence == "") { fence = mark; return mark != "" }
+    if (mark != "" && index(mark, fence) == 1 && $0 !~ /[^ \t`~]/) fence = ""
+    return 1
+  }
+  function option_starts() { return !code && number != "" && /^###[ \t]+[A-Z]\.[ \t]+[^ \t]/ }
+  function read_line() {
+    code = in_code()
+    if (code) return
+    if (/^##[ \t]+[0-9]+\.[ \t]+[^ \t]/) { number = $2 + 0; label = ""; in_label = 1; delete permission[number] }
+    else if (in_label && !/^>/) label = label " " $0
+    if (in_label && label ~ /^[ \t]*`[^`]+`[ \t]+`permission`/) permission[number] = 1
+  }
+'
+
+# why python3 cannot start here; nothing when it can. The python3 of macOS opens an install window when there are no
+# developer tools, and xcode-select -p opens none
+no_python() {
+  local path
+  path=$(type -P python3) || { echo "no python3"; return; }
+  case "$OSTYPE $path" in
+  darwin*" /usr/bin/python3") xcode-select -p >/dev/null 2>&1 || echo "no developer tools" ;;
+  esac
+}
+
+# no module of the user's folder, no __pycache__ in the folder of the plugin, and UTF-8 in each locale
+python_flags=(-I -B -X utf8)
+
+# python <module> [<word>...]: runs a module that stands beside this file, or says why not and fails
+python() {
+  local why module=$1; shift
+  why=$(no_python)
+  if [ -n "$why" ]; then echo "$why"; return 1; fi
+  python3 "${python_flags[@]}" "${BASH_SOURCE[0]%/*}/$module" "$@"
+}

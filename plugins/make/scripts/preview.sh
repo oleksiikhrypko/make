@@ -44,11 +44,13 @@ if [ -n "$(value 'auto: on ')" ] && [ -z "$(value 'auto: stop: ')" ]; then
         fi
       done
       echo "review rounds without a question: $(option review_rounds "$ctx")"
-      if [ "$(option decide "$ctx")" = recommendation ]; then
-        echo "the questions of the steps: the main session answers them by recommendation"
-      else
-        echo "the questions of the steps: you answer them"
-      fi
+      who=$(value 'auto: on ')
+      case "$who" in
+        *", decide recommendation"*) who="the main session answers them by recommendation" ;;
+        *", deadline "*) who=${who##*, deadline }; who="you answer them until ${who%)}, then the main session by recommendation" ;;
+        *) who="you answer them" ;;
+      esac
+      echo "the questions of the steps: $who"
       exit 0
       ;;
   esac

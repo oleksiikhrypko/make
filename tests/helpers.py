@@ -1,9 +1,14 @@
 import contextlib
+import hashlib
+import http.client
+import json
 import os
 import re
 import shutil
 import signal
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -15,6 +20,8 @@ IDENTITY = {
     "GIT_COMMITTER_NAME": "t",
     "GIT_COMMITTER_EMAIL": "t@t",
 }
+# a computer whose locale is not UTF-8
+LATIN = {"LC_ALL": "en_US.ISO8859-1"}
 ONE_PHASE = "## Phase 1: R1 x\n\n- [X] T001 [R1] test\n"
 TABLE = """
 | # | file:line (symbol) | reviewer | claim | verdict | route | decision | evidence | fix |
@@ -31,6 +38,98 @@ OPTIONS = {
     "record": "opus medium",
     "review_rounds": "4",
 }
+# a good set of questions, and its parts
+SCHEME = """A reader books a book in the app
+→ The library puts it on the shelf        ← questions 2 and 4
+→ The reader gets a message               ← question 3
+✗ After 72 hours the booking ends         ← question 1
+"""
+QUESTION_1 = """## 1. How do we count three days?
+
+`Days` Now it is 72 hours,
+and a closed day counts too.
+
+### A. Four days in a row
+
+One number changes. A book stays one day longer.
+
+### B. Working days ✔
+
+The reader gets three open days.
+The check must read a calendar.
+
+```text
+Fri → Sat 1 → Mon 2 → Tue 3
+
+Risk: a wrong calendar
+```
+
+> B: the reader gets what the message promises. Easy to change later.
+"""
+QUESTION_2 = """## 2. Which shelf holds the book?
+
+`Shelf` Now each branch chooses.
+
+### A. One shelf for all ✔
+
+The reader knows where to look.
+
+### B. As now
+
+Nothing changes.
+
+> A: a reader asks less. Easy to change later.
+"""
+QUESTION_3 = """## 3. What does the message say?
+
+`Message` Now it says "3 days" (cart.py:12).
+
+### A. The last day ✔
+
+The reader sees "until Tuesday".
+
+### B. The number of days
+
+The text stays as it is.
+
+> A: the last day is clear. Easy to change later.
+"""
+QUESTION_4 = """## 4. Do we send the text to all branches?
+
+`Send` `permission` Now one branch has it.
+
+### A. Yes, all ✔
+
+Each branch gets the text.
+
+### B. No, one
+
+The others wait.
+
+> A: one text for all. A sent text cannot come back.
+"""
+QUESTION_5 = """## 5. What if the shelf is full?
+
+`Full shelf` Now the book goes back.
+
+### A. A second shelf ✔
+
+The book waits.
+
+### B. As now
+
+The reader books again.
+
+> A: no booking is lost. Easy to change later.
+"""
+QUESTIONS = [QUESTION_1, QUESTION_2, QUESTION_3, QUESTION_4, QUESTION_5]
+LAST = "What else should we take into account?"
+# the lines of the VS Code settings that open the pages of make
+BROWSER = "workbench.editor.browser"
+TASK_LINE = f'"**/context/*/questions.html": "{BROWSER}"'
+SHOWN = f'"**/context/show/*/index.html": "{BROWSER}"'
+USER_FOLDER = "Library/Application Support/Code/User" if sys.platform == "darwin" else ".config/Code/User"
+CODE = 'case "$1" in --version) echo 1.151.1 ;; *) echo "$*" >> "${0%/*}/calls" ;; esac'
 
 
 def script(name, *args, cwd=None, env=None, stdin=None, code=0):
@@ -298,3 +397,146 @@ def links_to(folder, *names):
     for name in names:
         (folder / name).symlink_to(shutil.which(name))
     return folder
+
+
+def form(questions, scheme=SCHEME, language="English", last=LAST):
+    """A set of questions. With no scheme, the scheme is not there."""
+    parts = ["# Questions: build 2\n", f"**Page language**: {language}\n"]
+    if scheme:
+        parts.append(f"```text\n{scheme}```\n")
+    parts += questions
+    if last:
+        parts.append(f"## {len(questions) + 1}. {last}\n")
+    return "\n".join(parts)
+
+
+GOOD = form(QUESTIONS)
+# the sets of an earlier version, with no options under a heading
+OLD_FORMS = {
+    "a list": "# Questions: plan\n\n1. Which currency? A or B\n",
+    "headings with no options": "# Questions: plan\n\n## 1. Which currency?\n\nA or B\n",
+}
+
+
+def changed(old, new, text=GOOD):
+    assert text.count(old) == 1, f"{text.count(old)} times in the set: {old}"
+    return text.replace(old, new)
+
+
+def ask(verb, folder, *words, session="s1", env=None, stdin=None, code=0):
+    env = {"CLAUDE_CODE_SESSION_ID": session, **(env or {})}
+    return script("ask.sh", verb, folder, *words, env=env, stdin=stdin, code=code).stdout
+
+
+def mark_of(number):
+    return hashlib.sha256(" ".join(QUESTIONS[number - 1].split()).encode()).hexdigest()[:8]
+
+
+def write_answers(folder, session="s1", **answers):
+    """The saved answers: q1="A" answers question 1 as it stands in the set now. This session gives each permission."""
+    lines = []
+    for name, answer in answers.items():
+        number = int(name.removeprefix("q"))
+        lines.append(f"- {number} ({mark_of(number)}): {answer} — the user\n")
+    (folder / "answers.md").write_text("# Answers\n\n" + "".join(lines))
+    write_mark(folder, "permits", f"{session}\n")
+
+
+STEPS_OF_THE_RUN = ["plan", "build 2", "review", "fix", "outside", "finish", "record"]
+STEPS_BY_HAND = ["start", "spec", "proof", "pr", "pr-check", "comments"]
+
+
+def write_mark(folder, name, text=""):
+    """A file that a script or a hook leaves in asking/ while the set waits."""
+    (folder / "asking").mkdir(exist_ok=True)
+    (folder / "asking" / name).write_text(text)
+
+
+def settings_with(*lines, before='"editor.fontSize": 13,', after='"files.eol": "\\n"'):
+    """The text of a settings file with these lines in its block of viewers."""
+    block = "".join(f"        {line}\n" for line in lines)
+    return f'{{\n    {before}\n    "workbench.editorAssociations": {{\n{block}    }},\n    {after}\n}}\n'
+
+
+def until(check, seconds=10):
+    """What the check returns when it is true, or its last value after these seconds."""
+    end = time.monotonic() + seconds
+    while not (found := check()) and time.monotonic() < end:
+        time.sleep(0.05)
+    return found
+
+
+class Hook:
+    """The wait hook at the end of a turn. Its parent is a shell of its own, in the place of Claude Code."""
+
+    def __init__(self, folder, env):
+        self.folder = folder
+        self.shell = subprocess.Popen(
+            ["/bin/sh", "-c", '"$0" hook wait; exit $?', SCRIPTS / "ask.sh"],
+            env={key: value for key, value in {**os.environ, **env}.items() if value is not None},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+    def side_file(self):
+        """What the hook tells the page now, or None."""
+        path = next(self.folder.glob("*.live.js"), None)
+        if not path:
+            return None
+        start, _, data = path.read_text().partition("(")
+        assert start == "makeLive"
+        return json.loads(data.removesuffix(");\n"))
+
+    def live(self, after=None):
+        """The address of the page's program. after is the address of an earlier program."""
+
+        def waits():
+            found = self.side_file()
+            return found and found["state"] == "waits" and found["address"] != after and found
+
+        found = until(waits)
+        assert found, "no side file"
+        self.address = found["address"]
+        return found
+
+    def request(self, method, verb, body=None, address=None, headers=None):
+        """The status and the JSON of the reply."""
+        place = (address or self.address).removeprefix("http://")
+        host, _, secret = place.partition("/")
+        connection = http.client.HTTPConnection(host, timeout=10)
+        data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
+        connection.request(method, "/".join(["", *filter(None, [secret, verb])]), data, headers or {})
+        reply = connection.getresponse()
+        text = reply.read()
+        connection.close()
+        return reply.status, json.loads(text) if text else None
+
+    def post(self, verb, body, **words):
+        return self.request("POST", verb, body, **words)
+
+    def state(self):
+        status, state = self.request("GET", "state")
+        assert status == 200
+        return state
+
+    def pid(self):
+        """The process of the program itself."""
+        found = until(lambda: subprocess.run(["pgrep", "-P", str(self.shell.pid)], capture_output=True, text=True).stdout)
+        return int(found)
+
+    def runs(self):
+        return self.shell.poll() is None
+
+    def end(self, code, seconds=10):
+        """The message of a hook that ends with this code."""
+        out = self.shell.communicate(timeout=seconds)[0].decode()
+        assert self.shell.returncode == code, f"exit code {self.shell.returncode}, expected {code}:\n{out}"
+        return out
+
+    def stop(self):
+        # the program can outlive its parent, and it holds the output open then
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(self.shell.pid, signal.SIGKILL)
+        self.shell.communicate()

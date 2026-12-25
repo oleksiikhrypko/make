@@ -47,7 +47,7 @@ for t in "$ctx"/description*.md; do
 done
 if [ -f "$ctx/log.md" ]; then
   echo "--- log.md (last lines) ---"
-  grep -E '^- [0-9]' "$ctx/log.md" | grep -v ': started$' | tail -n 12 | cut -c1-300
+  grep -E '^- [0-9]' "$ctx/log.md" | grep -vE ': started(, to ask)?$' | tail -n 12 | cut -c1-300
 fi
 
 test_re='(_test\.|\.test\.|\.spec\.|(^|/)(tests?|__tests__|testdata|spec)/|(^|/)test_[^/]*$|Tests?\.[A-Za-z]+$)'

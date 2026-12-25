@@ -3,7 +3,12 @@ import subprocess
 import pytest
 
 from helpers import (
+    CODE,
     ONE_PHASE,
+    SHOWN,
+    TASK_LINE,
+    USER_FOLDER,
+    Hook,
     Task,
     begin,
     configure,
@@ -11,7 +16,9 @@ from helpers import (
     ctx_of,
     git,
     has,
+    programs,
     script,
+    settings_with,
     start_round,
     worktree_task,
     write_task,
@@ -137,3 +144,38 @@ def reviewed(ready_reviewed, tmp_path):
     (task.app / ".git").write_text(f"gitdir: {links}\n")
     (links / "gitdir").write_text(f"{task.app}/.git\n")
     return task
+
+
+@pytest.fixture
+def code(tmp_path):
+    """A stub of code in the terminal of a VS Code that opens the pages of make. The test names no VS Code itself."""
+    settings = tmp_path / "home" / USER_FOLDER / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(settings_with(f"{TASK_LINE},", SHOWN))
+    env = programs(tmp_path / "stub", code=CODE)
+    calls = tmp_path / "stub/calls"
+    return env, lambda: calls.read_text().splitlines() if calls.exists() else []
+
+
+@pytest.fixture
+def start(tmp_path, code):
+    """Starts the hook of a session. Each hook ends with the test."""
+    hooks = []
+
+    def run(folder, session="s1", **env):
+        base = {
+            "HOME": str(tmp_path / "home"),
+            "CLAUDE_CODE_SESSION_ID": session,
+            "CLAUDE_PROJECT_DIR": str(tmp_path),
+            "CLAUDE_CODE_SESSION_ATTENDED": "1",
+            "CLAUDE_CODE_ENTRYPOINT": "claude-vscode",
+            "VSCODE_PID": None,
+            "TERM_PROGRAM": None,
+            **code[0],
+        }
+        hooks.append(Hook(folder, {**base, **env}))
+        return hooks[-1]
+
+    yield run
+    for hook in hooks:
+        hook.stop()

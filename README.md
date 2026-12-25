@@ -1,6 +1,6 @@
 # make
 
-A plugin for Claude Code with three commands. `/make:show` writes a web page that explains a task's problem and solution, its open questions, or what you ask for. `/make:task` takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description. `/make:review` reviews the PR or MR of another developer with the reviewers of `/make:task` and writes the comments to leave.
+A plugin for Claude Code with three commands. `/make:show` draws a web page that explains a task's problem and solution, its open questions, or what you ask for, and the page can take your answers. `/make:task` takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description. `/make:review` reviews the PR or MR of another developer with the reviewers of `/make:task` and writes the comments to leave.
 
 You type no step name. Each call runs the next step, and you start each step in a session of its own, with the model you want for it. Every step works from files and ends in files, so a step that died goes on in a new session. After spec, auto mode can run plan to record in one session, with a model and an effort for each step.
 
@@ -23,7 +23,18 @@ One option, set with `/plugin configure make@ai`: `worktree_root`, the folder th
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
-It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin needs `python3`.
+It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin, the questions as cards and the pages need `python3` 3.9 or newer. With no `python3`, a step asks its questions in the chat.
+
+A page with questions opens by itself as a tab of VS Code 1.134 or newer. For that, the user settings of VS Code need two lines:
+
+```json
+"workbench.editorAssociations": {
+  "**/context/*/questions.html": "workbench.editor.browser",
+  "**/context/show/*/index.html": "workbench.editor.browser"
+}
+```
+
+When a line is missing, `start` offers one time to add it. It changes nothing else in the file, and a no holds for this computer. Without the lines, or outside VS Code, you get a link to the page. The copy that draws a page needs Claude Code 2.1.302 or newer. In an older version, the session itself draws the page.
 
 ## The flow
 
@@ -39,7 +50,7 @@ It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:
 | `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build | By hand: one question at its start |
 | `record` | The outcome and the PR description, on the final history | — |
 | `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always asks |
-| `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start |
+| `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start; in a later call, the yes to its pushes again |
 | `proof` | Only when you ask, after a build phase: runs the change for real and keeps each run in `proofs/<date_time>/` | One question before a run |
 | `comments` | Fetches the review threads, checks each comment at the code, writes a report with options | — |
 
@@ -49,7 +60,20 @@ What you write after the command is input for the step (`/make:task 1: A, 2: def
 
 `/make:task` with no words shows the state, the next step and whether that step needs your input. It also shows what the step will do, for example the tasks of a build phase or the rows that fix takes. Then it asks: Continue, or Not now. At `finish` and `pr`, when no step is interrupted, it runs the step at once, because the step asks its own question. In auto mode, finish is a step of the run.
 
-A step that waits for you writes its questions to `context/<task>/questions.md`. You can end the session and answer later, for example after `/make:show`: `/make:task 2 later`.
+### When a step asks you
+
+A step that waits for you shows a simple scheme and all its questions in the chat. Each question says what is wrong now, which answers there are, and which one the step recommends. The cards and the page also say what each answer changes and costs. Then a card asks how you want to answer:
+- **Page with an explanation**: an intro, a scheme, one real example and the questions, for a person who does not know the task. It is ready in about five minutes: it opens by itself, or you get a link. You can answer in the chat before that. When each open question asks for a push, a PR, a deletion or an installation, "Explain it in the chat" stands here in place of the page.
+- **Wizard in the chat**: the questions as cards, one after another, for a person who knows the task. On the last card you can still ask for a page: it shows your answers, and you can change them there. When the cards ask only for a push, a PR, a deletion or an installation, "Explain it in the chat" stands there in place of the page.
+- **Other**: your own words, for example `1B, the rest by the recommendation`, `explain the third` or `later`.
+
+One to three short questions come at once as cards. The last item is always "What else should we take into account?", for your comment.
+
+On the page, you choose the answers and press the button. It says what goes: your answers, those by the recommendation, and the comment. The session that asked then goes on by itself. "Not clear?" gives you another explanation on the same page. The page takes answers only from this computer, and only while the session is open, for at most 24 hours after the page opens. Then run `/make:task`: the open page works again, and your choices are still there. The page never asks for a push, a PR, a deletion or an installation: the chat asks for it.
+
+You can end the session and answer later: `/make:task 1A, 2: only in the summer`. No step asks again for an answer that is saved. A yes to a push, a PR, a deletion or an installation is the exception: it counts only in the call in which you give it, because the branch can change before the next one. Before you go back to version 0.1.23 or older of the plugin, answer the questions that wait: these versions do not read the saved answers and the deadline.
+
+In the permission modes `default` and `acceptEdits`, an answer in words can bring a permission prompt for `ask.sh`, because a skill permits its commands only until your next message. The mode `auto` prevents it, and so does an allow rule with the full path, which has the version of the plugin in it: `Bash(<home>/.claude/plugins/cache/ai/make/<version>/scripts/ask.sh *)`.
 
 When a change has a UI and the session has no screenshot tool, `proof` offers to install `playwright` or `chrome-devtools-mcp`.
 
@@ -78,7 +102,12 @@ In auto mode, fix takes the `low` (cosmetic) findings of a review round without 
 
 It asks you about `medium` and `high` findings and about the PR's comments, as before. When a function already has two fixes of such findings, fix itself decides whether to rewrite it. It asks you before a rewrite that changes spec.md or plan.md, or the option that you chose for a comment. The report at the end lists each decision with no question.
 
-The fourth question is "Ask me" (the default) or "By recommendation". With "By recommendation", the session answers the questions of the steps itself, the open findings included. It takes the recommended answer that keeps the decision and the requirements of the spec, and logs each answer with its reason. It still asks you when an answer changes the decision or a requirement of the spec, when it pushes, or when no answer keeps the requirements. record lists these answers too.
+The fourth question is who answers the questions of the steps:
+- **Ask me** (the default): you, as in a step by hand.
+- **Ask me until a time**: you until that time, 08:00 when you name no other. Before it no card comes: you answer with your own words, or on the page. After it, the session answers what is still open, and also the later questions of this run.
+- **By recommendation**: the session, at once, the open findings included.
+
+The session takes the recommended answer when it keeps the decision and the requirements of the spec, else another answer of the list that keeps them. It never takes an answer that no step checked at the code. It logs each answer with its reason. It still asks you when no answer keeps the requirements, and before a push, a PR, a deletion or an installation. The card then offers "Only question 5": you answer that one, and the session answers the others. The report at the end and record list what the session decided, each with a link to the kept questions.
 
 | Set | plan | build | review | fix | record |
 |---|---|---|---|---|---|
@@ -103,7 +132,7 @@ review_rounds: 4
 decide: ask
 ```
 
-The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. After the outside review, the count starts again from zero. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. With a different value, the call stops before the step and names the value.
+The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. After the outside review, the count starts again from zero. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. A line `deadline: 2026-12-25 08:00` is the time of "Ask me until a time". With a different value, the call stops before the step and names the value.
 
 The run stops:
 - after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
@@ -130,17 +159,27 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 | `review/`, `reports/` | Review rounds and their findings; the evidence of test runs and checks; the reports of finish and pr-check |
 | `proofs/` | Each proof run: `summary.md` and `data/`, one folder per run |
 | `record.md`, `description.md` | The outcome; the PR description |
-| `questions.md` | The questions of a step that waits for you |
-| `questions.html` | The open questions of spec as a page, with a reply to copy |
+| `questions.md`, `answers.md` | The questions of the last step that waited for you, and your answers |
+| `questions/` | A copy of each set of questions, `<time>-<step>.md`, the time in UTC |
+| `questions.html`, `explain.html` | The page of the questions, and the explanation that it is made from |
 | `state.md`, `log.md` | The state as a table; one line per step start and end |
 
 `state.md` is for you to read. The plugin computes the state from the other files and git on every call.
 
 ## /make:show
 
-It writes one web page that explains what you pick, visual and interactive where the content allows. With no input it asks what to show and offers what the task's files hold: the problem and its solution once spec has a decision, the problem and its open questions while spec waits for your answers, the plan's own choices, the PR's story from `description.md`, or something else you describe. Or say it after the command: `/make:show the open questions of <task>`.
+It draws one web page that explains what you pick to a person who does not know the system: a short intro, a simple scheme, one real example. There are two kinds:
+- **The page only explains.** It is in `context/show/<name>/index.html`. It opens only with your yes.
+- **The page explains and takes your answer**, when a step or the conversation waits for one. For a step, it is `questions.html` in the task's folder. For a question in a conversation, it is in `context/show/<name>/`. One set of questions has one page.
 
-The page goes to `context/show/<name>/index.html`. `<name>` is the task's id for its problem and solution, otherwise a few words from your request. It asks before it replaces a page. Everything is in that one file, except the libraries a page may load from a CDN when you open it; those parts need the network. It prints the path and opens the page only when you ask. Only the typed command starts it.
+It starts in three ways:
+- You type it: `/make:show how the booking works`, or `/make:show the open questions of <task>`. A session where `/make:task` did not run saves your answers to these questions, and `/make:task` goes on with them. With no input it asks what to show, and offers what the task's files hold.
+- A step starts it when you choose the page.
+- In a conversation, the agent offers a page in one line when you say that something is not clear, ask for detail, or have a hard choice. It draws after your yes. After a no, it does not offer a page again on that topic.
+
+A copy of the agent draws the page. It knows the whole conversation, and the conversation stays small. The copy follows `skills/show/guide.md`, the rules of how to explain. Then a fresh reader, an agent that sees only the page, says what is not clear, and the copy corrects it. A script makes the page from the explanation and the questions, so the questions on the page are the same as in the chat.
+
+A page needs no network. The one exception is a mermaid diagram, which loads its library from a CDN. The command asks before it replaces a page.
 
 ## /make:review
 
@@ -157,12 +196,12 @@ A PR from a fork, and a PR whose target already holds its head, stop with a reas
 
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the twelve agents the steps launch, `scripts/` the shell scripts behind them.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the thirteen agents that the steps and `/make:show` launch, `scripts/` the shell and Python scripts behind them, `hooks/` the hooks that set the title of the session, ask how you want to answer and wait for the page.
 - `tests/`: the pytest tests. They run the scripts against throwaway git projects.
 
 ## Tests
 
-The tests need [uv](https://docs.astral.sh/uv/), git 2.36 or newer, ssh-keygen and jq. The first run downloads pytest.
+The tests need [uv](https://docs.astral.sh/uv/), git 2.36 or newer, ssh-keygen and jq. The tests of the page need Google Chrome or Chromium, and pytest skips them without it. The first run downloads pytest.
 
 - One test, by a part of its name: `uv run pytest tests/test_state.py -k open_phase_1`
 - One topic: `uv run pytest tests/test_state.py`
@@ -193,3 +232,14 @@ The plugin builds on these projects; [plugins/make/NOTICE.md](plugins/make/NOTIC
 | [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | main | MIT | Guidelines 1, 2, 4 and 6 of `apply_coding_rules`. |
 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | commit ebd8654 | MIT, Copyright (c) 2026 DietrichGebert | The never-cut list and four rules of `apply_coding_rules`, and the rules of the simplicity lens of the `diff-reviewer` agent. |
 | The built-in `/code-review` of Claude Code | 2.1.326 | unverified | The `sweep` agent and its focus list, and the language pitfalls, the wrapper check and the wasted work of `edge-case-hunter`, written in our own words: no text copied. |
+
+The guide of `/make:show`, `skills/show/guide.md`, takes ideas from these articles and studies, and copies no text:
+
+| Source | What comes from it |
+|---|---|
+| [Mayer, Research-Based Principles for Designing Multimedia Instruction](https://www.unh.edu/teaching-learning-resource-hub/sites/default/files/media/2023-06/itow-research-based-principles-for-designing-multimedia-instruction-mayer.pdf), 2023 | A picture with words, words before the story, labels at their place, few marks, nothing extra, the tone of a talk, step by step |
+| [Butcher, Learning from Text with Diagrams](https://eric.ed.gov/?id=EJ734393), 2006 (the abstract); [Seven Process Modeling Guidelines](https://www.vdaalst.com/publications/p574.pdf); [C4 model, Notation](https://c4model.com/diagrams/notation) | A simple scheme, and labels that say who does what |
+| [Nicky Case, How I Make an Explorable Explanation](https://blog.ncase.me/how-i-make-an-explorable-explanation/), 2017; [Communicating with Interactive Articles](https://distill.pub/2020/communicating-with-interactive-articles/), 2020 | One real example first; the reader tries an answer |
+| [NN/g, How Users Read on the Web](https://www.nngroup.com/articles/how-users-read-on-the-web/), [Tooltip Guidelines](https://www.nngroup.com/articles/tooltip-guidelines/), [Progressive Disclosure](https://www.nngroup.com/articles/progressive-disclosure/), [Comparison Tables](https://www.nngroup.com/articles/comparison-tables/); [GOV.UK, Use clear language](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/writing-guidelines/clear-language/); [Archie Tse of the New York Times, told by Mario Garcia](https://garciamedia.com/?p=2509) | Text that the eye can go over; the important things with no click; answers side by side |
+| [IPDAS, Criteria for Patient Decision Aids](https://decisionaid.ohri.ca/IPDAS/ipdas_checklist.pdf), 2005; [Cochrane review CD001431](https://decisionaid.ohri.ca/docs/develop/Evidence%20Bulletin-%20Decision%20aids%20August%202024.pdf), 2024; [Amazon, letter to shareholders for 2015](https://www.sec.gov/Archives/edgar/data/1018724/000119312516530910/d168744dex991.htm) | The same rows for each answer, what stays if nothing is done, how easy a later change is |
+| Barbara Minto, [SCQA](https://slidemodel.com/scqa-framework-guide/); AHRQ, [Teach-back](https://www.ahrq.gov/health-literacy/improve/precautions/tool5.html) (both only from search excerpts) | First the usual, then the problem, then the question; explain in another way, do not repeat |

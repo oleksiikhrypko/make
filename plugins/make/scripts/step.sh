@@ -5,8 +5,9 @@
 #   step.sh next <ctx> <step> <reason>      the user's words changed what comes next
 #   step.sh skip <ctx> <step> <reason>      the user dropped a step: review, review full, outside, finish, record, pr, comments
 #   step.sh note <ctx> <text>               anything else worth a line
-#   step.sh asks <ctx> <step>               the step waits for the user's answers in <ctx>/questions.md
+#   step.sh asks <ctx> <step>               the step waits for the user's answers in <ctx>/questions.md; ask.sh keeps the set
 #   step.sh mark <ctx> <repo>...            the change record.md and description.md describe; resolve.sh compares
+#   step.sh deadline <ctx> <HH:MM>          auto mode: the user answers until the next time the clock shows this, then the agent
 #   step.sh state <ctx>                     rewrite state.md only
 # <step> is start, spec, plan, build <N>, review, fix, outside, finish, proof, record, pr, pr-check or comments (next and
 # skip also take "review full").
@@ -14,7 +15,7 @@
 # the user to read, no session reads it and nobody edits it; the state itself is what resolve.sh prints.
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 verb=$1 ctx=${2%/}
 [ -n "$verb" ] && [ -n "$ctx" ] || usage
 case "$ctx" in /*) ;; *) ctx="$PWD/$ctx" ;; esac
@@ -22,7 +23,7 @@ case "$ctx" in /*) ;; *) ctx="$PWD/$ctx" ;; esac
 task=${ctx##*/}
 ws=${ctx%/*}; ws=${ws%/*}
 log="$ctx/log.md"
-stamp=$(date '+%F %H:%M')
+stamp=$(date '+%F %H:%M') code=0
 
 step_ok() { printf '%s' "$1" | grep -qE '^(start|spec|plan|build [0-9]+|review|fix|outside|finish|proof|record|pr|pr-check|comments)$'; }
 oneline() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
@@ -37,17 +38,67 @@ auto_off() {
   sed 's/^auto:.*/auto: false/' "$ctx/options" > "$ctx/options.tmp" && mv -f "$ctx/options.tmp" "$ctx/options"
 }
 
+set_deadline() {
+  local why when
+  [[ "$1" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "step.sh: not a time: ${1:-(none)}; a time is <HH:MM>, 00:00 to 23:59"; return 1; }
+  [ -f "$ctx/options" ] || { echo "step.sh: no options in $ctx"; return 1; }
+  why=$(no_python)
+  [ -z "$why" ] || { echo "step.sh: no deadline: $why"; return 1; }
+  when=$(python3 -I -c '
+import sys
+from datetime import datetime, timedelta
+hour, minute = map(int, sys.argv[1].split(":"))
+now = datetime.now()
+when = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+print((when if when > now else when + timedelta(days=1)).strftime("%Y-%m-%d %H:%M"))' "$1") || return 1
+  { grep -v '^deadline:' "$ctx/options"; echo "deadline: $when"; } > "$ctx/options.tmp" && mv -f "$ctx/options.tmp" "$ctx/options" || return 1
+  echo "deadline: $when"
+}
+
+# the marks of the wait for the user's answers, which ask.sh and the hooks keep
+end_wait() { rm -rf "$ctx/asking"; }
+# a later session starts the step before it takes the answers. So the first start goes on with the stop, and keep holds the
+# used answers while asking/step is there. The next start is a new try, which asks again
+start_step() {
+  local asking="$ctx/asking"
+  if [ "$(cat "$asking/step" 2>/dev/null)" = "$1" ] && [ ! -e "$asking/started" ]; then
+    # permits too: the words of a call can give the permission before the start
+    find "$asking" -type f ! -name step ! -name permits -exec rm -f {} +
+    : > "$asking/started"
+  else end_wait
+  fi
+}
+# from the log, because the marks of a step that started again are gone
+asked_step() { sed -n 's/^- [0-9-]* [0-9:]* asks: //p' "$log" | tail -n 1; }
+# the newest line of a step in the log is the start of this one
+has_started() { grep -vE '^- [0-9-]+ [0-9:]+ (note|next): ' "$log" 2>/dev/null | tail -n 1 | grep -qE " $1: started(, to ask)?\$"; }
+# no step takes the answers to a step that is done or dropped, and a later stop asks again. An answers.md that an agent
+# wrote with no python3 can have no newline at its end
+mark_used() {
+  [ ! -f "$ctx/answers.md" ] || grep -q '^- used:' "$ctx/answers.md" || printf '\n- used: %s\n' "$stamp" >> "$ctx/answers.md"
+}
+
 case "$verb" in
-  started) step_ok "$3" || bad_step "$3"; line "$3" started ;;
+  started) step_ok "$3" || bad_step "$3"; line "$3" started; start_step "$3" ;;
   done)
-    step_ok "$3" || bad_step "$3"; line "$3" "done — $(oneline "${4:-no outcome given}")"
+    step_ok "$3" || bad_step "$3"; line "$3" "done — $(oneline "${4:-no outcome given}")"; end_wait
+    [ "$3" = "$(asked_step)" ] && mark_used
     [ "$3" = record ] && auto_off ;;
   next|skip)
     [ "$3" = "review full" ] || step_ok "$3" || bad_step "$3"
     line "$verb" "$3 — $(oneline "${4:-no reason given}")"
+    [ "$verb ${3% full}" = "skip $(asked_step)" ] && { end_wait; mark_used; }
     [ "$verb $3" = "skip record" ] && auto_off ;;
   note) [ -n "$3" ] || usage; line note "$(oneline "$3")" ;;
-  asks) step_ok "$3" || bad_step "$3"; line asks "$3" ;;
+  asks)
+    step_ok "$3" || bad_step "$3"
+    # the next call shows a set that waits and keeps nothing. So until the set is kept, the log says that the step goes on,
+    # also when keep or the session stops
+    if [ -f "$ctx/questions.md" ]; then
+      has_started "$3" || line "$3" "started, to ask"
+      "$here/ask.sh" keep "$ctx" "$3" || code=1
+    fi
+    [ "$code" = 1 ] || line asks "$3" ;;
   mark)
     shift 2
     [ "$#" -gt 0 ] || usage
@@ -59,6 +110,7 @@ case "$verb" in
       printf '%s %s\n' "$rel" "${id:--}"
     done > "$ctx/reports/record.at"
     cat "$ctx/reports/record.at" ;;
+  deadline) set_deadline "$3" || exit 1 ;;
   state) ;;
   *) usage ;;
 esac
@@ -87,7 +139,7 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
       key = substr(k, 1, i - 1); text = substr(k, i + 2)
       if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|outside|finish|proof|record|pr|pr-check|comments)$/) next
       seen[key] = 1
-      if (text ~ /^started/) { runs[key]++; if (!(key in first)) first[key] = ts; open[key] = 1 }
+      if (text ~ /^started/) { if (text == "started" || !open[key]) runs[key]++; if (!(key in first)) first[key] = ts; open[key] = 1 }
       else {
         r = text; sub(/^done — /, "", r)
         if (!open[key]) runs[key]++
@@ -116,10 +168,10 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
   echo "## Now"
   echo
   echo '```text'
-  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|rollout:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|asks:|redirect:|skip:|NO REPO)'
+  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|rollout:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|asks:|answers:|redirect:|skip:|NO REPO)'
   echo '```'
   echo
   echo "**Next**: ${nxt:-unknown}"
 } > "$ctx/state.md.tmp" && mv -f "$ctx/state.md.tmp" "$ctx/state.md"
 echo "state: $task, next: ${nxt:-unknown}"
-exit 0
+exit "$code"

@@ -1,6 +1,21 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import pytest
 
-from helpers import ctx_of, has, has_line, has_not, reviewed_rounds, state, step, write_options, write_task
+from helpers import (
+    ctx_of,
+    has,
+    has_line,
+    has_not,
+    links_to,
+    reviewed_rounds,
+    script,
+    state,
+    step,
+    write_options,
+    write_task,
+)
 
 STEPS = "plan opus high, build sonnet high, review opus high, fix opus high, record opus medium"
 FOUR_ROUNDS = ("full", "delta", "delta", "delta")
@@ -73,8 +88,31 @@ def test_auto_false_gives_the_state_block_of_a_task_with_no_options(planned):
         ),
         ({"decide": "recommendation"}, f"auto: on ({STEPS}, review rounds 4, decide recommendation)"),
         ({"decide": "ask"}, f"auto: on ({STEPS}, review rounds 4)"),
+        (
+            {"decide": "ask", "deadline": "2099-01-01 08:00"},
+            f"auto: on ({STEPS}, review rounds 4, deadline 2099-01-01 08:00)",
+        ),
+        (
+            {"decide": "ask", "deadline": "2020-01-01 08:00"},
+            f"auto: on ({STEPS}, review rounds 4, decide recommendation, the deadline 2020-01-01 08:00 is over)",
+        ),
+        ({"deadline": "2099-01-01 08:00:30"}, f"auto: on ({STEPS}, review rounds 4, deadline 2099-01-01 08:00:30)"),
+        (
+            {"decide": "recommendation", "deadline": "2099-01-01 08:00"},
+            f"auto: on ({STEPS}, review rounds 4, decide recommendation)",
+        ),
     ],
-    ids=["light set", "each model and effort", "heavy set", "decide recommendation", "decide ask"],
+    ids=[
+        "light set",
+        "each model and effort",
+        "heavy set",
+        "decide recommendation",
+        "decide ask",
+        "a deadline ahead",
+        "a deadline that is over",
+        "a deadline with seconds",
+        "decide recommendation and a deadline",
+    ],
 )
 def test_the_auto_line_shows_the_valid_options(planned, values, line):
     write_options(planned, **values)
@@ -86,6 +124,26 @@ def test_the_auto_line_shows_the_valid_options(planned, values, line):
     has_not(out, "auto: stop:")
 
 
+@pytest.mark.parametrize("zone", ["Asia/Tokyo", "America/Los_Angeles"])
+@pytest.mark.parametrize(
+    "minutes, flag",
+    [
+        (-30, "decide recommendation, the deadline {deadline} is over"),
+        (0, "decide recommendation, the deadline {deadline} is over"),
+        (30, "deadline {deadline}"),
+    ],
+    ids=["over", "this minute", "ahead"],
+)
+def test_a_deadline_of_today_is_over_by_the_clock_of_the_user(planned, zone, minutes, flag):
+    """The session wakes in the minute of the deadline, and the State block must say the same."""
+    deadline = f"{datetime.now(ZoneInfo(zone)) + timedelta(minutes=minutes):%Y-%m-%d %H:%M}"
+    write_options(planned, deadline=deadline)
+
+    out = state(planned, env={"TZ": zone})
+
+    has_line(out, f"auto: on ({STEPS}, review rounds 4, {flag.format(deadline=deadline)})")
+
+
 @pytest.mark.parametrize(
     "values, stop",
     [
@@ -93,13 +151,63 @@ def test_the_auto_line_shows_the_valid_options(planned, values, line):
         ({"build": "sonnet huge"}, "auto: stop: options has a bad value: build effort huge"),
         ({"fix": None}, "auto: stop: options has a bad value: fix model none"),
         ({"decide": "maybe"}, "auto: stop: options has a bad value: decide maybe"),
+        ({"deadline": "25:00"}, "auto: stop: options has a bad value: deadline 25:00"),
+        ({"deadline": "2026-13-01 08:00"}, "auto: stop: options has a bad value: deadline 2026-13-01 08:00"),
+        ({"deadline": "08:00"}, "auto: stop: options has a bad value: deadline 08:00"),
     ],
-    ids=["model", "effort", "missing step", "decide"],
+    ids=["model", "effort", "missing step", "decide", "deadline hour", "deadline month", "deadline with no date"],
 )
 def test_a_bad_value_stops_auto_mode(planned, values, stop):
     write_options(planned, **values)
 
     has(state(planned), stop)
+
+
+@pytest.mark.parametrize("ahead", [timedelta(minutes=-1), timedelta(hours=2)], ids=["a minute ago", "in two hours"])
+def test_the_deadline_is_the_next_time_of_the_clock(planned, ahead):
+    write_options(planned, deadline="2020-01-01 08:00")
+    before = options_of(planned)
+    clock = f"{datetime.now() + ahead:%H:%M}"
+
+    now = datetime.now()
+    step(planned, "deadline", clock)
+
+    [deadline] = [line for line in options_of(planned).splitlines() if line.startswith("deadline: ")]
+    when = datetime.strptime(deadline, "deadline: %Y-%m-%d %H:%M")
+    assert f"{when:%H:%M}" == clock
+    assert now < when <= now + timedelta(days=1, minutes=1)
+    assert options_of(planned) == before.replace("deadline: 2020-01-01 08:00", deadline)
+
+
+def no_python(folder):
+    return {"PATH": str(links_to(folder / "bin", "bash", "dirname", "date", "sed", "head", "cat"))}
+
+
+@pytest.mark.parametrize(
+    "clock, env, problem",
+    [
+        ("25:00", None, "not a time: 25:00"),
+        ("8", None, "not a time: 8"),
+        ("08:00", no_python, "no python3"),
+    ],
+    ids=["25:00", "8", "no python3"],
+)
+def test_a_deadline_that_step_cannot_set_changes_nothing(planned, clock, env, problem):
+    write_options(planned, deadline="2099-01-01 08:00")
+    before = options_of(planned)
+
+    out = script("step.sh", "deadline", ctx_of(planned), clock, env=env and env(planned), code=1).stdout
+
+    has(out, problem)
+    assert options_of(planned) == before
+
+
+def test_a_deadline_with_no_options_makes_no_file(planned):
+    before = sorted(ctx_of(planned).iterdir())
+
+    has(step(planned, "deadline", "08:00", code=1), f"no options in {ctx_of(planned)}")
+
+    assert sorted(ctx_of(planned).iterdir()) == before
 
 
 @pytest.mark.parametrize(

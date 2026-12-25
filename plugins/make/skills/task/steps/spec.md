@@ -100,26 +100,21 @@ From stage 3 on the note of the call is the user's answers. A session that start
 
    The Overview is for a reader who has not read the rest: plain words, nothing the sections below do not say.
 
-   **The questions page.** Write `<ctx>/questions.html` when at least one question is open. Print its absolute path as a link, and open nothing. With no open question, write no page. The user answers from the page:
-   - Follow the bullets "Explain, do not copy", "Form", "One file" and "Claims" of `<show>`. Write the page in the page language of task.md, and set `<html lang>` to it.
-   - Show the problem and the options of spec.md. Then show one card per question, with its answers as radio choices and the default checked. Each answer says what it changes in the solution. An "Other" choice opens a text field.
-   - At the end, show a reply text with a copy button. The reply has one line per question: its number and the full text of the chosen answer, or `Other: <the text>`. The page says to paste the reply after `/make:task`.
-   - Mark a chosen default `(default)`. With only the defaults chosen, the reply names each default and marks it `(default)`.
+   No question changes the option (one option fits the facts, and every assumption it makes is backed): say so and go straight on to stage 4 in this call.
 
-   No question changes the option (one option fits the facts, and every assumption it makes is backed): say so and go straight on to stage 4 in this call. Otherwise the outcome is `options <letters>, <n> questions, waiting for answers` (rule 3), and the report, in at most 25 lines:
-   - what the user sees, and why, with the root cause or the change site as file:line;
-   - the options, one line each: what changes, what it assumes;
-   - the questions that change the option, as the choices written above, each with its default;
-   - which option you would take on the defaults and why, in two lines; what stays `unverified` under it;
-   - the link to `<ctx>/questions.html`;
-   - that spec.md's markdown preview (⇧⌘V) shows the Before diagram.
+   **The questions to the user.** Otherwise this stage ends as a step that waits (rule 16): `step.sh asks`, and no `step.sh done`. The set in `<ctx>/questions.md` has each question of Open questions, with the same numbers. The answers of a question are its options, and the default is the recommended one. Each answer says what it changes in the solution for the user of the product.
 
-   Then `Next: answer here, or in a new session: /make:task <answers>`; stop. The decision is not written before the user answers.
-4. **Decision**, once the user has answered: the note of this call, or their reply in this session; `defaults` takes every default. With no answer, show the questions again; stop. A note that changes an answer or picks another option after the stage is closed (even after the check): do this stage again with it, then stage 5. A question of stage 4 or 5 that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
-   - Match each numbered answer of the reply to an option of its question. An `Other: <the text>` line matches the "Other" choice, and its text is the answer. Ask again for an answer that matches no option, as a question of this stage.
-   - Write each answer into Open questions: `Decided on <date> by the user: <answer>`. An answer that contradicts a fact: quote the fact with its path:line and ask before going on. An answer that needs a fact facts.md lacks: stage 3's rule for a missing fact. An answer that names an option the table lacks: add its row, with what it assumes.
+   The report stands before the text of the set, in at most ten lines:
+   - the change site or the root cause as file:line, and what stays `unverified`;
+   - which option you would take on the defaults and why, in two lines;
+   - that spec.md's markdown preview (⇧⌘V) shows the Before diagram and the options.
+
+   The decision is not written before the user answers.
+4. **Decision**, once the user has answered: the answers of `<ctx>/answers.md`, the note of this call, or their reply in this session; `defaults` takes every default. While a question has no answer, ask it as `<ask>` says; stop. With `**Status**: options` and no set of this step in `<ctx>/questions.md`, the file is from an earlier version: write the set from Open questions first. A note that changes an answer or picks another option after the stage is closed (even after the check): do this stage again with it, then stage 5. A question of stage 4 or 5 that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
+   - Match each numbered answer to an option of its question. The user's own words under a number are the answer to that question, also when they match no option. Ask again only when you cannot tell what they decide. The comment is no answer to a question: `<ask>` says what to do with it (After the answers).
+   - Write each answer into Open questions: `Decided on <date> by the user: <answer>`. Then run `<scripts>/ask.sh used "<ctx>"`. The lines that it prints also start the message of a turn that ends while the agent of stage 5 works. An answer that contradicts a fact: quote the fact with its path:line and ask before going on. An answer that needs a fact facts.md lacks: stage 3's rule for a missing fact. An answer that names an option the table lacks: add its row, with what it assumes.
    - Finish spec.md with Edit on its lines, not a rewrite: the ✔ in the Options table, the Overview's What we change and Still open, the After diagram, Decision, Requirements, Risks, Tests to write first. Set `**Status**: decided, not checked`.
-   - Requirements say what, never how: no file, function or type names (those are the plan's). Nothing in them goes past the task, the user's answers and the Decision; the task's explicit names, values and formats are binding and stand in them as written.
+   - Requirements say what, never how: no file, function or type names (those are the plan's). Nothing in them goes past the task, the user's answers, the user's comment and the Decision; the task's explicit names, values and formats are binding and stand in them as written.
    - The State block has a `has:` line for plan.md and this stage changed the decision, a requirement or a test: `<scripts>/step.sh next "<ctx>" plan "redo: spec.md changed on <date>: <what, in a few words>"`. The plan step then reworks plan.md and tasks.md.
 5. **Check.** Launch one `make:spec-check` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
 
@@ -130,4 +125,4 @@ From stage 3 on the note of the call is the user's answers. A session that start
 
    When stage 5 asked no question, make no offer of auto mode. End as rule 3 says, with the last line `Next: in a new session (or after /clear), /make:task`. Above it, say that the next call asks: auto mode or by hand, the set and the round limit.
 
-   When stage 5 asked a question, wait for the answer as a step that waits (rule 16). End with `Next: answer here, or in a new session: /make:task <answers>`. Do not run `step.sh done`: the answer can change the decision. An answer that changes the decision does stage 4 again, then stage 5. An answer that keeps the decision goes into Open questions, and stage 6 ends as the paragraph "When stage 5 asked no question" says. Before that end, set `**Status**: checked <date>`, and do not run the check again.
+   When stage 5 asked a question, wait for the answer as a step that waits (rule 16). Do not run `step.sh done`: the answer can change the decision. An answer that changes the decision does stage 4 again, then stage 5. An answer that keeps the decision goes into Open questions, and stage 6 ends as the paragraph "When stage 5 asked no question" says. Before that end, set `**Status**: checked <date>`, and do not run the check again.
