@@ -4,16 +4,21 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from helpers import (
+    append,
+    commit,
     ctx_of,
     has,
     has_line,
     has_not,
     links_to,
+    review,
     reviewed_rounds,
+    row,
     script,
     state,
     step,
     write_options,
+    write_rounds,
     write_task,
 )
 
@@ -313,7 +318,7 @@ def test_auto_mode_does_not_ask_below_the_limit(built, limit, rounds):
 
     out = state(built)
 
-    has_line(out, "next: review full")
+    has_line(out, "next: review")
     has_line(out, f"auto: on ({STEPS}, review rounds {limit})")
     has_not(out, "auto: stop:")
     has_not(out, "auto: ask:")
@@ -334,8 +339,102 @@ def test_auto_mode_asks_from_the_limit_on(built, limit, rounds, ask):
 
     out = state(built)
 
-    has_line(out, "next: review full")
+    has_line(out, "next: review")
     has(out, ask)
+
+
+NORMAL = row(1, run="normal: a ride at noon")
+RARE = row(1, run="rare: a ride of zero km")
+OLD = row(1, verdict="high", route="defer", run="normal: a ride at noon")
+BEFORE_THE_FIXES = "ask the user before the fixes: fix and one more round, or stop"
+
+
+@pytest.mark.parametrize("decide", ["ask", "recommendation"])
+@pytest.mark.parametrize(
+    "limit, rounds, ran",
+    [
+        ("2", {"round 1, full": [], "round 2, full": [NORMAL]}, "2 review rounds ran, and auto mode runs 2"),
+        (
+            "0",
+            {"round 1, full": [], "round 2, outside": [NORMAL]},
+            "0 review rounds ran after the outside review, and auto mode runs 0",
+        ),
+    ],
+    ids=["review", "outside"],
+)
+def test_auto_mode_asks_before_the_fixes_at_the_limit(built, limit, rounds, ran, decide):
+    write_rounds(ctx_of(built), rounds)
+    write_options(built, review_rounds=limit, decide=decide)
+
+    out = state(built)
+
+    has_line(out, "next: fix")
+    has_line(out, f"auto: ask: {ran} without a question; {BEFORE_THE_FIXES}")
+    has_line(out, f"  {list(rounds)[1]}: high 0, medium 1, low 0")
+
+
+@pytest.mark.parametrize(
+    "limit, rounds, decision",
+    [
+        ("2", {"round 1, full": [], "round 2, full": [RARE]}, None),
+        ("2", {"round 1, full": [], "round 2, full": [OLD]}, None),
+        ("3", {"round 1, full": [], "round 2, full": [NORMAL]}, None),
+        ("2", {"round 1, full": [], "round 2, full": [NORMAL]}, "fix"),
+        ("1", {"round 1, full": [NORMAL]}, None),
+    ],
+    ids=["the advice is stop", "an old defect", "below the limit", "decided", "the first review"],
+)
+def test_auto_mode_does_not_ask_before_the_fixes(built, limit, rounds, decision):
+    write_rounds(ctx_of(built), rounds)
+    write_options(built, review_rounds=limit)
+    if decision:
+        review(built, "settle", decision)
+
+    out = state(built)
+
+    has_line(out, "next: fix")
+    has_not(out, "auto: ask:")
+
+
+@pytest.mark.parametrize(
+    "limit, kind, decision, asks",
+    [
+        ("2", "full", "fix", False),
+        ("0", "full", "fix", False),
+        ("0", "outside", "fix", False),
+        ("2", "full", "stop", True),
+    ],
+)
+def test_a_decision_to_fix_needs_no_second_question(reviewed, limit, kind, decision, asks):
+    app = reviewed.workspace
+    write_rounds(reviewed.ctx, {"round 1, full": [], f"round 2, {kind}": [NORMAL]})
+    write_options(app, review_rounds=limit)
+    review(app, "settle", decision)
+    review(app, "decide", "fixed 2026-12-02 abc1234", "r2", "1")
+    commit(reviewed.app, "calc.go", "// fixed\n", "T-7: wip fix r2 #1")
+
+    out = state(app)
+
+    has_line(out, "next: review")
+    if asks:
+        has(out, "auto: ask: 2 review rounds ran, and auto mode runs 2 without a question; ask the user before one more")
+    else:
+        has_not(out, "auto: ask:")
+
+
+def test_a_decision_to_fix_covers_one_round(reviewed):
+    app = reviewed.workspace
+    write_rounds(reviewed.ctx, {"round 1, full": [], "round 2, full": [NORMAL]})
+    review(app, "settle", "fix")
+    review(app, "decide", "fixed 2026-12-02 abc1234", "r2", "1")
+    append(reviewed.ctx / "review/triage.md", "\n## 2026-12-02 10:00 (round 3, full)\n")
+    write_options(app, review_rounds="2")
+    commit(reviewed.app, "calc.go", "// fixed\n", "T-7: a conflict in finish")
+
+    out = state(app)
+
+    has_line(out, "next: review")
+    has(out, "auto: ask: 3 review rounds ran, and auto mode runs 2 without a question; ask the user before one more")
 
 
 def test_the_question_lists_the_review_rounds_and_not_the_comments(built):
@@ -422,7 +521,7 @@ def test_auto_false_does_not_ask_at_the_limit(built, limit):
 
     out = state(built)
 
-    has_line(out, "next: review full")
+    has_line(out, "next: review")
     has_no_auto_line(out)
 
 

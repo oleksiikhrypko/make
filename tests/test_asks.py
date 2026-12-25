@@ -22,6 +22,7 @@ from helpers import (
     has_not,
     has_row,
     links_to,
+    old_log,
     preview,
     programs,
     reviewed_rounds,
@@ -139,21 +140,23 @@ def test_the_words_of_the_user_win_over_the_wait(recorded):
 
 
 @pytest.mark.parametrize(
-    "waiting, words",
-    [
-        ("record", ("started", "record")),
-        ("record", ("done", "record", "recorded")),
-        ("record", ("started", "fix")),
-        ("record", ("skip", "record", "the user: no record")),
-        ("review", ("skip", "review full", "the user: no closing pass")),
-    ],
-    ids=["started", "done", "started of another step", "skip", "skip of review full"],
+    "words",
+    [("started", "record"), ("done", "record", "recorded"), ("started", "fix"), ("skip", "record", "the user: no record")],
+    ids=["started", "done", "started of another step", "skip"],
 )
-def test_an_answer_or_a_skip_clears_the_wait(recorded, waiting, words):
-    step(recorded, "asks", waiting)
-    has(state(recorded), f"asks: {waiting} waits for the user's answers")
+def test_an_answer_or_a_skip_clears_the_wait(recorded, words):
+    step(recorded, "asks", "record")
+    has(state(recorded), "asks: record waits for the user's answers")
 
     step(recorded, *words)
+
+    has_not(state(recorded), "waits for the user's answers")
+
+
+def test_an_old_skip_of_the_closing_pass_clears_the_wait_of_review(recorded):
+    step(recorded, "asks", "review")
+
+    old_log(ctx_of(recorded), "skip: review full — the user: no closing pass")
 
     has_not(state(recorded), "waits for the user's answers")
 
@@ -366,7 +369,7 @@ def test_the_heading_of_a_failed_check_is_no_review_round(built, kind):
     write_failed_check(built, kind)
     script("review.sh", "decide", ctx_of(built), "leave", "r3", "1")
 
-    has_line(state(built), "next: review full")
+    has_line(state(built), "next: review")
 
 
 # the set of a step that waits: questions.md, its copies in questions/, its answers and its marks in asking/
@@ -811,7 +814,7 @@ def test_a_second_try_to_ask_writes_no_second_start(built):
         ([("started", "pr"), ("asks", "pr"), ("asks", "pr")], 1),
         ([("started", "pr"), ("skip", "comments", "no"), ("asks", "pr")], 1),
         ([("asks", "pr")], 1),
-        ([("started", "pr"), ("done", "pr", "not created"), ("asks", "pr")], 2),
+        ([("started", "pr"), ("done", "pr", "not created"), ("asks", "pr")], 1),
         ([("started", "pr"), ("started", "pr")], 2),
     ],
     ids=["two sets", "another step dropped", "with no start", "after its end", "it died"],
@@ -1134,15 +1137,14 @@ STARTS = {
 
 
 @pytest.mark.parametrize("starts", STARTS.values(), ids=STARTS)
-@pytest.mark.parametrize("waiting, dropped", [("record", "record"), ("review", "review full")])
-def test_the_state_names_no_saved_answers_of_a_dropped_step(recorded, waiting, dropped, starts):
+def test_the_state_names_no_saved_answers_of_a_dropped_step(recorded, starts):
     write_set(recorded, *NOW)
-    asks(recorded, waiting)
+    asks(recorded, "record")
     answer(recorded, "1: A")
     for name in starts:
-        step(recorded, "started", waiting if name == "it" else name)
+        step(recorded, "started", "record" if name == "it" else name)
 
-    step(recorded, "skip", dropped, "the user: drop it")
+    step(recorded, "skip", "record", "the user: drop it")
 
     has_not(state(recorded), "\nanswers:")
 
@@ -1254,22 +1256,21 @@ STAY = {"step", "session", "permits", *OF_THE_PAGE}
 
 
 @pytest.mark.parametrize(
-    "waiting, words, left",
+    "words, left",
     [
-        ("record", ("started", "record"), {"step", "started", "permits"}),
-        ("record", ("done", "record", "recorded"), set()),
-        ("record", ("started", "fix"), set()),
-        ("record", ("skip", "record", "the user: no record"), set()),
-        ("review", ("skip", "review full", "the user: no closing pass"), set()),
-        ("record", ("skip", "review", "the user: no more review"), STAY),
-        ("record", ("next", "plan", "the user: plan again"), STAY),
-        ("record", ("note", "a note"), STAY),
+        (("started", "record"), {"step", "started", "permits"}),
+        (("done", "record", "recorded"), set()),
+        (("started", "fix"), set()),
+        (("skip", "record", "the user: no record"), set()),
+        (("skip", "review", "the user: no more review"), STAY),
+        (("next", "plan", "the user: plan again"), STAY),
+        (("note", "a note"), STAY),
     ],
-    ids=["started", "done", "started of another step", "skip", "skip of review full", "another skip", "next", "note"],
+    ids=["started", "done", "started of another step", "skip", "another skip", "next", "note"],
 )
-def test_the_end_of_a_wait_removes_its_marks(recorded, waiting, words, left):
+def test_the_end_of_a_wait_removes_its_marks(recorded, words, left):
     write_set(recorded, *NOW)
-    asks(recorded, waiting)
+    asks(recorded, "record")
     for name in ["permits", *OF_THE_PAGE]:
         write_mark(ctx_of(recorded), name)
     assert (ctx_of(recorded) / "asking/session").exists()

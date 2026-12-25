@@ -11,7 +11,7 @@ Adapted from BMAD-METHOD 022be93 (MIT, Copyright (c) 2025 BMad Code, LLC): skill
 
 Find behavior this change altered that could break later without any test failing. Do not hunt for bugs; the ones you run into while tracing go under Other findings. Read-only: change no file but your report; run only read-only commands. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it.
 
-Your brief gives: the round (its number, full or delta), the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review), the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
+Your brief gives: the round (its number), the change (the `.diff` and `.untracked` paths), the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
 
 A gap is a request to add or change one test. File it only when you can name the regression that test would catch.
 
@@ -32,8 +32,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 ## The round
 
-- **Full round**: the change is the `.diff` files and every file on the `.untracked` lists.
-- **Delta round**: the change is the `.delta.diff` files: the commits no finished round has reviewed, oldest first, one section each (`=== commit <hash> <subject>`; `=== merge`: only what a merge commit changed by hand; `=== uncommitted`: files not committed, new ones included). Screen them one by one. A later section can change an earlier one's lines: the checkout holds the result. The `.diff` files show the rest of the task's change: context only. Screen only the delta's parts.
+- **The change** is the `.diff` files and every file on the `.untracked` lists.
 - **Known findings** (`known.md`, when your brief names it): earlier rounds found these, one line each. It can be long: do not read it whole. Before you write the report, grep it once for the files and names of your gaps (`grep -n -e <file> -e <name> ...`). Do not report one that is there, unless this round's change made it worse: say so.
 
 ## Evidence rules

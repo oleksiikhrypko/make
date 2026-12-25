@@ -23,7 +23,7 @@ One option, set with `/plugin configure make@ai`: `worktree_root`, the folder th
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
-It needs `git` and `bash`. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin, the questions as cards and the pages need `python3` 3.9 or newer. With no `python3`, a step asks its questions in the chat.
+It needs `bash` and `git` 2.38 or newer. With an older `git`, each rebase or merge that takes in a new base in finish brings one more review of the whole change. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin, the questions as cards and the pages need `python3` 3.9 or newer. With no `python3`, a step asks its questions in the chat.
 
 A page with questions opens by itself as a tab of VS Code 1.134 or newer. For that, the user settings of VS Code need two lines:
 
@@ -44,17 +44,25 @@ When a line is missing, `start` offers one time to add it. It changes nothing el
 | `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |
 | `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | The first call after spec: auto mode or by hand, the set, the review round limit and who answers the questions of the steps |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
-| `review` | Fetches the base branch; reviewers find and judge; no code changes | — |
-| `fix` | Your decision; then all `low` findings of the review in one session, or one other finding, and last all findings that need only a test in one session; for each: a failing test, the fix, a commit; in this last session: the test, a mutation that it fails for, a commit | Your decision |
-| `outside` | One time, after the last clean review round: two commands of other plugins look for silent failures and bugs in the finished change; each finding is checked at the code and goes to `fix` | — |
-| `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build | By hand: one question at its start |
+| `review` | Fetches the base branch; reviewers read the whole change in each round, find and judge; no code changes | — |
+| `fix` | Your decision, after a later review and after `outside` one for the whole round; then all `low` findings and all simple `high` and `medium` ones in one session, or one other finding, for example one that changes the plan, and last all findings that need only a test in one session; for each: a failing test, the fix, a commit; in this last session: the test, a mutation that it fails for, a commit. After the fixes of the first review, one time: 3 to 5 steps to try by hand | Your decision; the result of the steps |
+| `outside` | One time, after the last review round: two commands of other plugins look for silent failures and bugs in the finished change; each finding is checked at the code and goes to `fix` | The result of the steps to try by hand, when no earlier step offered them |
+| `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build. The squash brings no new review; a conflict in a file that is not a test brings one | By hand: one question at its start |
 | `record` | The outcome and the PR description, on the final history | — |
 | `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always asks |
 | `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start; in a later call, the yes to its pushes again |
 | `proof` | Only when you ask, after a build phase: runs the change for real and keeps each run in `proofs/<date_time>/` | One question before a run |
 | `comments` | Fetches the review threads, checks each comment at the code, writes a report with options | — |
 
-`review` and `fix` alternate while findings are open or commits are not reviewed.
+`review` and `fix` alternate while findings are open or commits are not reviewed. Each review reads the whole change, and each change of the code brings a review, also a small one. The reviews end when no code changed after the last one.
+
+The findings of the first review are all fixed, except those that you put off. After each later review and after `outside`, one decision covers the whole round, before any code changes:
+- **Fix**: all findings of the round are fixed, and then one more review reads the whole change.
+- **Stop**: only the missing tests are written, with no new review. Each other finding goes to `deferred.md`, and the report names it. `/make:task r3 #2` still fixes one of them.
+
+The step gives an advice. It is "fix" when a finding is `high`, or when a normal run of the user meets a `medium` one. Each such finding says in words which run meets it, or which rare case does. Else the advice is "stop". A defect that your change did not cause does not bring "fix", also when it is `high`. The advice and the question name each such `high` or `medium` one, and you can still choose to fix it.
+
+When a person sees the change, for example on a screen or in the output of a command, `spec` writes so into spec.md. After the findings of the first review are fixed, make then prepares an example and gives you 3 to 5 steps to try by hand: what to do, and what must come. When a step shows something else, write what you saw: it is fixed before the next review. The offer comes one time. When the first review leaves nothing to fix, the offer comes at the start of the next review or of `outside`. When the session answers the questions in auto mode, the run does not wait, and its report has the steps.
 
 What you write after the command is input for the step (`/make:task 1: A, 2: defaults`) or a change of course (`/make:task skip the review`, `/make:task the decision changes to B`).
 
@@ -79,7 +87,7 @@ When a change has a UI and the session has no screenshot tool, `proof` offers to
 
 ## The outside review
 
-After the last clean review round and before `finish`, the `outside` step runs one time for a task. It runs two commands of other plugins at the same time:
+After the last review round and before `finish`, the `outside` step runs one time for a task. It runs two commands of other plugins at the same time:
 - `/pr-review-toolkit:review-pr errors` looks for silent failures;
 - the built-in `/code-review xhigh` looks for bugs.
 
@@ -95,10 +103,12 @@ Use the permission mode `auto` for this step. In `default` and `acceptEdits`, th
 
 When spec ends, it sends you to a new session, so that the run does not start in the context that spec filled. There, the first `/make:task` asks: auto mode or by hand, the set of values, the review round limit, and who answers the questions of the steps. On auto mode, that session runs plan, build, review, fix, outside, finish and record. On by hand, it runs plan. Each step runs as a subagent with its own model and effort. outside runs on the values of review. finish runs on the values of record. The session stops only when a step needs you: a question, a decision, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
 
-In auto mode, fix takes the `low` (cosmetic) findings of a review round without a question, and those of the outside review:
+In auto mode, fix takes the `low` (cosmetic) findings of the first review without a question:
 - it fixes the `patch` and `plan` findings;
 - it sets the `defer` findings to later;
 - it decides the `intent` findings itself.
+
+When a later review or the outside review has only `low` findings and missing tests, the run stops the reviews with no question: it writes the tests, puts the findings off and logs each one. Else it asks for the decision, fix or stop.
 
 It asks you about `medium` and `high` findings and about the PR's comments, as before. When a function already has two fixes of such findings, fix itself decides whether to rewrite it. It asks you before a rewrite that changes spec.md or plan.md, or the option that you chose for a comment. The report at the end lists each decision with no question.
 
@@ -107,7 +117,7 @@ The fourth question is who answers the questions of the steps:
 - **Ask me until a time**: you until that time, 08:00 when you name no other. Before it no card comes: you answer with your own words, or on the page. After it, the session answers what is still open, and also the later questions of this run.
 - **By recommendation**: the session, at once, the open findings included.
 
-The session takes the recommended answer when it keeps the decision and the requirements of the spec, else another answer of the list that keeps them. It never takes an answer that no step checked at the code. It logs each answer with its reason. It still asks you when no answer keeps the requirements, and before a push, a PR, a deletion or an installation. The card then offers "Only question 5": you answer that one, and the session answers the others. The report at the end and record list what the session decided, each with a link to the kept questions.
+The session takes the recommended answer when it keeps the decision and the requirements of the spec, else another answer of the list that keeps them. It never takes an answer that no step checked at the code. It logs each answer with its reason. It still asks you when no answer keeps the requirements, and before a push, a PR, a deletion or an installation. The card then offers "Only question 5": you answer that one, and the session answers the others. At the review round limit, the decision is also yours. The report at the end and record list what the session decided, each with a link to the kept questions.
 
 | Set | plan | build | review | fix | record |
 |---|---|---|---|---|---|
@@ -132,17 +142,19 @@ review_rounds: 4
 decide: ask
 ```
 
-The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round. After the outside review, the count starts again from zero. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. A line `deadline: 2026-12-25 08:00` is the time of "Ask me until a time". With a different value, the call stops before the step and names the value.
+The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round, also the first one. After the outside review, the count starts again from zero. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. A line `deadline: 2026-12-25 08:00` is the time of "Ask me until a time". With a different value, the call stops before the step and names the value.
 
 The run stops:
 - after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
 - at a step that auto mode does not run: spec, pr, pr-check, proof and comments run by hand;
-- before each review round after the `review_rounds` limit: it shows the findings of each round by verdict, and you pick one more round, no more review, or a stop. No more review also drops the outside review, when it did not run yet;
+- at the `review_rounds` limit, also when the session answers the questions of the steps. It shows the findings of each round by verdict:
+  - when a review has findings to fix, it asks before the fixes: fix and one more round, or stop. After "fix", that round needs no second question;
+  - when the code changed with no such decision, for example by a conflict in finish, it asks before the round: one more round, no more review, or a stop of the run. No more review also drops the outside review, when it did not run yet;
 - when a step fails two times, when a review step leaves its round unfinished, when a fix step leaves as many open findings as before, or when no step is left.
 
 To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix, outside, finish or record.
 
-It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to seven reviewers. After the outside review, the count starts again, so a run can have up to two times that number with no question.
+It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to seven reviewers that read the whole change. After the outside review, the count starts again, so a run can have up to two times that number with no question.
 
 This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
 
@@ -201,7 +213,7 @@ A PR from a fork, and a PR whose target already holds its head, stop with a reas
 
 ## Tests
 
-The tests need [uv](https://docs.astral.sh/uv/), git 2.36 or newer, ssh-keygen and jq. The tests of the page need Google Chrome or Chromium, and pytest skips them without it. The first run downloads pytest.
+The tests need [uv](https://docs.astral.sh/uv/), git 2.38 or newer, ssh-keygen and jq. The tests of the page need Google Chrome or Chromium, and pytest skips them without it. The first run downloads pytest.
 
 - One test, by a part of its name: `uv run pytest tests/test_state.py -k open_phase_1`
 - One topic: `uv run pytest tests/test_state.py`

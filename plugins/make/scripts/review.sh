@@ -16,9 +16,22 @@
 #   review.sh rows <ctx> r<round> <#>... [r<round> <#>...]             those rows whole
 #   review.sh decide <ctx> <decision> r<round> <#>... [...]            sets the decision cell of those rows
 #   review.sh fixcell <ctx> <fix> r<round> <#>... [...]                sets their fix cell (another option was chosen)
-#   review.sh low <ctx>                                                the low rows of review and outside rounds with no decision:
-#                                                                      patch and plan get fix now, defer gets later;
-#                                                                      logs the note of each row that it sets
+#   review.sh advice <ctx>                                             fix or stop, for the open rows of the later rounds (each
+#                                                                      review after the first one, and outside) that have no
+#                                                                      decision: line; no such row: no output. A defer row
+#                                                                      brings no fix: a high or medium one is only named
+#   review.sh settle <ctx> <fix|stop>                                  decides those rows, and writes the decision: line under
+#                                                                      the heading of their rounds and of the newest later
+#                                                                      round. fix: patch and plan get fix now, a low or
+#                                                                      unproven defer gets later, and it names the others.
+#                                                                      stop: a missing test gets fix now, each other row
+#                                                                      later, with its line in deferred.md. With no such
+#                                                                      row it says so, and fix names the rows that an
+#                                                                      earlier stop of the newest later round put off
+#   review.sh low <ctx>                                                the low rows of the first review with no decision: patch and
+#                                                                      plan get fix now, defer gets later. A later round with
+#                                                                      only low findings and missing tests: settle stop; with
+#                                                                      others: its advice. Logs the note of each row that it sets
 #   review.sh history <ctx> <place|-> r<round> <#>... [...]            the other findings on the functions that those rows'
 #                                                                      place cells name (-), or that <place> names, and
 #                                                                      the number of patches of each function; names the
@@ -30,13 +43,15 @@
 # on the remote (a merge or a rebase there, pulled without the base) would else show the base's commits as its own.
 # A round also says when the base is ahead of the branch; the step reports that line, and finish takes in the base.
 #
-# A round after the first reviews the task's own commits one by one: those on the branch's first-parent line since
-# the base. What a merge brings in is not among them, only what the merge commit itself changed by hand
-# (git show --remerge-diff, git 2.36 or newer; a merge that git cannot show that way is not known to be clean and
-# stays to review). <repo>.reviewed lists what the finished rounds reviewed, one line each,
-# "<kind> <id> <other id> r<round> <text>":
+# Each round reads the whole change. <repo>.delta.diff also shows a later round the new commits one by one: the task's
+# own commits on the branch's first-parent line since the base that no finished round has reviewed. What a merge brings
+# in is not among them, only what the merge commit itself changed by hand (git show --remerge-diff, git 2.36 or newer;
+# a merge that git cannot show that way is not known to be clean and stays to review).
+# <repo>.reviewed lists what the finished rounds reviewed, one line each, "<kind> <id> <other id> r<round> <text>":
 #   c <commit> <patch id> r<round> <subject>   a commit; its patch id has no context lines, so it outlives a rebase
-#   w <patch id> <commit> r<round> ...         the whole change at the end of a round: a squash of it has this id
+#   w <patch id> <commit> r<round> ...         the whole change at the end of a round, and the HEAD that the round read
+#   w <code id> <commit> r<round> ...          the same without its test files: a squash of it has this id, also with
+#                                              later commits that change only tests. A round with no code has no such line
 #   u <blob> <committed blob> r<round> <path>  a file changed and not committed, as the round saw it, and the committed
 #                                              version it was a change of
 #   b <ref> - - -                              the base the user named
@@ -44,9 +59,13 @@
 # last finished round that had this reviewer; with no such file, no finished round had it. rollout.ask is the
 # user's request for this reviewer, until a round that had it is finished: what the first answer to the request said
 # that the reviewer reads, "the new commits" or "the whole change".
-# round.next is the kind of the started round, full or delta: a full round can keep its delta files too.
+# round.next is the kind of the started round: full, or delta for a round of an earlier version, which read only the new
+# commits.
 # <repo>.reviewed.next is the started round's own list, so a round that dies before its triage reviews the same
 # commits again. A commit or file that changes only tests waits for the next round and does not make review stale.
+# A commit that a rebase brought onto a new base with a conflict in its code is not reviewed, whatever its id: the
+# conflict was resolved by hand. git merge-tree finds it (git 2.38 or newer; a commit that git cannot judge that way
+# stays to review).
 # Nothing here changes the index, HEAD or the working tree: a round reads uncommitted work through tree objects
 # written with a temporary index. The fetch moves only the base's remote-tracking ref.
 #
@@ -154,6 +173,45 @@ round_kind() {
   cat "$out/round.next"
 }
 
+# a table row's cells into c[1..]: #, place, reviewer, claim, verdict, route, decision, evidence, fix, run (not in a row
+# of an earlier version); and a round's heading into round (its own number, else its place in the file), kind (full,
+# delta, outside, pr <N>, mr <N>; empty for a heading of the older format), head and later (a round that one decision
+# covers: the outside review, and each review after the first one)
+rowlib='
+  function cells(line,    n, i, v) {
+    split("", c)
+    gsub(/\\\|/, "\001", line)
+    n = split(line, raw, "|")
+    for (i = 2; i < n; i++) { v = raw[i]; gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/\001/, "|", v); c[i - 1] = v }
+    return n - 2
+  }
+  function heading(line,    s) {
+    ord++; round = ord; kind = ""; head = substr(line, 4)
+    if (match(line, /\(round [0-9]+, [^)]*\)/)) { s = substr(line, RSTART + 7, RLENGTH - 8); round = s + 0; kind = s; sub(/^[0-9]+, /, "", kind) }
+    later = kind == "outside" || (kind ~ /^(full|delta)$/ && reviews > 0)
+    if (kind ~ /^(full|delta)?$/) reviews++
+  }
+  function kept() { return c[6] ~ /^(patch|plan|intent|defer)/ }
+  function only_test() { return c[9] ~ /^Test only:/ }
+  function cut(s, n) { return length(s) > n ? substr(s, 1, n) "..." : s }
+  function brief() {
+    return sprintf("r%d #%s [%s] %s, %s%s: %s: %s%s", round, c[1], (c[7] == "" ? "no decision" : c[7]), cut(c[5], 30), cut(c[6], 30), (only_test() ? ", test only" : ""), cut(c[2], 110), cut(c[4], 170), (c[8] ~ /^carried/ ? " (carried)" : ""))
+  }
+  function missing(mode,    n, i, want, w) {
+    n = split(sel, want, " ")
+    for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "%s: no row r%s #%s in review/triage.md\n", mode, w[1], w[2] }
+  }'
+setcell='
+  function setcell(line, k, val,    i, ch, n, prev, from, to) {
+    n = 0; prev = ""; from = 0; to = 0
+    for (i = 1; i <= length(line); i++) {
+      ch = substr(line, i, 1)
+      if (ch == "|" && prev != "\\") { n++; if (n == k) from = i; if (n == k + 1) { to = i; break } }
+      prev = ch
+    }
+    return to ? substr(line, 1, from) " " val " " substr(line, to) : line
+  }'
+
 if [ "$mode" = done ]; then
   out="${1%/}/review"
   if [ "$2" = outside ]; then rm -f "$out/outside.next"
@@ -172,12 +230,19 @@ if [ "$mode" = done ]; then
     done
     rm -f "$out/rollout.next" "$out/round.next"
   fi
-  # a finding that got no row is lost to fix: the newest round's reviewers: line against the rows of its table
-  awk '
-    /^## [0-9]/ { said = -1; rows = 0; next }
+  # a finding that got no row is lost to fix: the newest round's reviewers: line against the rows of its table. A
+  # medium finding with no run counts as one that a normal run meets
+  awk "$rowlib"'
+    /^## [0-9]/ { said = -1; rows = 0; bare = ""; next }
     /^reviewers:/ { said = 0; n = split($0, part, ","); for (i = 1; i <= n; i++) if (match(part[i], /[0-9]+[ \t]*$/)) said += substr(part[i], RSTART) }
-    /^\|[ ]*[0-9]+[ ]*\|/ { rows++ }
-    END { if (said >= 0 && said != rows) printf "done: the reviewers: line counts %d finding(s) and the round\047s table has %d row(s): every finding gets a row, dropped ones included\n", said, rows }
+    /^\|[ ]*[0-9]+[ ]*\|/ {
+      rows++
+      if (cells($0) >= 8 && kept() && c[5] ~ /^(high|medium)/ && c[10] !~ /^(normal|rare):[ \t]*[^ \t]/) bare = bare (bare == "" ? "" : ", ") "#" c[1]
+    }
+    END {
+      if (bare != "") printf "done: the table names no run for %s: write \"normal: <the run of the user>\" or \"rare: <the case>\" into the run cell of each\n", bare
+      if (said >= 0 && said != rows) printf "done: the reviewers: line counts %d finding(s) and the round\047s table has %d row(s): every finding gets a row, dropped ones included\n", said, rows
+    }
   ' "$out/triage.md" 2>/dev/null
   exit 0
 fi
@@ -193,35 +258,77 @@ if [ "$mode" = rollout ]; then
   exit 0
 fi
 
-# a table row's cells into c[1..]: #, place, reviewer, claim, verdict, route, decision, evidence, fix; and a round's
-# heading into round (its own number, else its place in the file), kind (full, delta, pr <N>, mr <N>; empty for a
-# heading of the older format) and head
-rowlib='
-  function cells(line,    n, i, v) {
-    split("", c)
-    gsub(/\\\|/, "\001", line)
-    n = split(line, raw, "|")
-    for (i = 2; i < n; i++) { v = raw[i]; gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/\001/, "|", v); c[i - 1] = v }
-    return n - 2
-  }
-  function heading(line,    s) {
-    ord++; round = ord; kind = ""; head = substr(line, 4)
-    if (match(line, /\(round [0-9]+, [^)]*\)/)) { s = substr(line, RSTART + 7, RLENGTH - 8); round = s + 0; kind = s; sub(/^[0-9]+, /, "", kind) }
-  }
-  function cut(s, n) { return length(s) > n ? substr(s, 1, n) "..." : s }
-  function brief() {
-    return sprintf("r%d #%s [%s] %s, %s%s: %s: %s%s", round, c[1], (c[7] == "" ? "no decision" : c[7]), cut(c[5], 30), cut(c[6], 30), (c[9] ~ /^Test only:/ ? ", test only" : ""), cut(c[2], 110), cut(c[4], 170), (c[8] ~ /^carried/ ? " (carried)" : ""))
-  }
-  function missing(mode,    n, i, want, w) {
-    n = split(sel, want, " ")
-    for (i = 1; i <= n; i++) if (!(want[i] in hit)) { split(want[i], w, ":"); printf "%s: no row r%s #%s in review/triage.md\n", mode, w[1], w[2] }
-  }'
-
-if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mode" = low ] || [ "$mode" = history ]; then
+if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mode" = low ] || [ "$mode" = history ] ||
+   [ "$mode" = advice ] || [ "$mode" = settle ]; then
   out="${1%/}/review"
   [ "$#" -gt 0 ] && shift
   [ -f "$out/triage.md" ] || { echo "$mode: no review/triage.md"; exit 0; }
   if [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mode" = history ]; then text=$1; [ "$#" -gt 0 ] && shift; fi
+  # the rows that one decision covers: read the rows with this in front, and pass a decision: line to decided[ord]
+  covered="$rowlib"'
+    function covered() { return later && !(ord in decided) && cells($0) >= 8 && kept() && c[7] == "" }'
+  if [ "$mode" = advice ]; then
+    awk "$covered"'
+      function add(list) { return list (list == "" ? "" : ", ") "r" round " #" c[1] }
+      /^## [0-9]/ { heading($0); next }
+      /^decision: / { decided[ord] = 1; next }
+      !/^\|[ ]*[0-9]+[ ]*\|/ || !covered() { next }
+      { n++ }
+      only_test() || c[5] == "low" { small++; next }
+      c[6] ~ /^defer/ { if (c[5] ~ /^(high|medium)/) old = add(old); next }
+      c[5] ~ /^high/ { high = add(high) }
+      c[5] ~ /^medium/ && c[10] !~ /^rare/ { normal = add(normal) }
+      END {
+        if (!n) exit
+        if (old != "") old = "; not caused by this change: " old
+        if (high != "" || normal != "") print "advice: fix: " (high == "" ? "" : "high: " high) (high == "" || normal == "" ? "" : "; ") (normal == "" ? "" : "a normal run meets: " normal) old
+        else if (small == n) print "advice: stop: only low findings and missing tests"
+        else if (old != "") print "advice: stop: this change caused no high finding, and no medium one that a normal run meets" old
+        else print "advice: stop: no finding is high, and no normal run meets a medium one"
+      }' "$out/triage.md"
+    exit 0
+  fi
+  if [ "$mode" = settle ]; then
+    case "$1" in fix|stop) ;; *) echo "usage: review.sh settle <ctx> <fix|stop>"; exit 0 ;; esac
+    new="$out/.triage.$$" put_off="$out/.deferred.$$"
+    if awk -v how="$1" -v day="$(date +%F)" -v new="$new" -v put_off="$put_off" "$covered$setcell"'
+      FNR == 1 { ord = reviews = 0 }
+      NR == FNR {
+        if (/^## [0-9]/) { heading($0); if (later) { newest = ord; stopped = put = "" } }
+        else if (/^decision: /) { decided[ord] = 1; stopped = later && /^decision: stop/ }
+        else if (/^\|[ ]*[0-9]+[ ]*\|/) {
+          if (covered()) mark[ord] = 1
+          else if (how == "fix" && ord == newest && stopped && cells($0) >= 8 && kept() && c[7] ~ /^later/) put = put (put == "" ? "" : ", ") "r" round " #" c[1]
+        }
+        next
+      }
+      FNR == 1 { if (!newest) exit; mark[newest] = 1 }
+      /^## [0-9]/ { heading($0); print > new; if (ord in mark) print "decision: " how ", " day > new; next }
+      /^decision: / && ord in mark { next }
+      /^\|[ ]*[0-9]+[ ]*\|/ && covered() {
+        taken++
+        if (how == "stop") v = only_test() ? "fix now" : "later"
+        else if (c[6] ~ /^(patch|plan)/) v = "fix now"
+        else v = c[6] ~ /^defer/ && c[5] ~ /^(low$|maybe-false)/ ? "later" : ""
+        if (v == "") print "to decide: " brief()
+        else {
+          # the review step wrote a defer row to deferred.md
+          if (how == "stop" && v == "later" && c[6] !~ /^defer/) printf "- %s review: %s — %s — %s\n", day, c[4], c[2], c[8] > put_off
+          $0 = setcell($0, 7, v); cells($0); print brief()
+        }
+      }
+      { print > new }
+      END {
+        if (!newest) print "settle: no review after the first one"
+        else if (!taken) print "settle: no finding without a decision, no row changed" (put == "" ? "" : "; an earlier stop put off " put ": mark each one to fix with review.sh decide")
+        exit !newest
+      }' "$out/triage.md" "$out/triage.md"; then
+      mv -f "$new" "$out/triage.md"
+      [ ! -f "$put_off" ] || cat "$put_off" >> "${out%/review}/deferred.md"
+    fi
+    rm -f "$new" "$put_off"
+    exit 0
+  fi
   sel= cur=
   for a in "$@"; do
     case "$a" in
@@ -316,21 +423,13 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
   if [ "$mode" != rows ]; then
     [ -n "$sel" ] || [ "$mode" = low ] || { echo "usage: review.sh $mode <ctx> <text> r<round> <#>... [r<round> <#>...]"; exit 0; }
     col=7; [ "$mode" = fixcell ] && col=9
-    new="$out/.triage.$$" notes="$out/.notes.$$"
-    if VAL="$text" awk -v sel="$sel " -v new="$new" -v notes="$notes" -v col="$col" -v mode="$mode" "$rowlib"'
-      function setcell(line, k, val,    i, ch, n, prev, from, to) {
-        n = 0; prev = ""; from = 0; to = 0
-        for (i = 1; i <= length(line); i++) {
-          ch = substr(line, i, 1)
-          if (ch == "|" && prev != "\\") { n++; if (n == k) from = i; if (n == k + 1) { to = i; break } }
-          prev = ch
-        }
-        return to ? substr(line, 1, from) " " val " " substr(line, to) : line
-      }
+    new="$out/.triage.$$" notes="$out/.notes.$$" advice=
+    [ "$mode" != low ] || advice=$("$here/review.sh" advice "${out%/review}")
+    if VAL="$text" awk -v sel="$sel " -v new="$new" -v notes="$notes" -v col="$col" -v mode="$mode" -v advice="$advice" "$rowlib$setcell"'
       BEGIN { val = ENVIRON["VAL"]; gsub(/[\n\r\t]+/, " ", val); gsub(/\|/, "\\|", val) }
       /^## [0-9]/ { heading($0) }
       /^\|[ ]*[0-9]+[ ]*\|/ && mode == "low" {
-        if ((kind == "full" || kind == "delta" || kind == "outside") && cells($0) >= 8 && c[5] == "low" && c[7] == "") {
+        if (!later && (kind == "full" || kind == "delta") && cells($0) >= 8 && c[5] == "low" && c[7] == "") {
           v = c[6] ~ /^(patch|plan)/ ? "fix now" : (c[6] ~ /^defer/ ? "later" : "")
           if (v != "") {
             $0 = setcell($0, 7, v); cells($0); print brief(); changed++
@@ -349,15 +448,22 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
       { print > new }
       END {
         missing(mode)
-        if (mode == "low" && !changed && !asked) print "low: no low row of a review round without a decision"
+        if (mode == "low" && !changed && !asked && advice == "") print "low: no low row of a review round without a decision"
         exit !changed
       }' "$out/triage.md"; then mv -f "$new" "$out/triage.md"
-      # each note in the same call as its decision: a step agent that fails between two calls would lose the notes
-      [ -f "$notes" ] && while IFS= read -r note; do
-        "$here/step.sh" note "${out%/review}" "$note" >/dev/null || echo "low: the note was not logged: $note"
-      done < "$notes"
     else rm -f "$new"
     fi
+    small="only low findings and missing tests"
+    if [ "$advice" = "advice: stop: $small" ]; then
+      settled=$("$here/review.sh" settle "${out%/review}" stop)
+      printf '%s\n' "$settled"
+      printf '%s\n' "$settled" | LC_ALL=C sed -nE "s/^(r[0-9]+ #[0-9]+) \[([^]]*)\] ([^,]*), ([a-z]+).*/no question: \1 \3 \4: \2 — $small/p" >> "$notes"
+    elif [ -n "$advice" ]; then echo "$advice"
+    fi
+    # each note in the same call as its decision: a step agent that fails between two calls would lose the notes
+    [ ! -f "$notes" ] || while IFS= read -r note; do
+      "$here/step.sh" note "${out%/review}" "$note" >/dev/null || echo "low: the note was not logged: $note"
+    done < "$notes"
     rm -f "$notes"
     exit 0
   fi
@@ -388,6 +494,7 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
       hit[round ":" c[1]] = 1
       printf "r%d #%s, %s; review/triage.md:%d\n", round, c[1], head, NR
       printf "  place: %s\n  reviewer: %s\n  verdict: %s | route: %s | decision: %s\n  claim: %s\n  evidence: %s\n  fix: %s\n", c[2], c[3], c[5], c[6], (c[7] == "" ? "none yet" : c[7]), c[4], c[8], c[9]
+      if (c[10] != "") printf "  run: %s\n", c[10]
       if (kind ~ /^(pr|mr) [0-9]+$/) {
         f = kind; sub(/ /, "-", f); f = f "-comments.md"
         s = section(dir "/" f, c[1])
@@ -407,7 +514,7 @@ signs=
 case "$mode" in
   round) want=$3 base=$4; [ "$#" -ge 4 ] && shift 4 ;;
   refresh|pending|outside|traces) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
-  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|signs|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rollout <ctx> [ask] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | low <ctx> | history <ctx> <place|-> r<round> <#>..."; exit 0 ;;
+  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|signs|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rollout <ctx> [ask] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | advice <ctx> | settle <ctx> <fix|stop> | low <ctx> | history <ctx> <place|-> r<round> <#>..."; exit 0 ;;
 esac
 [ "$base" = - ] && base=
 [ -d "$feature" ] && [ -n "$work" ] && [ "$#" -gt 0 ] || { echo "review.sh: give the workspace, the task folder and the repos"; exit 0; }
@@ -488,6 +595,19 @@ chain() { git -C "$repo" rev-list --reverse --first-parent --parents "$mb..HEAD"
 # the same patch at another hash (a rebase, a cherry-pick, a squash of a reviewed state) has the same id
 patch_id() { git -C "$repo" diff-tree -p -U0 --binary --no-renames --no-ext-diff --no-textconv "$@" "${only[@]}" 2>/dev/null | git patch-id --stable | cut -d' ' -f1; }
 
+# the same without the test files. It has no line numbers, so it outlives a rebase too, but whitespace counts, which
+# git patch-id ignores. Nothing for a change of tests only. An accepted limit of the two ids: an unread commit that only
+# moves the added lines counts as read after a squash
+code_id() {
+  git -C "$repo" -c core.quotePath=false diff-tree -r -p -U0 --binary --no-renames "${plain_diff[@]}" "$@" "${only[@]}" 2>/dev/null |
+    TESTS="$tests" LC_ALL=C awk '
+      /^diff --git / { path = substr($0, 14, (length($0) - 12) / 2 - 2); code = path !~ ENVIRON["TESTS"] }
+      !code || /^index / { next }
+      /^@@ / { $0 = "@@" }
+      { print }' > "$tmp/code.diff"
+  [ ! -s "$tmp/code.diff" ] || git hash-object --stdin < "$tmp/code.diff"
+}
+
 # one id for the commit of a repo inside this one and for what is not committed there. --git-dir keeps git from the
 # repo around a plain folder
 inner_state() {
@@ -536,15 +656,50 @@ load_ledger() {
 }
 
 # a squash of the commits after the pushed ones has no patch id of a round: its content is that of a reviewed HEAD,
-# on a parent under it. Prints the round of that HEAD.
+# on a parent under it. Prints the round of that HEAD. In a commit that changes code (<what> of find_units), other
+# test files make no difference
 same_as_reviewed() {
-  local wc r
+  local wc r differs
   awk '$1 == "w" && $4 ~ /^r/ { print $3, $4 }' "$led" | sort -u | while read -r wc r; do
-    if git -C "$repo" diff --quiet "$wc" "$1" "${only[@]}" 2>/dev/null && git -C "$repo" merge-base --is-ancestor "$1^" "$wc" 2>/dev/null; then
-      echo "$r"; break
-    fi
+    differs=$(paths_of "$wc" "$1") || continue
+    [ -z "$differs" ] || { [ "$2" = code ] && just_tests "$differs"; } || continue
+    if git -C "$repo" merge-base --is-ancestor "$1^" "$wc" 2>/dev/null; then echo "$r"; break; fi
   done
 }
+
+# the rounds that read the patch of this commit at another hash: <patch id> <code id>. The patch id ignores whitespace,
+# so a commit that a round read must have the same code id too, unless it is gone. The patch id of a whole change counts
+# only for a round with no code id
+rounds_of() {
+  local c r
+  { awk -v p="${1:-none}" '$1 == "c" && $4 ~ /^r/ && $3 == p { print $2, $4 }' "$led" | while read -r c r; do
+      if ! git -C "$repo" cat-file -e "$c^{commit}" 2>/dev/null || [ "$(code_id "$c")" = "$2" ]; then echo "$r"; fi
+    done
+    awk -v p="${1:-none}" -v k="${2:-none}" '
+      $1 == "w" && $4 ~ /^r/ { whole[++n] = $4 " " $2; if (/ the whole change without its tests$/) coded[$4] = 1 }
+      END { for (i = 1; i <= n; i++) { split(whole[i], a, " "); if (a[2] == k || (a[2] == p && !(a[1] in coded))) print a[1] } }' "$led"
+  } | awk '!seen[$0]++'
+}
+
+# the commit changes a code file that is in conflict between what the round read, its HEAD and its files that were not
+# committed, and the base of now. With that HEAD gone, git cannot find a conflict, and the id decides alone
+resolved_by_hand() {
+  local head seen
+  head=$(awk -v r="$2" '$1 == "w" && $4 == r { print $3; exit }' "$led")
+  git -C "$repo" cat-file -e "$head^{commit}" 2>/dev/null || return 1
+  ! git -C "$repo" merge-base --is-ancestor "$mb" "$head" 2>/dev/null || return 1
+  # the round also read files that were not committed, and git merge-tree of git 2.38 takes only commits
+  seen=$(reviewed_base "$head" "$1")
+  [ "$seen" = "$head" ] || seen=$(git -C "$repo" -c user.name=make -c user.email=make commit-tree "$seen" -p "$head" -m "read by a round" 2>/dev/null)
+  git -C "$repo" -c core.quotePath=false merge-tree --write-tree --name-only --no-messages "$seen" "$mb" > "$tmp/conflicts" 2>/dev/null
+  head -n 1 "$tmp/conflicts" | grep -qxE '[0-9a-f]{40,64}' || return 0
+  paths_of "$1" | grep -vE "$tests" | grep -qxF -f <(sed 1d "$tmp/conflicts")
+}
+
+# the paths that a commit changes, or that differ between two commits
+paths_of() { git -C "$repo" -c core.quotePath=false diff-tree -r --no-renames --name-only --no-commit-id "$@" "${only[@]}" 2>/dev/null; }
+
+just_tests() { [ -n "$1" ] && ! printf '%s\n' "$1" | grep -qvE "$tests"; }
 
 # every file the commit changes is as a finished round saw it uncommitted
 committed_as_reviewed() {
@@ -563,7 +718,7 @@ merge_diff() { git -C "$repo" -c core.quotePath=false show "${plain_diff[@]}" --
 # "<commit><tab><patch id><tab><round><tab><subject>": reviewed at another hash in that round, or (round -) nothing
 # to review in them.
 find_units() {
-  local c n subj p was what
+  local c n subj p was what r
   : > "$tmp/$name.clean"
   chain | awk -v led="$led" '
     BEGIN { while ((getline l < led) > 0) { split(l, a, " "); if (a[1] == "c" && a[4] ~ /^r/) seen[a[2]] = 1 } }
@@ -573,21 +728,26 @@ find_units() {
     if [ "$n" -gt 1 ]; then
       if merge_diff "$c" > "$tmp/remerge" 2>/dev/null && [ ! -s "$tmp/remerge" ]; then
         printf '%s\t-\t-\t%s\n' "$c" "$subj" >> "$tmp/$name.clean"
-      else printf 'm\t%s\t-\tcode\t%s\n' "$c" "$subj"
+      else
+        what=code
+        ! just_tests "$(LC_ALL=C sed -n 's/^diff --git .* b\///p' "$tmp/remerge")" || what=tests
+        printf 'm\t%s\t-\t%s\t%s\n' "$c" "$what" "$subj"
       fi
       continue
     fi
     if git -C "$repo" diff --quiet "$c^" "$c" "${only[@]}" 2>/dev/null; then
       printf '%s\t-\t-\t%s\n' "$c" "$subj" >> "$tmp/$name.clean"; continue
     fi
+    what=code
+    ! just_tests "$(paths_of "$c")" || what=tests
     p=$(patch_id "$c")
     was=
-    [ -z "$p" ] || was=$(awk -v k="$p" '$4 ~ /^r/ && (($1 == "c" && $3 == k) || ($1 == "w" && $2 == k)) { print $4; exit }' "$led")
-    [ -n "$was" ] || was=$(same_as_reviewed "$c")
+    for r in $(rounds_of "$p" "$(code_id "$c")"); do
+      resolved_by_hand "$c" "$r" || { was=$r; break; }
+    done
+    [ -n "$was" ] || was=$(same_as_reviewed "$c" "$what")
     [ -n "$was" ] || { committed_as_reviewed "$c" && was=-; }
     [ -z "$was" ] || { printf '%s\t%s\t%s\t%s\n' "$c" "${p:--}" "$was" "$subj" >> "$tmp/$name.clean"; continue; }
-    what=code
-    git -C "$repo" -c core.quotePath=false diff-tree -r --no-renames --name-only --no-commit-id "$c" "${only[@]}" 2>/dev/null | grep -qvE "$tests" || what=tests
     printf 'c\t%s\t%s\t%s\t%s\n' "$c" "${p:--}" "$what" "$subj"
   done > "$tmp/$name.units"
   dirty | TESTS="$tests" awk -F'\t' -v led="$led" '
@@ -743,7 +903,7 @@ write_delta() {
         else
           n=0
           printf '=== merge %s %s: git show --remerge-diff failed (it needs git 2.36 or newer), so what this merge commit changed by hand is not shown here; read it with: git -C %s show --cc %s\n' "${id:0:10}" "$text" "$repo" "${id:0:10}" >> "$tmp/sections"
-          printf '%s: merge %s %s: git show --remerge-diff failed (it needs git 2.36 or newer), so a delta round cannot show what it changed by hand\n' "$name" "${id:0:10}" "$text" >> "$tmp/notes"
+          printf '%s: merge %s %s: git show --remerge-diff failed (it needs git 2.36 or newer), so the diff of the new commits cannot show what it changed by hand\n' "$name" "${id:0:10}" "$text" >> "$tmp/notes"
         fi ;;
       u) paths+=("$text"); continue ;;
     esac
@@ -774,6 +934,8 @@ write_next() {
     for t in HEAD "$tree"; do
       w=$(patch_id "$mb" "$t")
       [ -z "$w" ] || echo "w $w $(git -C "$repo" rev-parse HEAD) r$round the whole change"
+      w=$(code_id "$mb" "$t")
+      [ -z "$w" ] || echo "w $w $(git -C "$repo" rev-parse HEAD) r$round the whole change without its tests"
     done | sort -u
   } | while read -r kind id alt st text; do
     if [ "$kind" = c ] && [ "$alt" = - ]; then alt=$(patch_id "$id"); fi
@@ -859,31 +1021,31 @@ done
 rm -f "$out"/*.diff "$out"/*.untracked
 mv "$to"/*.diff "$to"/*.untracked "$out"
 
-kind=full why=
+last_kind=$(sed -nE 's/^## [0-9].*\(round [0-9]+, (full|delta)\).*/\1/p' "$out/triage.md" 2>/dev/null | tail -n 1)
+why="$delta of $full changed lines are new"
 if [ "$full" = 0 ]; then echo "round: nothing changed against the base"; exit 0
 elif [ "$known" = 0 ]; then why="first round"
 elif [ "$want" = full ]; then why="asked for"
+elif [ "$units" = 0 ] && [ "$last_kind" = delta ]; then why="the last round read only new commits"
 elif [ "$units" = 0 ]; then
   cut -f1 "$tmp/notes"
   echo "round: nothing to review since round $((round - 1)), every commit of the task is reviewed"
   exit 0
-elif [ $((delta * 2)) -gt "$full" ]; then why="more than half of the change is not reviewed yet"
-else kind=delta why="$delta of $full changed lines"
 fi
 if [ "$units" = 0 ] && [ -f "$out/rollout.done" ]; then rollout="not needed: no new commit since the last round"
 else rollout=$(rollout_decide)
 fi
 printf '%s\n' "$rollout" > "$out/rollout.next"
-echo "$kind" > "$out/round.next"
-if [ "$kind" = delta ]; then awk -F'\t' '{ print $1 ($2 == "" ? "" : " -> " $2) }' "$tmp/notes"
-else
+echo full > "$out/round.next"
+if [ "$known" = 0 ] || [ "$want" = full ]; then
   cut -f1 "$tmp/notes"
-  # in a full round too, the rollout reviewer reads only the new commits
+  # here too, the rollout reviewer reads only the new commits
   case "$rollout" in "due, reads the new commits"*) ;; *) rm -f "$out"/*.delta.diff ;; esac
+else awk -F'\t' '{ print $1 ($2 == "" ? "" : " -> " $2) }' "$tmp/notes"
 fi
 mv "$to"/*.reviewed.next "$out"
 
 echo "rollout: $(rollout_state)"
 known_findings
-echo "round $round: $kind ($why)"
+echo "round $round: full ($why)"
 exit 0

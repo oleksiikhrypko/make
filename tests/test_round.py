@@ -30,7 +30,6 @@ from helpers import (
 )
 
 OPEN_ROW = "| 1 | app/note.go:1 | edge cases | x | low | patch | fix now | x | x |\n"
-CLOSING_PASS = "review: 1 delta round(s) since the only full one: a closing full pass is next"
 FIX_NOW = "review: 1 finding(s) decided fix now"
 NEW_IN_APP = "review: stale, not reviewed yet: app: 1 commit"
 
@@ -104,13 +103,13 @@ def ready_two_repos(ready_steps, tmp_path_factory):
     for repo in (app, svc):
         commit(repo, "note.go", "// two\n", "T-7: two")
     start_round(app.parent, "app", "svc")
-    finish_round(app.parent, 2, "delta")
+    finish_round(app.parent, 2, "full")
     return folder
 
 
 @pytest.fixture
 def two_repos(ready_two_repos, tmp_path):
-    """The task T-7 in a project folder with the repos app and svc, after a full round and a delta round."""
+    """The task T-7 in a project folder with the repos app and svc, after two rounds."""
     return copy_two_repos(ready_two_repos, tmp_path)
 
 
@@ -152,8 +151,8 @@ def merged_by_hand(reviewed_steps):
     return reviewed_steps
 
 
-def test_a_delta_round_shows_what_a_merge_changed_by_hand(merged_by_hand):
-    has(start_round(merged_by_hand, base="main"), "round 2: delta")
+def test_a_later_round_shows_what_a_merge_changed_by_hand(merged_by_hand):
+    has(start_round(merged_by_hand, base="main"), "round 2: full")
 
     delta = review_file(merged_by_hand, "ROOT.delta.diff")
     has(delta, "=== merge")
@@ -170,7 +169,7 @@ def test_a_merge_that_git_cannot_show_stays_to_review(merged_by_hand, tmp_path):
     has(review_file(merged_by_hand, "ROOT.delta.diff"), "show --cc")
 
 
-def test_a_delta_round_shows_the_new_commit_and_the_uncommitted_change(reviewed_steps):
+def test_a_later_round_reads_the_whole_change_and_shows_the_new_commit(reviewed_steps):
     git(reviewed_steps, "switch", "-q", "main")
     commit(reviewed_steps, "other.go", "package conf\n\nconst Other = 1\n", "main: other")
     git(reviewed_steps, "switch", "-q", "T-7")
@@ -182,9 +181,12 @@ def test_a_delta_round_shows_the_new_commit_and_the_uncommitted_change(reviewed_
 
     out = start_round(reviewed_steps, base="main")
 
-    has(out, "round 2: delta")
+    has(out, "round 2: full")
     has(out, "ROOT: 1 commit(s) left out")
     has(out, "T-7: step one), 1 uncommitted file")
+    diff = review_file(reviewed_steps, "ROOT.diff")
+    has_line(diff, '+const Mode = "task"')
+    has_line(diff, "+\treturn 1 + 2")
     delta = review_file(reviewed_steps, "ROOT.delta.diff")
     has_line(delta, "+\treturn 1 + 2")
     has_line(delta, "+const Level = 2")
@@ -303,18 +305,23 @@ def old_diffs(workspace):
     return {path.name: path.read_bytes() for path in review.iterdir() if path.suffix in (".diff", ".untracked")}
 
 
-def test_a_closing_full_pass_comes_after_a_delta_round(two_repos):
+# an earlier version had rounds that read only the new commits
+def test_a_review_comes_after_a_last_delta_round(two_repos):
+    triage = ctx_of(two_repos) / "review/triage.md"
+    triage.write_text(triage.read_text().replace("(round 2, full)", "(round 2, delta)"))
+
     out = state(two_repos)
 
-    has_line(out, CLOSING_PASS)
-    has_line(out, "next: review full")
+    has_line(out, "review: the last round read only new commits: one review of the whole change is next")
+    has_line(out, "next: review")
+    has_line(start_round(two_repos, "app", "svc"), "round 3: full (the last round read only new commits)")
 
 
 @pytest.mark.parametrize("stop", ["fetch app", "fetch svc", "diff app", "diff svc"])
 @pytest.mark.parametrize(
     ("new_code", "open_row", "review_line", "next_step"),
     [
-        (None, False, CLOSING_PASS, "review full"),
+        (None, False, "next: outside", "outside"),
         (None, True, FIX_NOW, "fix"),
         ("app", False, NEW_IN_APP, "review"),
         ("app", True, FIX_NOW, "fix"),
@@ -346,7 +353,7 @@ def test_a_repo_with_no_merge_base_starts_no_round(two_repos, repo):
 
     has(out, "round: not started, a repo has no merge base")
     has_line(rollout(two_repos), "rollout: no started round")
-    has_line(state(two_repos), "next: review full")
+    has_line(state(two_repos), "next: outside")
 
 
 def test_a_start_with_each_commit_reviewed_starts_no_round(two_repos):

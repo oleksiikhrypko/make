@@ -3,19 +3,18 @@
 #   step.sh started <ctx> <step>            a step begins
 #   step.sh done <ctx> <step> <outcome>     it ends, with its outcome in a few words
 #   step.sh next <ctx> <step> <reason>      the user's words changed what comes next
-#   step.sh skip <ctx> <step> <reason>      the user dropped a step: review, review full, outside, finish, record, pr, comments
+#   step.sh skip <ctx> <step> <reason>      the user dropped a step: review, outside, finish, record, pr, comments
 #   step.sh note <ctx> <text>               anything else worth a line
 #   step.sh asks <ctx> <step>               the step waits for the user's answers in <ctx>/questions.md; ask.sh keeps the set
 #   step.sh mark <ctx> <repo>...            the change record.md and description.md describe; resolve.sh compares
 #   step.sh deadline <ctx> <HH:MM>          auto mode: the user answers until the next time the clock shows this, then the agent
 #   step.sh state <ctx>                     rewrite state.md only
-# <step> is start, spec, plan, build <N>, review, fix, outside, finish, proof, record, pr, pr-check or comments (next and
-# skip also take "review full").
+# <step> is start, spec, plan, build <N>, review, fix, outside, finish, proof, record, pr, pr-check or comments.
 # log.md only grows, one line per event. state.md is rewritten from the log and resolve.sh on every call: it is for
 # the user to read, no session reads it and nobody edits it; the state itself is what resolve.sh prints.
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 verb=$1 ctx=${2%/}
 [ -n "$verb" ] && [ -n "$ctx" ] || usage
 case "$ctx" in /*) ;; *) ctx="$PWD/$ctx" ;; esac
@@ -85,9 +84,9 @@ case "$verb" in
     [ "$3" = "$(asked_step)" ] && mark_used
     [ "$3" = record ] && auto_off ;;
   next|skip)
-    [ "$3" = "review full" ] || step_ok "$3" || bad_step "$3"
+    step_ok "$3" || bad_step "$3"
     line "$verb" "$3 — $(oneline "${4:-no reason given}")"
-    [ "$verb ${3% full}" = "skip $(asked_step)" ] && { end_wait; mark_used; }
+    [ "$verb $3" = "skip $(asked_step)" ] && { end_wait; mark_used; }
     [ "$verb $3" = "skip record" ] && auto_off ;;
   note) [ -n "$3" ] || usage; line note "$(oneline "$3")" ;;
   asks)
@@ -139,10 +138,11 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
       key = substr(k, 1, i - 1); text = substr(k, i + 2)
       if (key !~ /^(start|spec|plan|build [0-9]+|review|fix|outside|finish|proof|record|pr|pr-check|comments)$/) next
       seen[key] = 1
-      if (text ~ /^started/) { if (text == "started" || !open[key]) runs[key]++; if (!(key in first)) first[key] = ts; open[key] = 1 }
+      # a question or a live check after the outcome writes a new line for the same run
+      if (text ~ /^started/) { if (text == "started" || !(key in runs)) runs[key]++; if (!(key in first)) first[key] = ts; open[key] = 1 }
       else {
         r = text; sub(/^done — /, "", r)
-        if (!open[key]) runs[key]++
+        if (!(key in runs)) runs[key]++
         if (!(key in first)) first[key] = ts
         result[key] = r; fin[key] = ts; open[key] = 0
       }
@@ -155,12 +155,11 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
       for (i = 1; i <= maxb; i++) order[++n] = "build " i
       order[++n] = "review"; order[++n] = "fix"; order[++n] = "outside"; order[++n] = "finish"; order[++n] = "proof"; order[++n] = "record"; order[++n] = "pr"
       order[++n] = "pr-check"; order[++n] = "comments"
-      nk = nxt; if (nk == "review full") nk = "review"
       for (i = 1; i <= n; i++) {
         k = order[i]
         if ((k == "start" || k == "pr-check" || k == "proof") && !(k in seen)) continue
-        if (k in seen) st = open[k] ? "started, not finished" : (k == nk ? "to continue" : "done")
-        else st = (k == nk ? "next" : "")
+        if (k in seen) st = open[k] ? "started, not finished" : (k == nxt ? "to continue" : "done")
+        else st = (k == nxt ? "next" : "")
         printf "| %s | %s | %s | %s | %s | %s |\n", k, st, runs[k], first[k], fin[k], cell(cut(result[k], 100))
       }
     }' "$log" 2>/dev/null
@@ -168,7 +167,7 @@ title=$(sed -n 's/^# //p' "$ctx/task.md" | head -n 1)
   echo "## Now"
   echo
   echo '```text'
-  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|rollout:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|asks:|answers:|redirect:|skip:|NO REPO)'
+  printf '%s\n' "$res" | grep -E '^(repo:|  wip commits:|  Phase |spec:|review:|advice:|live check:|rollout:|  r[0-9]+ #|  and [0-9]+ more|comments:|pr:|record:|interrupted:|asks:|answers:|redirect:|skip:|NO REPO)'
   echo '```'
   echo
   echo "**Next**: ${nxt:-unknown}"

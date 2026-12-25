@@ -68,7 +68,7 @@ def three_rows(*decisions):
     first, second, third = decisions
     return (
         fix_row(1, "one", decision=first, fix="fix one"),
-        fix_row(2, "two", verdict="high", decision=second, fix="fix two"),
+        fix_row(2, "two", verdict="high", route="plan", decision=second, fix="fix two"),
         fix_row(3, "three", route="plan", decision=third, fix="fix three"),
     )
 
@@ -259,6 +259,54 @@ def test_a_fix_shows_all_the_low_rows_to_fix_now(built):
     has_not(out, "r1 #2")
 
 
+def rows_of_a_round(done):
+    """5 simple, 13 low, 2 plan-changing and 4 missing-test findings; the first ones are fixed."""
+    kinds = [("medium", "patch", "fix it")] * 5 + [("low", "patch", "fix it")] * 13 + [("medium", "plan", "fix it")] * 2
+    kinds += [("medium", "patch", "Test only: it")] * 3 + [("low", "patch", "Test only: it")]
+    return [
+        fix_row(number, "x", verdict, route, "fixed 2026-12-01 abc1234" if number <= done else "fix now", fix)
+        for number, (verdict, route, fix) in enumerate(kinds, 1)
+    ]
+
+
+def test_a_round_takes_four_fix_sessions(built):
+    write_rows(built, *rows_of_a_round(done=0))
+    out = preview(built)
+    has_line(out, "r1 #1 [fix now] medium, patch: calc.go:1 (Add): x — fix: fix it")
+    has_line(out, "r1 #6 [fix now] low, patch: calc.go:6 (Add): x — fix: fix it")
+    has_line(out, "and 7 more")
+    assert len(out.splitlines()) == 12, out
+
+    for number in (19, 20):
+        write_rows(built, *rows_of_a_round(done=number - 1))
+        line = f"r1 #{number} [fix now] medium, plan: calc.go:{number} (Add): x — fix: fix it"
+        assert preview(built) == f"{line}\n{SAME_DEFECT}\n"
+
+    write_rows(built, *rows_of_a_round(done=20))
+    out = preview(built)
+    has_line(out, "r1 #24 [fix now] low, patch, test only: calc.go:24 (Add): x — fix: Test only: it")
+    assert [line[:6] for line in out.splitlines()] == ["r1 #21", "r1 #22", "r1 #23", "r1 #24"]
+
+
+@pytest.mark.parametrize("verdict", ["medium", "low"])
+def test_a_row_that_asks_first_is_fixed_alone(built, verdict):
+    asks = fix_row(1, "one", verdict, fix="Defect: 0: a panic, not an error. Ask before the fix")
+    write_rows(built, asks, fix_row(2, "two", "medium"))
+    assert preview(built) == "r1 #2 [fix now] medium, patch: calc.go:2 (Add): two — fix: fix it\n"
+
+    write_rows(built, asks)
+    has_line(preview(built), SAME_DEFECT)
+
+
+def test_a_simple_row_of_the_comments_is_fixed_alone(built):
+    comment = fix_row(1, "thread one", "medium", fix="A: answer the thread")
+    write_rounds(ctx_of(built), {"round 1, full": [fix_row(1, "one", "high")], "round 2, pr 12": [comment]})
+    assert preview(built) == "r1 #1 [fix now] high, patch: calc.go:1 (Add): one — fix: fix it\n"
+
+    write_rounds(ctx_of(built), {"round 1, full": [], "round 2, pr 12": [comment]})
+    has_line(preview(built), SAME_DEFECT)
+
+
 def test_a_fix_cell_is_cut_after_120_characters(built):
     write_rows(built, fix_row(1, "one", fix="x" * 120 + "y"), fix_row(2, "two", fix="x" * 120))
 
@@ -273,24 +321,24 @@ def test_a_fix_with_no_low_row_shows_the_first_row_to_fix_now(built):
 
     out = preview(built)
 
-    has_line(out, "r1 #2 [fix now] high, patch: calc.go:2 (Add): two — fix: fix two")
+    has_line(out, "r1 #2 [fix now] high, plan: calc.go:2 (Add): two — fix: fix two")
     has_line(out, SAME_DEFECT)
 
 
 def test_a_fix_shows_only_the_first_of_two_rows_that_each_take_a_fix(built):
-    write_rows(built, marked_row(1, "one"), fix_row(2, "two", "high"), fix_row(3, "three", "high"))
+    write_rows(built, marked_row(1, "one"), fix_row(2, "two", "high", "plan"), fix_row(3, "three", "high", "plan"))
 
     out = preview(built)
 
-    assert out == f"r1 #2 [fix now] high, patch: calc.go:2 (Add): two — fix: fix it\n{SAME_DEFECT}\n"
+    assert out == f"r1 #2 [fix now] high, plan: calc.go:2 (Add): two — fix: fix it\n{SAME_DEFECT}\n"
 
 
 @pytest.mark.parametrize(
     "others, first",
     [
         ([], "r1 #1"),
-        ([fix_row(2, "two", "high")], "r1 #2"),
-        ([fix_row(2, "two", "high", fix="x" * 119 + "— tail")], "r1 #2"),
+        ([fix_row(2, "two", "high", "plan")], "r1 #2"),
+        ([fix_row(2, "two", "high", "plan", fix="x" * 119 + "— tail")], "r1 #2"),
     ],
     ids=["alone", "other row", "other row cut in a character"],
 )
@@ -338,7 +386,7 @@ def test_a_claim_with_the_words_of_a_decision_does_not_hold_the_batch(built, cla
 
 
 def test_the_low_rows_come_before_the_rows_that_need_only_a_test(built):
-    rows = [marked_row(1, "one"), fix_row(2, "two", "high"), fix_row(3, "three")]
+    rows = [marked_row(1, "one"), fix_row(2, "two", "high", "plan"), fix_row(3, "three")]
     write_rows(built, *rows)
 
     out = preview(built)
@@ -349,7 +397,7 @@ def test_the_low_rows_come_before_the_rows_that_need_only_a_test(built):
 @pytest.mark.parametrize(
     "kind, other, line",
     [
-        ("delta", fix_row(1, "two", "high"), "high, patch: calc.go:1 (Add): two — fix: fix it"),
+        ("delta", fix_row(1, "two", "high", "plan"), "high, plan: calc.go:1 (Add): two — fix: fix it"),
         (
             "delta",
             marked_row(1, "two", route="plan"),
@@ -383,7 +431,7 @@ def test_rows_with_no_decision_are_shown_before_the_question(built):
     out = preview(built)
 
     has_line(out, "r1 #1 [no decision] low, patch: calc.go:1 (Add): one")
-    has_line(out, "r1 #2 [no decision] high, patch: calc.go:2 (Add): two")
+    has_line(out, "r1 #2 [no decision] high, plan: calc.go:2 (Add): two")
     has_line(out, "r1 #3 [no decision] low, plan: calc.go:3 (Add): three")
     has_line(out, ASKS_FIRST)
     has_not(out, "— fix:")
@@ -395,6 +443,16 @@ def test_a_marked_row_with_no_decision_is_shown_before_the_question(built):
     out = preview(built)
 
     assert out == f"r1 #1 [no decision] medium, patch, test only: calc.go:1 (Add): one\n{ASKS_FIRST}\n"
+
+
+def test_the_preview_shows_the_advice_before_the_question(built):
+    write_rounds(ctx_of(built), {"round 1, full": [], "round 2, full": [fix_row(1, "one", decision="")]})
+
+    out = preview(built)
+
+    has_line(out, "r2 #1 [no decision] low, patch: calc.go:1 (Add): one")
+    assert out.splitlines()[-1] == "advice: stop: only low findings and missing tests"
+    has_not(out, ASKS_FIRST)
 
 
 def test_the_note_is_one_of_the_12_lines(built):
@@ -418,7 +476,7 @@ def test_a_fix_with_no_open_row_is_its_row(built):
 @pytest.fixture
 def interrupted_fix(built):
     """The task T-7 after its outside review, with an interrupted fix and no open row."""
-    write_rows(built, *three_rows("leave", "leave", "leave"), kinds=("delta", "outside"))
+    write_rows(built, *three_rows("leave", "leave", "leave"), kinds=("full", "outside"))
     step(built, "started", "fix")
     return built
 
@@ -488,17 +546,15 @@ def test_a_review_shows_the_commits_after_the_base_of_the_task(coded):
     [
         (
             [],
-            "round 2: 3 reviewers, and the rollout reviewer when code changed; "
-            "review decides full or delta after its fetch",
+            "round 2: the whole change, 3 reviewers, and the rollout reviewer when code changed",
         ),
         (
             ["rollout.done"],
-            "round 2: 3 reviewers, and the rollout reviewer when the new commits show a sign; "
-            "review decides full or delta after its fetch",
+            "round 2: the whole change, 3 reviewers, and the rollout reviewer when the new commits show a sign",
         ),
         (
             ["rollout.done", "rollout.ask"],
-            "round 2: 3 reviewers, and the rollout reviewer; review decides full or delta after its fetch",
+            "round 2: the whole change, 3 reviewers, and the rollout reviewer",
         ),
     ],
     ids=["no round had it", "a round had it", "the user asked for it"],
@@ -518,7 +574,7 @@ def test_a_started_round_goes_on(round_1):
     out = preview(round_1)
 
     has_line(out, "round 2 is started and its triage is not written; this round's reports: none")
-    has_not(out, "review decides full or delta")
+    has_not(out, "the whole change")
     has_not(out, NO_COMMIT)
 
 
@@ -536,7 +592,7 @@ def test_a_started_round_starts_again_after_new_code(round_1):
 def full_again(round_1):
     """The task after round 1 with the rollout reviewer, and the user asked for the whole change again."""
     (ctx_of(round_1) / "review/rollout.done").write_text("x\n")
-    step(round_1, "next", "review full", "the user: the whole change")
+    step(round_1, "next", "review", "the user: the whole change")
     return round_1
 
 

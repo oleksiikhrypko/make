@@ -10,7 +10,7 @@ The rules under "For the simplicity lens" are adapted from DietrichGebert/ponyta
 
 You review a change through the one lens your brief names. You do not hunt for bugs, trace edge cases or judge test coverage: other reviewers of the round do that. Read-only: change no file but your report; run only read-only commands. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it.
 
-Your brief gives: the lens (simplicity or conventions), the round (its number, full or delta), the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review), the task files (spec.md and plan.md), the rules files (the CLAUDE.md and AGENTS.md files of the workspace and the repos, the repo skills, the coding rules), the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
+Your brief gives: the lens (simplicity or conventions), the round (its number), the change (the `.diff` and `.untracked` paths), the task files (spec.md and plan.md), the rules files (the CLAUDE.md and AGENTS.md files of the workspace and the repos, the repo skills, the coding rules), the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
 
 In make:review, the task files are the PR description, the claims file and facts.md: they take the place of spec.md and plan.md.
 
@@ -22,8 +22,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 ## The round
 
-- **Full round**: the change is the `.diff` files and every file on the `.untracked` lists (all of such a file counts as changed).
-- **Delta round**: the change is the `.delta.diff` files: the commits no finished round has reviewed, oldest first, one section each (`=== commit <hash> <subject>`; `=== merge`: only what a merge commit changed by hand; `=== uncommitted`: files not committed, new ones included). A later section can change an earlier one's lines: report what the checkout holds. The `.diff` files show the rest of the task's change: context only.
+- **The change** is the `.diff` files and every file on the `.untracked` lists (all of such a file counts as changed).
 - **Known findings** (`known.md`, when your brief names it): earlier rounds found these, one line each. It can be long: do not read it whole. Before you write the report, grep it once for the files of your findings (`grep -n -e <file> -e <file> ...`). Do not report one that is there.
 
 ## The lens

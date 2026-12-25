@@ -1,3 +1,6 @@
+import re
+from subprocess import CalledProcessError
+
 import pytest
 
 from helpers import (
@@ -8,6 +11,7 @@ from helpers import (
     ctx_of,
     finish_round,
     git,
+    git_that,
     has,
     has_line,
     has_not,
@@ -36,6 +40,54 @@ def save(app, label):
 def merge_base_in(app, *options):
     git(app, "fetch", "-q", "origin", "main")
     git(app, "merge", "-q", *(options or ["--no-edit"]), "origin/main")
+
+
+def rebase(app):
+    git(app, "fetch", "-q", "origin", "main")
+    git(app, "rebase", "-q", "origin/main")
+
+
+def resolve_by_hand(app, name, text, take_base, *go_on):
+    """A new base that appended to the file too, with this text as the resolution of the conflict."""
+    move_base(app, name, "// base\n")
+    with pytest.raises(CalledProcessError):
+        take_base(app)
+    (app / name).write_text(text)
+    git(app, "add", name)
+    git(app, *go_on)
+
+
+def lose_the_read_commits(app):
+    """git no longer has the commits that the rounds read, as after a gc."""
+    reviewed = ctx_of(app) / "review/ROOT.reviewed"
+    text, count = re.subn(r"(?m)^(c|w \S+) \S+", rf"\1 {'1' * 40}", reviewed.read_text())
+    assert count
+    reviewed.write_text(text)
+
+
+def read_by_an_earlier_version(app):
+    """The list of the finished rounds as 0.1.24 wrote it: with no id of the code without its tests."""
+    reviewed = ctx_of(app) / "review/ROOT.reviewed"
+    lines = reviewed.read_text().splitlines(keepends=True)
+    kept = [line for line in lines if not line.endswith(" the whole change without its tests\n")]
+    assert len(kept) < len(lines)
+    reviewed.write_text("".join(kept))
+
+
+def base_moves_the_lines(app, name):
+    """Another developer pushes a new first line of the file to main."""
+    mate = mate_of(app)
+    (mate / name).write_text("// base\n" + (mate / name).read_text())
+    git(mate, "commit", "-q", "-am", f"main: {name}")
+    git(mate, "push", "-q", "origin", "main")
+
+
+def rebase_by_hand(app, name, text):
+    resolve_by_hand(app, name, text, rebase, "-c", "core.editor=true", "rebase", "--continue")
+
+
+def merge_by_hand(app, name, text):
+    resolve_by_hand(app, name, text, merge_base_in, "commit", "-q", "--no-edit")
 
 
 def mate_pushes_to_the_branch(app, start):
@@ -270,14 +322,293 @@ def test_wip_commits_that_stay_bring_finish_back_until_a_skip(built, log, next_l
 def test_a_squash_and_a_rebase_need_no_review(built):
     move_base(built)
     squash(built)
-    git(built, "fetch", "-q", "origin", "main")
-    git(built, "rebase", "-q", "origin/main")
+    rebase(built)
     step(built, "done", "finish", "squashed 2, rebased")
 
     out = state(built)
 
     has_line(out, "next: record")
     has_not(out, "review:")
+
+
+@pytest.mark.parametrize(
+    ("task", "take_base"),
+    [("built", None), ("built", rebase), ("built", merge_base_in), ("fixed", merge_base_in)],
+    ids=["no new base", "a rebase", "a merge", "a merge after a push"],
+)
+def test_a_squash_with_later_tests_needs_no_review(request, task, take_base):
+    app = request.getfixturevalue(task)
+    commit(app, "steps_test.go", "// one\n", "T-7: wip fix r2 #1")
+    commit(app, "steps_test.go", "// two\n", "T-7: wip fix r2 #2")
+    if take_base:
+        move_base(app)
+    squash(app)
+    if take_base:
+        take_base(app)
+    step(app, "done", "finish", "squashed")
+
+    out = state(app)
+
+    has_line(out, "next: record")
+    has_not(out, "review:")
+
+
+@pytest.mark.parametrize("task", ["built", "fixed"])
+def test_a_squash_with_unread_code_and_tests_is_reviewed(request, task):
+    app = request.getfixturevalue(task)
+    commit(app, "steps_test.go", "// one\n", "T-7: wip fix r2 #1")
+    save(app, "fix r2 #2")
+    squash(app)
+    step(app, "done", "finish", "squashed")
+
+    has_line(state(app), "next: review")
+
+
+def squash_an_unread_indentation(app):
+    steps = app / "steps.go"
+    steps.write_text(steps.read_text().replace("// build 1\n", "\t// build 1\n"))
+    git(app, "commit", "-q", "-am", "T-7: wip fix r1 #1")
+    squash(app)
+    step(app, "done", "finish", "squashed")
+
+
+def test_a_squash_with_an_unread_indentation_is_reviewed(built):
+    squash_an_unread_indentation(built)
+
+    has_line(state(built), "next: review")
+
+
+def test_a_squash_of_one_read_commit_with_an_unread_indentation_is_reviewed(begun):
+    save(begun, "build 1")
+    start_round(begun)
+    finish_round(begun, 1, "full")
+    squash_an_unread_indentation(begun)
+
+    has_line(state(begun), "next: review")
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["the read commits are there", "the read commits are gone"])
+def test_a_rebase_of_read_commits_onto_moved_lines_needs_no_review(built, gone):
+    base_moves_the_lines(built, "steps.go")
+    rebase(built)
+    if gone:
+        lose_the_read_commits(built)
+
+    out = state(built)
+
+    has_line(out, "next: outside")
+    has_not(out, "review:")
+
+
+@pytest.mark.parametrize("later_test", [True, False], ids=["a later test", "no later test"])
+def test_a_squash_and_a_rebase_onto_moved_lines_need_no_review(built, later_test):
+    if later_test:
+        commit(built, "steps_test.go", "// one\n", "T-7: wip fix r1 #1")
+    base_moves_the_lines(built, "steps.go")
+    squash(built)
+    rebase(built)
+    step(built, "done", "finish", "squashed, rebased")
+
+    out = state(built)
+
+    has_line(out, "next: record")
+    has_not(out, "review:")
+
+
+@pytest.mark.parametrize("moved_lines", [False, True], ids=["a new file", "moved lines"])
+def test_a_squash_that_an_earlier_version_read_needs_no_review(built, moved_lines):
+    read_by_an_earlier_version(built)
+    if moved_lines:
+        base_moves_the_lines(built, "steps.go")
+    else:
+        move_base(built)
+    squash(built)
+    rebase(built)
+    step(built, "done", "finish", "squashed 2, rebased")
+
+    out = state(built)
+
+    has_line(out, "next: record")
+    has_not(out, "review:")
+
+
+def test_a_squash_with_code_that_an_earlier_version_did_not_read_is_reviewed(built):
+    read_by_an_earlier_version(built)
+    save(built, "fix r1 #1")
+    squash(built)
+    step(built, "done", "finish", "squashed 3")
+
+    has_line(state(built), "next: review")
+
+
+def test_a_code_conflict_with_the_same_patch_is_reviewed(built):
+    squash(built)
+    both = (built / "steps.go").read_text().replace("// build 1\n", "// base\n// build 1\n")
+    rebase_by_hand(built, "steps.go", both)
+    step(built, "done", "finish", "squashed 2, rebased")
+
+    has_line(state(built), "next: review")
+
+    start_round(built)
+    finish_round(built, 2, "full")
+
+    has_not(state(built), "next: review")
+
+
+def rebase_over_a_line(app):
+    """A conflict with a new line of the base, resolved by hand with each line of the task as it was."""
+    text = (app / "steps.go").read_text()
+    rebase_by_hand(app, "steps.go", text.replace("// build 1\n", "// base\n// build 1\n"))
+
+
+@pytest.fixture
+def read_conflict(begun):
+    """One commit, with a finished round before and after its conflict."""
+    save(begun, "build 1")
+    start_round(begun)
+    finish_round(begun, 1, "full")
+    rebase_over_a_line(begun)
+    start_round(begun)
+    finish_round(begun, 2, "full")
+    return begun
+
+
+def test_a_clean_rebase_after_the_review_of_a_conflict_needs_no_review(read_conflict):
+    move_base(read_conflict)
+    rebase(read_conflict)
+
+    out = state(read_conflict)
+
+    has_line(out, "next: outside")
+    has_not(out, "review:")
+
+
+def test_a_new_conflict_after_the_review_of_a_conflict_is_reviewed(read_conflict):
+    rebase_over_a_line(read_conflict)
+
+    has_line(state(read_conflict), "next: review")
+
+
+def test_a_conflict_with_a_later_commit_is_reviewed(begun):
+    """The first round read the first commit, which has no conflict with the new base."""
+    steps = begun / "steps.go"
+    steps.write_text("// task\n" + steps.read_text())
+    git(begun, "commit", "-q", "-am", "T-7: wip build 1")
+    start_round(begun)
+    finish_round(begun, 1, "full")
+    save(begun, "fix r1 #1")
+    start_round(begun)
+    finish_round(begun, 2, "full")
+
+    rebase_by_hand(begun, "steps.go", steps.read_text().replace("// fix r1", "// base\n// fix r1"))
+
+    out = state(begun)
+    has_line(out, "next: review")
+    has(out, "1 commit ")
+
+
+def read_before_commit(app, name, text, again=False):
+    """A round, or two, that read this text of the file before its commit. Then the commit and the squash."""
+    commit(app, "fares.go", "package conf\n", "T-7: wip build 1")
+    (app / name).write_text(text)
+    start_round(app)
+    finish_round(app, 1, "full")
+    if again:
+        commit(app, "fares.go", "// more\n", "T-7: wip fix r1 #1")
+        start_round(app)
+        finish_round(app, 2, "full")
+    git(app, "commit", "-q", "-am", "T-7: wip build 2")
+    squash(app)
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["one round", "a later round too"])
+def test_a_conflict_in_code_read_before_its_commit_is_reviewed(begun, again):
+    text = (begun / "steps.go").read_text()
+    read_before_commit(begun, "steps.go", f"{text}// task\n", again)
+    rebase_by_hand(begun, "steps.go", f"{text}// base\n// task\n")
+    step(begun, "done", "finish", "squashed 2, rebased")
+
+    has_line(state(begun), "next: review")
+
+
+def test_a_clean_rebase_of_code_read_before_its_commit_needs_no_review(begun):
+    text = (begun / "steps.go").read_text()
+    read_before_commit(begun, "steps.go", f"// task\n{text}")
+    move_base(begun, "steps.go", "// base\n")
+    rebase(begun)
+    step(begun, "done", "finish", "squashed 2, rebased")
+
+    has_line(state(begun), "next: record")
+
+
+@pytest.mark.parametrize(
+    ("later", "next_line"),
+    [("", "next: record"), ("// task\n// more\n", "next: review")],
+    ids=["dropped", "changed"],
+)
+def test_a_squash_without_the_uncommitted_code_that_a_round_read(begun, later, next_line):
+    save(begun, "build 1")
+    save(begun, "build 2")
+    committed = (begun / "steps.go").read_text()
+    append(begun / "steps.go", "// task\n")
+    start_round(begun)
+    finish_round(begun, 1, "full")
+    (begun / "steps.go").write_text(committed)
+    if later:
+        commit(begun, "steps.go", later, "T-7: wip build 3")
+    move_base(begun)
+    squash(begun)
+    rebase(begun)
+    step(begun, "done", "finish", "squashed, rebased")
+
+    has_line(state(begun), next_line)
+
+
+@pytest.mark.parametrize("read", [True, False], ids=["a read test", "a later test"])
+@pytest.mark.parametrize("take_base", [rebase_by_hand, merge_by_hand])
+def test_a_conflict_in_a_test_needs_no_review(built, take_base, read):
+    commit(built, "steps_test.go", "// task\n", "T-7: wip fix r1 #1")
+    if read:
+        # with new code, only this round knows the squash
+        save(built, "fix r1 #2")
+        start_round(built, kind="full")
+        finish_round(built, 2, "full")
+    squash(built)
+    take_base(built, "steps_test.go", "// base and task\n")
+    step(built, "done", "finish", "squashed 3, took the base in")
+
+    out = state(built)
+
+    has_line(out, "next: record")
+    has_not(out, "review:")
+
+
+def test_a_rebase_that_git_cannot_judge_is_reviewed(built, tmp_path):
+    move_base(built)
+    squash(built)
+    rebase(built)
+    step(built, "done", "finish", "squashed 2, rebased")
+
+    has_line(state(built, env=git_that(tmp_path, "merge-tree", "exit 129")), "next: review")
+
+
+def test_a_new_message_on_the_same_base_needs_no_review(built, tmp_path):
+    second = revision(built)
+    git(built, "reset", "-q", "--hard", "HEAD^")
+    git(built, "commit", "-q", "--amend", "-m", "T-7: wip build one")
+    git(built, "cherry-pick", second)
+
+    has_not(state(built, env=git_that(tmp_path, "merge-tree", "exit 129")), "review:")
+
+
+def test_a_read_commit_that_is_gone_leaves_the_id_to_decide(built):
+    move_base(built)
+    squash(built)
+    rebase(built)
+    step(built, "done", "finish", "squashed 2, rebased")
+    lose_the_read_commits(built)
+
+    has_line(state(built), "next: record")
 
 
 def test_the_pr_comes_after_finish_and_record(finished):

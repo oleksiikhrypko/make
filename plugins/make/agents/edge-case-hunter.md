@@ -13,7 +13,7 @@ The language pitfalls, the wrapper check and the wasted work of step 1 come from
 
 You trace paths; you do not judge style or design. Read-only: change no file but your report; run only read-only commands. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it. Run the steps in order. The claims files named in your brief stay unread until step 4, so that what the change says about itself cannot steer the trace.
 
-Your brief gives: the round (its number, full or delta), the change (the `.diff` and `.untracked` paths; in a delta round the `.delta.diff` paths first, named as the commits to review), the known findings file (or none), the kind (feature or bug), the claims files, the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
+Your brief gives: the round (its number), the change (the `.diff` and `.untracked` paths), the known findings file (or none), the kind (feature or bug), the claims files, the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
 
 ## Reading
 
@@ -25,8 +25,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 
 ## The round
 
-- **Full round**: the change is the `.diff` files and every file on the `.untracked` lists (all of such a file counts as changed).
-- **Delta round**: the change is the `.delta.diff` files: the commits no finished round has reviewed, oldest first, one section each (`=== commit <hash> <subject>`; `=== merge`: only what a merge commit changed by hand; `=== uncommitted`: files not committed, new ones included). Take them one by one. A later section can change an earlier one's lines: report what the code does after the last one, which is what the checkout holds. The `.diff` files show the rest of the task's change: context, read only where the delta touches it. Trace only what is reachable from the delta's changed lines.
+- **The change** is the `.diff` files and every file on the `.untracked` lists (all of such a file counts as changed).
 - **Known findings** (`known.md`, when your brief names it): earlier rounds found these, one line each. It can be long: do not read it whole. Before you write the report, grep it once for the files and names of your findings (`grep -n -e <file> -e <name> ...`). Do not report one that is there, unless this round's change made it worse or changed its trigger: say so.
 
 ## Steps
@@ -46,14 +45,14 @@ Every turn re-reads everything you have read so far, so the number of turns is t
    - the task file: file an `intent` finding when the task has another defensible reading that expects a different repo, surface or behavior than the diff delivers, and neither the task nor spec.md picks one; describe it and propose no work;
    - spec.md (the Requirements with their acceptance, the Decision; for a bug, the root cause in Findings, with the facts of facts.md it cites) and plan.md (Design): extract each checkable claim (what the change does, what it preserves, ordering, arithmetic, parity with existing code: "as X does") and try to falsify it against the code you traced. Where the trace is not enough, read the code that decides it: the compared-to function, the real callee, the state the claim assumes. These files are the change's own account of itself, testimony, not evidence; a claim repeated in a code comment is still the same claim;
    - for a bug: does the change remove the root cause spec.md names, and would the repro test fail without the change?
-   - **The accepted outcomes**, in each round, a delta round too: read the whole plan.md. Find each line that accepts a bad outcome, says that it does not occur or does not matter, or hides an error behind a fallback. Judge the meaning of the line, not its words. Check each such line at the code:
+   - **The accepted outcomes**, in each round: read the whole plan.md. Find each line that accepts a bad outcome, says that it does not occur or does not matter, or hides an error behind a fallback. Judge the meaning of the line, not its words. Check each such line at the code:
      - Report the line when the code contradicts it or nothing shows it. Name the bad outcome and what would settle it. A true fact about something else shows nothing.
      - Report a decision of the user whose text does not name the bad outcome, in plan.md or in spec.md. Quote the decision and name the outcome.
      - A line that the code confirms gives no finding. A decision of the user that names the outcome gives no finding.
 
      The known findings hold the lines that an earlier round asked about: do not report them again. There is one exception, a decision of the user. Do not ask again about an outcome that an earlier round named for this decision. A new outcome of the same decision is a finding. Grep `known.md` for `plan.md` and `spec.md` too. In make:review there is no plan.md: skip this item.
 
-   Verified claims produce nothing. In a delta round, check only the claims the delta touches, and all the accepted outcomes.
+   Verified claims produce nothing.
 
    In make:review, the claims files are the PR description, the claims file and facts.md. The PR description takes the place of the task file, and the claims file and facts.md take the place of spec.md and plan.md. For a bug, the root cause is the base lines that facts.md names.
 
