@@ -1090,6 +1090,23 @@ def finished(folder):
     return finish(folder)
 
 
+@pytest.mark.parametrize(
+    "terminal",
+    [{"VSCODE_PID": "1"}, {"TERM_PROGRAM": "vscode"}, {"VSCODE_PID": "1", "TERM_PROGRAM": "vscode"}],
+    ids=["the process", "the terminal", "both"],
+)
+def test_a_finished_page_does_not_see_the_vs_code_of_the_developer(folder, tmp_path, code, monkeypatch, terminal):
+    """The hook of a test sees no VS Code. When ready promises the page there, a slow browser ends the hook too early."""
+    for name in ("VSCODE_PID", "TERM_PROGRAM"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {"HOME": str(tmp_path / "home"), **code[0], **terminal}.items():
+        monkeypatch.setenv(name, value)
+
+    finish(folder)
+
+    assert not (folder / "asking/promised").exists()
+
+
 @pytest.fixture
 def actions():
     """Runs a function of the test when the page asks for it: await act("name")."""

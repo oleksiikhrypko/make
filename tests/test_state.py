@@ -522,6 +522,65 @@ def test_a_dropped_review_that_starts_again_goes_on_with_its_round(started_round
     has_not(out, "skip: review")
 
 
+@pytest.fixture
+def breaks_ask(started_round):
+    """The file with the user's request for breaks in the started round."""
+    request = started_round.ctx / "review/breaks.ask"
+    request.write_text('The user asks for breaks: "check the tests with breaks"\n')
+    return request
+
+
+@pytest.mark.parametrize("at_work", ["review", "fix"])
+def test_a_skip_of_review_ends_the_request_for_breaks(started_round, breaks_ask, at_work):
+    if at_work == "fix":
+        step(started_round.workspace, "started", "fix")
+        step(started_round.workspace, "agent", "fix", "a1")
+
+    step(started_round.workspace, "skip", "review", "the user: stop the review")
+
+    assert not breaks_ask.exists()
+
+
+def let_the_round_end(task):
+    """The user keeps the round at work, and wants no review after it."""
+    step(task.workspace, "started", "review")
+    step(task.workspace, "agent", "review", "a1")
+    step(task.workspace, "skip", "review", "the user: let this round end, then no reviews")
+
+
+def test_a_round_that_may_end_keeps_the_request_for_breaks_for_a_new_agent(started_round, breaks_ask):
+    let_the_round_end(started_round)
+    assert breaks_ask.exists()
+
+    stop_agent(started_round, "review")
+
+    assert breaks_ask.exists(), "the main session launches a failed step once more"
+
+
+def test_one_more_review_while_the_dropped_one_works_keeps_the_request_for_breaks(started_round, breaks_ask):
+    let_the_round_end(started_round)
+
+    ask_again(started_round, "review")
+
+    assert breaks_ask.exists()
+
+
+def test_a_review_after_a_dropped_one_has_no_old_request_for_breaks(started_round, breaks_ask):
+    let_the_round_end(started_round)
+    stop_agent(started_round, "review")
+
+    ask_again(started_round, "review")
+
+    assert not breaks_ask.exists()
+
+
+@pytest.mark.parametrize("verb, name", [("skip", "outside"), ("next", "review")])
+def test_other_words_of_the_user_keep_the_request_for_breaks(started_round, breaks_ask, verb, name):
+    step(started_round.workspace, verb, name, "the user: other words")
+
+    assert breaks_ask.exists()
+
+
 def lines_after(out, heading):
     """The list that step.sh prints under this heading."""
     found = re.search(rf"^{re.escape(heading)}\n((?:  .*\n)+)", out, flags=re.MULTILINE)

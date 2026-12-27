@@ -74,6 +74,8 @@ The findings of the first review are all fixed, except those that you put off. A
 
 The step gives an advice. It is "fix" when a finding is `high`, or when a normal run of the user meets a `medium` one. Each such finding says in words which run meets it, or which rare case does. Else the advice is "stop". A defect that your change did not cause does not bring "fix", also when it is `high`. The advice and the question name each such `high` or `medium` one, and you can still choose to fix it.
 
+The reviewer of missing tests only reads the code and the tests. The review drops a missing test when its break changes only the look of a result. It keeps each missing test for new behavior that the task asks for. To let this reviewer break a copy of the code and run the tests, write for example "in the next review, check the tests with breaks". This holds for one review, and it can take more than an hour: the longest run took 101.7 minutes.
+
 When a person sees the change, for example on a screen or in the output of a command, `spec` writes so into spec.md. After the findings of the first review are fixed, make then prepares an example and gives you 3 to 5 steps to try by hand: what to do, and what must come. When a step shows something else, write what you saw: it is fixed before the next review. The offer comes one time. When the first review leaves nothing to fix, the offer comes at the start of the next review or of `outside`. When the session answers the questions by the recommendation, the run does not wait, and its report has the steps.
 
 ### What you can write

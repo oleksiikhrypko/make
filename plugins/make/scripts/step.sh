@@ -168,6 +168,14 @@ esac
 
 res=$("$here/resolve.sh" "$ws" "$task" 2>/dev/null)
 nxt=$(printf '%s\n' "$res" | sed -n 's/^next: //p' | tail -n 1)
+# the request for breaks is for the dropped review only. When the user lets the round at work end, the request stays for it,
+# also for a new agent after a failure. Then review.sh done ends it, or the words that ask for a review again
+dropped=
+case "$verb $3" in
+  "skip review") dropped=1 ;;
+  "next review") printf '%s\n' "$res" | grep -q '^skip: review ' && dropped=1 ;;
+esac
+[ -z "$dropped" ] || printf '%s\n' "$res" | grep -q '^agent: review: ' || rm -f "$ctx/review/breaks.ask"
 # after the end or the drop of record, steps before the PR can still come: the rest of the run, or a change in words that came
 # while record worked. They run by the settings. So the mark waits until next: is past them, and then the user gets the
 # questions back one time: words that the user gives later stay

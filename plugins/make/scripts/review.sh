@@ -61,6 +61,9 @@
 # last finished round that had this reviewer; with no such file, no finished round had it. rollout.ask is the
 # user's request for this reviewer, until a round that had it is finished: what the first answer to the request said
 # that the reviewer reads, "the new commits" or "the whole change".
+# breaks.ask is the user's request that the reviewer of missing tests breaks a copy of the code. The review step writes
+# it, a new start of the round keeps it, and the end of the round deletes it. "step.sh skip" of the review deletes it too,
+# but not while an agent works on the round.
 # round.next is the kind of the started round: full, or delta for a round of an earlier version, which read only the new
 # commits.
 # <repo>.reviewed.next is the started round's own list, so a round that dies before its triage reviews the same
@@ -230,19 +233,22 @@ if [ "$mode" = done ]; then
       [ -e "$f" ] || continue
       mv -f "$f" "${f%.next}"
     done
-    rm -f "$out/rollout.next" "$out/round.next"
+    rm -f "$out/rollout.next" "$out/round.next" "$out/breaks.ask"
   fi
   # a finding that got no row is lost to fix: the newest round's reviewers: line against the rows of its table. A
-  # medium finding with no run counts as one that a normal run meets
+  # medium finding with no run counts as one that a normal run meets. A kept low finding that needs only a test would
+  # reach fix, and its test is not worth it
   awk "$rowlib"'
-    /^## [0-9]/ { said = -1; rows = 0; bare = ""; next }
+    /^## [0-9]/ { said = -1; rows = 0; bare = low = ""; next }
     /^reviewers:/ { said = 0; n = split($0, part, ","); for (i = 1; i <= n; i++) if (match(part[i], /[0-9]+[ \t]*$/)) said += substr(part[i], RSTART) }
     /^\|[ ]*[0-9]+[ ]*\|/ {
       rows++
       if (cells($0) >= 8 && kept() && c[5] ~ /^(high|medium)/ && c[10] !~ /^(normal|rare):[ \t]*[^ \t]/) bare = bare (bare == "" ? "" : ", ") "#" c[1]
+      if (kept() && c[5] ~ /^low/ && only_test() && c[7] == "") low = low (low == "" ? "" : ", ") "#" c[1]
     }
     END {
       if (bare != "") printf "done: the table names no run for %s: write \"normal: <the run of the user>\" or \"rare: <the case>\" into the run cell of each\n", bare
+      if (low != "") printf "done: the table keeps a low finding that needs only a test: %s: drop each with the reason in its evidence, or correct the verdict\n", low
       if (said >= 0 && said != rows) printf "done: the reviewers: line counts %d finding(s) and the round\047s table has %d row(s): every finding gets a row, dropped ones included\n", said, rows
     }
   ' "$out/triage.md" 2>/dev/null

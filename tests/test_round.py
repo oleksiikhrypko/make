@@ -22,6 +22,7 @@ from helpers import (
     move_base,
     revision,
     rollout,
+    row,
     run_round,
     script,
     start_round,
@@ -212,6 +213,55 @@ def test_done_warns_about_findings_with_no_row_and_ends_the_round(begun):
     review = ctx_of(begun) / "review"
     assert (review / "ROOT.reviewed").is_file()
     assert not (review / "ROOT.reviewed.next").exists()
+
+
+def test_done_names_a_low_missing_test_that_the_table_keeps(begun):
+    start_round(begun)
+    rows = [
+        row(1, verdict="low", fix="Test only: x"),
+        row(2, fix="Test only: x", run="normal: x"),
+        row(3, verdict="low"),
+        row(4, verdict="low", route="drop", fix="Test only: x"),
+        row(5, verdict="low", decision="fixed 2026-12-26 abc1234", evidence="carried", fix="Test only: x"),
+    ]
+
+    out = finish_round(begun, 1, "full", "edge cases 0, verification gaps 5", "".join(rows))
+
+    has_line(
+        out,
+        "done: the table keeps a low finding that needs only a test: #1: "
+        "drop each with the reason in its evidence, or correct the verdict",
+    )
+
+
+@pytest.fixture
+def asked_for_breaks(begun):
+    """The user asked for breaks in the started round, and the step keeps the words in a file."""
+    start_round(begun)
+    (ctx_of(begun) / "review/breaks.ask").write_text('The user asks for breaks: "check the tests with breaks"\n')
+    return begun
+
+
+def test_done_ends_the_request_for_breaks(asked_for_breaks):
+    finish_round(asked_for_breaks, 1, "full")
+
+    assert not (ctx_of(asked_for_breaks) / "review/breaks.ask").exists()
+
+
+def test_a_request_for_breaks_outlives_a_new_start_of_the_round(asked_for_breaks):
+    append(asked_for_breaks / "conf.go", "\nconst Level = 2\n")
+
+    start_round(asked_for_breaks)
+
+    has(review_file(asked_for_breaks, "breaks.ask"), "check the tests with breaks")
+
+
+def test_a_round_that_stays_open_keeps_the_request_for_breaks(asked_for_breaks):
+    rollout(asked_for_breaks, "ask")
+
+    has(finish_round(asked_for_breaks, 1, "full", report=False), "done: the round stays open")
+
+    has(review_file(asked_for_breaks, "breaks.ask"), "check the tests with breaks")
 
 
 @pytest.fixture

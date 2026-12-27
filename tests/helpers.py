@@ -434,7 +434,8 @@ def changed(old, new, text=GOOD):
 
 
 def ask(verb, folder, *words, session="s1", env=None, stdin=None, code=0):
-    env = {"CLAUDE_CODE_SESSION_ID": session, **(env or {})}
+    # the hook of a test sees no VS Code, so ready must not see the one where the tests run
+    env = {"CLAUDE_CODE_SESSION_ID": session, "VSCODE_PID": None, "TERM_PROGRAM": None, **(env or {})}
     return script("ask.sh", verb, folder, *words, env=env, stdin=stdin, code=code).stdout
 
 

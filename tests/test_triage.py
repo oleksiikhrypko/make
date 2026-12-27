@@ -135,7 +135,8 @@ def test_done_names_a_finding_with_no_run(built, kind):
         row(9, run="rare: "),
         row(10, run="normal:"),
     ]
-    write_rounds(ctx_of(built), {"round 1, full": [row(11)], f"round 2, {kind}": rows})
+    earlier = [row(11), row(12, verdict="low", fix=MISSING_TEST)]
+    write_rounds(ctx_of(built), {"round 1, full": earlier, f"round 2, {kind}": rows})
 
     [line] = review(built, "done", *(["outside"] if kind == "outside" else [])).splitlines()
 
