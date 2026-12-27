@@ -158,7 +158,12 @@ def run_page(chrome):
         test += " out.textContent = JSON.stringify([found, {...localStorage}]); document.body.replaceChildren(out) })"
         before = f"Object.assign(localStorage, {json.dumps(saved)}); {before}"
         command = chrome(page, test, f"--virtual-time-budget={ms}", "--dump-dom", before=before)
-        out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=150).stdout.decode()
+        try:
+            out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=150).stdout
+        except subprocess.TimeoutExpired as late:
+            # on a busy computer Chrome can print the page and then not end
+            out = late.stdout or b""
+        out = out.decode()
         found = re.search(r'<pre id="found">(.*?)</pre>', out, flags=re.DOTALL)
         assert found, f"the test script did not end:\n{out[-3000:]}"
         found, entries = json.loads(html.unescape(found[1]))
@@ -378,6 +383,31 @@ def test_the_tab_has_the_heading_of_the_page(folder, decide, title):
     explain(folder, decide=decide)
 
     has(build(folder).read_text(), f"<title>{title}</title>")
+
+
+def never_ends(printed):
+    """In place of subprocess.run: a Chrome that printed this and was stopped at the time limit."""
+
+    def run(command, timeout, **more):
+        raise subprocess.TimeoutExpired(command, timeout, output=printed)
+
+    return run
+
+
+def test_a_page_counts_when_chrome_prints_it_and_does_not_end(talk, run_page, monkeypatch):
+    page = build(talk)
+    monkeypatch.setattr(subprocess, "run", never_ends(b'<pre id="found">["a text", {}]</pre>'))
+
+    assert run_page(page, "return shown()") == "a text"
+
+
+@pytest.mark.parametrize("printed", [None, b"<p>half a page"], ids=["nothing", "no result"])
+def test_a_chrome_that_does_not_end_and_gives_no_result_fails(talk, run_page, monkeypatch, printed):
+    page = build(talk)
+    monkeypatch.setattr(subprocess, "run", never_ends(printed))
+
+    with pytest.raises(AssertionError, match="the test script did not end"):
+        run_page(page, "return shown()")
 
 
 def test_the_page_of_a_short_set_has_the_scheme_of_its_explanation(folder, run_page):

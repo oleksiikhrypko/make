@@ -1,7 +1,7 @@
 {
   "name": "make",
   "version": "0.1.27",
-  "description": "A task flow for Claude Code: /make:task leads a feature or a bug in one session from its text to its pull request and the comments of the reviewers, with an agent for each step; /make:show writes a web page that explains a task's problem and solution, or what you ask for, and can take your answers; /make:review reviews the PR or MR of another developer with the same reviewers and writes the comments to leave.",
+  "description": "A task flow for Claude Code: /make:task leads a feature or a bug in one session from its text to its pull request and the comments of the reviewers, with an agent for each step; /make:show writes a web page that explains a task's problem and solution, or what you ask for, and can take your answers; /make:review reviews the PR or MR of another developer with the same reviewers and writes the comments to leave; /make:research finds the cause of a bug or explains how a flow works, and writes a report with proofs.",
   "author": {
     "name": "oleksiikhrypko"
   },

@@ -392,6 +392,14 @@ def git_that(folder, word, action):
     return programs(folder / "shim", git=f'{test}\nexec "{shutil.which("git")}" "$@"')
 
 
+def refused_by_ssh(app, folder, *warnings):
+    """An environment whose ssh writes these warnings and gets no access. app then has an ssh origin."""
+    git(app, "remote", "set-url", "origin", "ssh://git@h.invalid/x.git")
+    lines = "".join(f"echo '{line}' >&2\n" for line in (*warnings, "Permission denied (publickey)."))
+    programs(folder / "ssh", refuses=f"{lines}exit 255")
+    return {"GIT_SSH_COMMAND": f"{folder}/ssh/refuses"}
+
+
 def programs(folder, **texts):
     """An environment in which these shell texts take the place of the programs with their names."""
     folder.mkdir()

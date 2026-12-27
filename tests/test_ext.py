@@ -1,5 +1,6 @@
 import json
 import os
+import re
 
 import pytest
 
@@ -16,6 +17,7 @@ from helpers import (
     links_to,
     mate_of,
     programs,
+    refused_by_ssh,
     revision,
     row,
     script,
@@ -161,7 +163,8 @@ def test_open_keeps_the_branch_the_head_and_the_changes_of_the_clone(app):
 def test_open_stops_when_origin_does_not_have_the_head_branch(app):
     out = open_pr(app, head="nobranch", oid=NO_SUCH_HEAD)
 
-    has(out, "STOP: FETCH FAILED: origin nobranch")
+    # git names the branch again in its reason
+    assert re.search("STOP: FETCH FAILED: origin nobranch: .*nobranch", out)
     assert not reviews(app).exists()
 
 
@@ -246,6 +249,12 @@ def test_the_fetch_keeps_the_ssh_command_of_the_user(app, tmp_path, monkeypatch,
 
     has(open_pr(app, env=env), "STOP: FETCH FAILED: origin feature/x")
     has(calls.read_text(), f"{'myssh' if configured else 'ssh'} {options}")
+
+
+def test_open_gives_the_reason_and_not_the_warning_of_ssh(app, tmp_path):
+    env = refused_by_ssh(app, tmp_path, "Warning: Permanently added (ED25519) to the list of known hosts.")
+
+    has_line(open_pr(app, env=env), "STOP: FETCH FAILED: origin feature/x: Permission denied (publickey).")
 
 
 # the runs of a review: a line of the file runs for each head that open gives to a review

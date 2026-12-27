@@ -22,6 +22,13 @@ changed_in() {
   fi
 }
 
+# not_ignored <workspace> <path in context/>: prints the top folder of the repo that does not ignore the path. Fails when
+# git ignores it, and with no repo
+not_ignored() {
+  local top
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && ! git -C "$1" check-ignore -q "$ctxname/$2" && printf '%s\n' "$top"
+}
+
 default_base() { git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main; }
 
 # brings a base that is a remote's branch (<remote>/<branch>) up to that remote, this one branch alone: what the task
@@ -32,6 +39,34 @@ fetch_base() {
   [ "$remote" != "$2" ] && git -C "$1" remote get-url "$remote" >/dev/null 2>&1 || return 0
   GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" \
     git -C "$1" fetch -q --no-recurse-submodules "$remote" "${2#*/}" 2>/dev/null
+}
+
+# origin_git <repo> <word>...: a git command that talks to origin. Never prompts in the terminal. For an HTTPS origin with
+# no saved password, git still runs the program of GIT_ASKPASS, core.askPass or SSH_ASKPASS, which can open a window: the
+# one of VS Code also gives the GitHub login with no window. Without a network, ssh gives up within seconds, but an HTTPS
+# origin can wait for the timeout of the system, more than a minute. An HTTP origin that takes the connection and stays
+# silent has no limit, unless the caller sets GIT_HTTP_LOW_SPEED_LIMIT and GIT_HTTP_LOW_SPEED_TIME. The user's ssh command
+# first, because GIT_SSH_COMMAND overrides core.sshCommand
+origin_git() {
+  local repo=$1 ssh; shift
+  ssh=${GIT_SSH_COMMAND:-$(git -C "$repo" config core.sshCommand || echo ssh)}
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh -o BatchMode=yes -o ConnectTimeout=5" git -C "$repo" "$@"
+}
+
+first_line() { printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | head -n 1; }
+
+# git_reason <text>: why a git command that talks to origin failed. Before the reason, ssh, git and a login helper can write
+# their warnings, and GitLab a frame of "remote:" lines with no text
+git_reason() { first_line "$(printf '%s\n' "$1" | grep -vE '^([Ww]arning: |[*][*] |@+[[:space:]]*$|remote:[[:space:]]*=*[[:space:]]*$)')"; }
+
+# fetch_branch <repo> <branch> [<option of git fetch>...]: brings origin/<branch> up to origin, or prints the reason of git
+# and fails. An explicit refspec, because a clone with a narrow fetch refspec does not update origin/<branch> from
+# "git fetch origin <branch>"
+fetch_branch() {
+  local err repo=$1 branch=$2; shift 2
+  err=$(origin_git "$repo" fetch -q --no-recurse-submodules "$@" origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>&1) && return 0
+  git_reason "$err"
+  return 1
 }
 
 # mid-rebase or mid-bisect HEAD is detached, and the rebase or bisect state names the branch

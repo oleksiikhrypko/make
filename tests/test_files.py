@@ -76,6 +76,12 @@ def test_a_reviewer_runs_at_effort_high(name):
     has_line(agent_header(name), "effort: high")
 
 
+@pytest.mark.parametrize(("name", "effort"), [("researcher", "max"), ("research-check", "high")])
+def test_an_agent_of_research_runs_on_opus_at_its_effort(name, effort):
+    has_line(agent_header(name), "model: opus")
+    has_line(agent_header(name), f"effort: {effort}")
+
+
 @pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
 def test_a_skill_has_the_name_of_its_folder(path):
     has_line(header(path), f"name: {path.parent.name}")
@@ -149,6 +155,8 @@ def test_the_scripts_that_a_skill_may_run_exist(path):
         ("show", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ask.sh *)"),
         ("review", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ext.sh *)"),
         ("review", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/memory.sh *)"),
+        ("research", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *)"),
+        ("research", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/research.sh *)"),
     ],
 )
 def test_a_skill_may_use_a_tool_with_no_question(skill, tool):
@@ -274,6 +282,19 @@ def test_resolve_reads_each_status_of_spec(built):
     for form in forms:
         (ctx_of(built) / "spec.md").write_text(f"# Spec: x\n**Status**: {form}\n")
         has(state(built), stages[re.match(r"\w+", form)[0]])
+
+
+def test_research_list_reads_each_status_of_the_researcher(tmp_path):
+    text = (PLUGIN / "agents/researcher.md").read_text()
+    [draft] = re.findall(r"^\*\*Status\*\*: .*$", text, flags=re.MULTILINE)
+    [checked] = re.findall(r"Set `(\*\*Status\*\*: [^`]+)`", text)
+    folder = tmp_path / "context/research/ABC-123-2026-12-27_11-37-05"
+    folder.mkdir(parents=True)
+    (folder / "request.md").touch()
+
+    for form, said in ((draft, "unfinished, the report is not checked"), (checked, "finished")):
+        (folder / "report.md").write_text(f"# x\n{form}\n")
+        has_line(script("research.sh", "list", tmp_path).stdout, f"2026-12-27 11:37:05 {said}: {folder}")
 
 
 def test_resolve_reads_the_live_check_line_of_spec(reviewed):
