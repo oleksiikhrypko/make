@@ -163,10 +163,10 @@ def indent_at(text, place):
 
 
 def insert(text, start, entries):
-    """The text with the entries at the start of an object. start is the place after its brace."""
+    """The text with the entries at the start of an object or a list. start is the place after its bracket."""
     plain = parse(text)[0]
     first = re.compile(r"\s*").match(plain, start).end()
-    empty = plain[first] == "}"
+    empty = plain[first] in "}]"
     line = re.compile(r"[^\S\n]*\n").match(plain, start)
     if not line:
         return text[:start] + ", ".join(entries) + ("" if empty else ", ") + text[start:]

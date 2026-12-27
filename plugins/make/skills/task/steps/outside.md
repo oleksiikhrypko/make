@@ -1,6 +1,6 @@
 # outside
 
-One more review of the finished change, by two commands of other plugins. `/pr-review-toolkit:review-pr errors` looks for silent failures. The built-in `/code-review xhigh` looks for bugs. The step runs one time for a task: after the last review round and before finish. The user's words run it again. This step finds and judges. It changes no code and takes no decision on a finding: fix does that. It asks no question. The one exception is the live check, when no earlier step offered it. `review/` here is `<ctx>/review/`.
+One more review of the finished change, by two commands of other plugins. `/pr-review-toolkit:review-pr errors` looks for silent failures. The built-in `/code-review xhigh` looks for bugs. The step runs one time for a task: after the last review round and before finish. The user's words run it again. This step finds and judges. It changes no code and takes no decision on a finding: fix does that. It asks no question: the answer of the user on the settings of the task is also the yes to the two commands (the `settings:` line of the State block). The one exception is the live check, when no earlier step offered it. `review/` here is `<ctx>/review/`.
 
 Stages and the files that close each (rule 12): 1 `review/outside.next`; 2 `review/outside-errors.md` and `review/outside-code-review.md`; 4 the heading in `review/triage.md`, then `review.sh done`. Stage 3 writes no file. Except after **A stopped run that has its triage**, always start the stages with the command of stage 1: it says which reports are left to write.
 
@@ -8,19 +8,14 @@ Stages and the files that close each (rule 12): 1 `review/outside.next`; 2 `revi
 - the State block at the start of this call has `interrupted: outside was started at <time>`;
 - `review/triage.md` has an outside heading of that time or later. `grep -n 'outside)$' "<ctx>/review/triage.md"` prints the outside headings.
 
-Then this call does one of these:
-- In a step agent, close the stopped run, also when the brief has the words "run the outside review again": a second launch repeats the brief, so the words are not a new request.
-- In a call by hand whose words do not ask for the outside review again, close the stopped run.
-- In a call by hand whose words ask for the outside review again, run `<scripts>/review.sh done "<ctx>" outside`. Then go on below with a new run: both commands run.
+Then close the stopped run, also when the brief has the words "run the outside review again": a second launch repeats the brief, so the words are not a new request. Log no new `started` line and launch nothing. Run `<scripts>/review.sh done "<ctx>" outside`, go to stage 5 with the rows and the lines under that heading, and then run `step.sh done`. A new `started` line is later than the heading, so after one more stop this check does not find the heading. The report and the outcome say that the stopped run is closed and that this run started no command. The report also says that the words "run the outside review again" run both commands.
 
-To close the stopped run, log no new `started` line and launch nothing. Run `<scripts>/review.sh done "<ctx>" outside`, go to stage 5 with the rows and the lines under that heading, and then run `step.sh done`. A new `started` line is later than the heading, so after one more stop this check does not find the heading. The report says that the stopped run is closed, and that the words "run the outside review again" run both commands.
-
-**On the user's words.** When the user's words started this step and `next:` names a different step, look for these lines in the State block:
-- an `interrupted:` or `asks:` line of a different step;
+**On the user's words.** When the user's words started this step (a `redirect:` line names it, or `next:` names a different step), look for these lines in the State block:
+- an `interrupted:` or `asks:` line of a different step. One exception: a pr-check or a proof with no `agent:` line. The user stopped it, so outside goes first. The report says that the stopped step runs again when the user asks for it. When `reports/pr-check.md` has a `## Failure <n>` with no commit, the files that `git -C <repo> status --short` shows can be its half-done repair. Then name them under `For the user:`, and say that this run read them;
 - a `review:` line that says that a round is started or was started;
 - a `comments:` line.
 
-With one of them, name its step, and stop: that step goes first. Else run `<scripts>/step.sh next "<ctx>" outside "<the user's words>"`, so that an interrupted outside step stays next. Then follow rule 3.
+With one of them, do rule 3, A run with nothing to do now, and end with `STEP STOPPED: <its step> goes first`. Else run `<scripts>/step.sh next "<ctx>" outside "<the user's words>"`, so that an interrupted outside step stays next. Then follow rule 3.
 
 **The live check.** When the State block has a `live check:` line, no earlier step ended the offer. For example, the first review kept no finding, so no fix session ran. Read `<skill>/live-check.md` and do it before stage 1. On `asks: outside`, the set is the question of the live check: go on in that file. A problem that it finds is fixed first: then this step runs no stage and launches nothing. After the fix comes a review of the whole change, and then this step comes again.
 
@@ -33,9 +28,9 @@ With one of them, name its step, and stop: that step goes first. Else run `<scri
    It fetches each repo's base branch with no question (rule 4). For each repo with a change it prints the absolute path, the first and the last commit, and the files that are not committed. It also writes `review/known.md`. Its other lines:
    - `goes on, the code did not change`: a report that is there stays valid;
    - `starts again, the code changed after its start:`: the lines under it name each difference. Keep them for the report, because a command can have caused them. Both commands run again;
-   - `this start is closed, triage.md has its heading: ...`: an earlier call stopped before `done`. Run `<scripts>/review.sh done "<ctx>" outside`. When the words of this call ask for the outside review again, run the command of stage 1 again: both commands run. Else launch nothing, and go to stage 5 with the rows and the lines under that heading.
+   - `this start is closed, triage.md has its heading: ...`: an earlier call stopped before `done`. Run `<scripts>/review.sh done "<ctx>" outside`. When the note asks for the outside review again, run the command of stage 1 again: both commands run. Else launch nothing, go to stage 5 with the rows and the lines under that heading, and say in the report that the earlier run is closed.
    - `nothing changed against the base`: launch nothing. Both commands are `not run`. Go to stage 4;
-   - `not started, a repo has no merge base`: report the line, log no done, and stop. In a step agent, end with `STEP STOPPED: <the line>`;
+   - `not started, a repo has no merge base`: log no done, and end with `STEP STOPPED: <the line>`;
    - `<repo>: FETCH FAILED: ...`: go on, and say in the report that the base may be stale.
 2. **The commands.** For each file that `reports to write:` names, launch one `general-purpose` agent with `model: opus`. Launch them in one message, so that they run at the same time, and wait for both. Put no other agent between this step and them.
 

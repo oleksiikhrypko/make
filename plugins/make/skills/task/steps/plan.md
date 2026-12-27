@@ -8,9 +8,9 @@ A `redirect:` line that names plan with `redo`: spec.md changed after the plan w
 
 A question that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
 
-1. **Plan.** This session starts with nothing but the files: read the task file with its images, `<ctx>/spec.md` and `<ctx>/facts.md`, then `<skill>/templates/plan.md`. The user answered the questions in spec, and spec.md's Open questions holds the answers; for a question still open there, take its default.
+1. **Plan.** You start with nothing but the files: read the task file with its images, `<ctx>/spec.md` and `<ctx>/facts.md`, then `<skill>/templates/plan.md`. The user answered the questions in spec, and spec.md's Open questions holds the answers; for a question still open there, take its default.
 
-   A note of this call that contradicts a fact in facts.md: quote it with its path:line and ask before going on. A note that picks another row of spec.md's Options, or changes a recorded answer or a requirement: the decision changes, which is spec's work. Say so and ask: go back (`/make:task <the note>` in a new session reworks the decision and checks it again), or go on here, in which case update spec.md as step 3 says before anything else.
+   A note of this call that contradicts a fact in facts.md: quote it with its path:line and ask before going on. A note that picks another row of spec.md's Options, or changes a recorded answer or a requirement: the decision changes, which is spec's work. Say so and ask: go back to spec, which reworks the decision and checks it again, or go on here. On "go back", run `<scripts>/step.sh next "<ctx>" spec "<the user's words>"`, then `<scripts>/step.sh done "<ctx>" plan "back to spec: <why, in a few words>"`, and write no plan. On "go on here", update spec.md as step 3 says before anything else.
 
    Write `<ctx>/plan.md` from the template, every section filled:
    - real paths from these repos, relative to the workspace, each `path:line` taken from facts.md or from lines you printed (rule 7). Read the code a design line names when facts.md does not hold it: its ranges in one `<scripts>/show.sh` call;

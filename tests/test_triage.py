@@ -964,14 +964,14 @@ def test_history_gives_no_reason_for_a_finding_that_is_not_rejected(built, cells
             "defer",
             "later",
             ["defer: later — route defer, the review step wrote it to deferred.md"],
-            "  decided by auto mode: route defer, the review step wrote it to deferred.md",
+            "  decided with no question: route defer, the review step wrote it to deferred.md",
         ),
         (
             "low",
             "intent",
             "leave",
             ["intent: leave — the field name has the unit"],
-            "  decided by auto mode: the field name has the unit",
+            "  decided with no question: the field name has the unit",
         ),
         (
             "low",
@@ -989,18 +989,18 @@ def test_history_gives_no_reason_for_a_finding_that_is_not_rejected(built, cells
                 "intent: did not hold — TestUnit",
                 "intent: leave — the unit is in the docs",
             ],
-            "  decided by auto mode: the unit is in the docs",
+            "  decided with no question: the unit is in the docs",
         ),
         ("low", "defer", "leave", ["defer: later — route defer, the review step wrote it to deferred.md"], PUT_OFF),
     ],
     ids=[
         "the user put off a medium row",
         "the user left a low row",
-        "auto mode put off a low row",
-        "auto mode left a low row",
+        "the step put off a low row",
+        "the step left a low row",
         "a newer note",
         "the last note",
-        "an answer after auto mode",
+        "an answer after a decision of the step",
     ],
 )
 def test_history_says_who_put_a_finding_off(built, verdict, route, decision, notes, line):
@@ -1013,7 +1013,7 @@ def test_history_says_who_put_a_finding_off(built, verdict, route, decision, not
 
     has_line(out, "  reason: the zone is an open question")
     has_line(out, line)
-    assert out.count("decided by auto mode") + out.count("put off or left by an answer") == 1
+    assert out.count("decided with no question") + out.count("put off or left by an answer") == 1
 
 
 def test_history_prints_long_claims_and_reasons_whole(built):

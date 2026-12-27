@@ -14,43 +14,46 @@ fi
 value() { printf '%s\n' "$st" | sed -n "s/^$1//p" | head -n 1; }
 ws=$(value 'workspace=')
 ctx="$ws/$(value 'ctx=')"
-# Continue runs next:, also after a redirect away from an interrupted step; resolve.sh keeps an interrupted plan, build or finish as next:
+# Continue runs next:, also after a redirect away from an interrupted step; resolve.sh says which interrupted step stays next:
 step=$(value 'next: ')
 rels=()
 while IFS= read -r rel; do rels+=("$rel"); done < <(printf '%s\n' "$st" | sed -n 's/^repo: \(.*\) (branch .*/\1/p')
 
-# the run of auto mode, from the step to record; with a bad value the session asks for a value with no preview
-if printf '%s\n' "$st" | grep -q '^auto: stop: options has a bad value'; then
-  echo "no preview: options has a bad value"
-  exit 0
-fi
-if [ -n "$(value 'auto: on ')" ] && [ -z "$(value 'auto: stop: ')" ]; then
+# the run, from the step to the PR; with a setting to ask, only the next step
+if [ -z "$(value 'settings: ask ')" ]; then
+  run="spec plan build review fix outside finish record pr"
+  [ "$step" != comments ] || run="comments fix review finish record pr"
   case "$step" in
-    plan|"build "*|review|fix|outside|finish|record)
+    spec|plan|"build "*|review|fix|outside|finish|record|pr|comments)
       on=
-      for s in plan build review fix outside finish record; do
+      for s in $run; do
         [ "$s" = "${step%% *}" ] && on=1
         [ -n "$on" ] || continue
-        if [ "$s" = finish ]; then
-          read -r m e _ <<< "$(option record "$ctx")"
-          echo "finish: $m $e (the values of record)"
-        elif [ "$s" = outside ]; then
-          [ "$step" != outside ] && grep -qE '^## [0-9].*\(round [0-9]+, outside\)' "$ctx/review/triage.md" 2>/dev/null && continue
-          read -r m e _ <<< "$(option review "$ctx")"
-          echo "outside: $m $e (the values of review)"
-        else
-          read -r m e _ <<< "$(option "$s" "$ctx")"
-          echo "$s: $m $e"
-        fi
+        from=$s note=
+        case "$s" in
+          pr) echo "pr: this session, it asks you before the push and the PR"; continue ;;
+          outside)
+            [ "$step" != outside ] && grep -qE '^## [0-9].*\(round [0-9]+, outside\)' "$ctx/review/triage.md" 2>/dev/null && continue
+            from=review ;;
+          comments) from=review ;;
+          finish) from=record ;;
+        esac
+        [ "$from" = "$s" ] || note=" (the values of $from)"
+        read -r m e _ <<< "$(option "$from" "$ctx")"
+        echo "$s: $m $e$note"
       done
+      [ "$step" != pr ] || exit 0
       echo "review rounds without a question: $(option review_rounds "$ctx")"
-      who=$(value 'auto: on ')
+      who=$(value 'settings: ')
       case "$who" in
-        *", decide recommendation"*) who="the main session answers them by recommendation" ;;
-        *", deadline "*) who=${who##*, deadline }; who="you answer them until ${who%)}, then the main session by recommendation" ;;
+        *", decide recommendation"*) who="the answers come by the recommendation" ;;
+        *", deadline "*) who=${who##*, deadline }; who="you answer them until $who, then the answers come by the recommendation" ;;
         *) who="you answer them" ;;
       esac
-      echo "the questions of the steps: $who"
+      case "$step" in
+        spec|comments) echo "the questions of $step: you answer them; of the steps after it: $who" ;;
+        *) echo "the questions of the steps: $who" ;;
+      esac
       exit 0
       ;;
   esac

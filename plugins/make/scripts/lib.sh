@@ -12,6 +12,16 @@ rname() { if [ "$1" = . ]; then echo ROOT; else printf '%s' "${1/#./_}" | tr / _
 # sets own: the pathspec that keeps the task files out when the workspace itself is the repo (.)
 own_spec() { if [ "$1" = . ]; then own=(-- . ":!$ctxname"); else own=(); fi; }
 
+# changed_in <workspace> <repo>: the files that are changed or new and not committed, one line each as git status prints it
+changed_in() {
+  local r="$1/$2"; r=${r%/.}
+  own_spec "$2"
+  # in the workspace itself the repos inside it show as untracked folders (`svc/`) and submodules as dirty
+  if [ "$2" = . ]; then git -C "$r" -c core.quotePath=false status --porcelain -uall --ignore-submodules=dirty "${own[@]}" 2>/dev/null | grep -vE '/"?$'
+  else git -C "$r" -c core.quotePath=false status --porcelain -unormal 2>/dev/null
+  fi
+}
+
 default_base() { git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main; }
 
 # brings a base that is a remote's branch (<remote>/<branch>) up to that remote, this one branch alone: what the task
@@ -102,8 +112,21 @@ _scan() {
 # a field of task.md's header: "- **Name**: value"
 field() { sed -n "s/^[-* ]*\*\*$1\*\*:[[:space:]]*//p" "$2" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//; s/^`//; s/`$//'; }
 
-# a line of the task's options file, which turns auto mode on: "name: value"
+# a line of the task's options file, which holds its settings: "name: value"
 option() { sed -n "s/^$1:[[:space:]]*//p" "$2/options" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//'; }
+
+# open_rows <ctx>: how many rows of triage.md are decided "fix now" and not marked fixed yet, and how many kept ones have no
+# decision; nothing with no triage.md
+open_rows() {
+  awk '/^## [0-9]/ { cur = ($0 ~ /\(round [0-9]+, (full|delta|outside|finish|proof|(pr|mr) [0-9]+)\)/); next }
+       cur && /^\|[ ]*[0-9]+[ ]*\|/ {
+         line = $0; gsub(/\\\|/, "\001", line); n = split(line, c, "|")
+         if (n < 9) next
+         gsub(/^[ \t]+|[ \t]+$/, "", c[7]); gsub(/^[ \t]+|[ \t]+$/, "", c[8])
+         if (c[8] == "fix now") f++
+         else if (c[8] == "" && c[7] ~ /^(patch|plan|intent|defer)/) u++ }
+       END { printf "%d %d", f, u }' "$1/review/triage.md" 2>/dev/null
+}
 
 # the newest modification time of a review folder's diffs, 0 with none: a report of the started round is not older
 newest_diff() {

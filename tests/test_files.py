@@ -39,8 +39,12 @@ REVIEWERS = ["diff-reviewer", "edge-case-hunter", "verification-gap", "spec-cove
 SCRIPT_RULE = r"Bash\(\$\{CLAUDE_PLUGIN_ROOT\}/scripts/(\S+) .*?\)"
 
 
+def task_text(name):
+    return (PLUGIN / f"skills/task/{name}.md").read_text()
+
+
 def step_text(name):
-    return (PLUGIN / f"skills/task/steps/{name}.md").read_text()
+    return task_text(f"steps/{name}")
 
 
 def header(path):
@@ -98,6 +102,20 @@ def test_the_guide_has_at_most_200_lines():
     assert len((PLUGIN / "skills/show/guide.md").read_text().splitlines()) <= 200
 
 
+def test_the_rules_of_an_agent_have_at_most_17000_bytes():
+    assert (PLUGIN / "skills/task/agent.md").stat().st_size <= 17_000
+
+
+def test_the_instruction_of_the_main_session_has_at_most_14000_characters():
+    assert len(task_text("SKILL")) <= 14_000
+
+
+def test_the_instruction_of_the_main_session_ends_with_the_state():
+    [*_, last] = task_text("SKILL").rstrip().splitlines()
+
+    assert last == '!`${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh "${CLAUDE_PROJECT_DIR}"`'
+
+
 def test_the_reader_reads_no_project_rules():
     has_line(agent_header("reader"), "omitClaudeMd: true")
 
@@ -124,6 +142,8 @@ def test_the_scripts_that_a_skill_may_run_exist(path):
         ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/plugin.sh state *)"),
         ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/vscode.sh check *)"),
         ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/vscode.sh no *)"),
+        ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/allow.sh check *)"),
+        ("task", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/allow.sh no *)"),
         ("task", "mcp__claude-vscode__renameSession"),
         ("show", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *)"),
         ("show", "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/ask.sh *)"),
@@ -135,14 +155,15 @@ def test_a_skill_may_use_a_tool_with_no_question(skill, tool):
     has(skill_header(skill), tool)
 
 
-@pytest.mark.parametrize("mode", ["scripts/plugin.sh *)", "plugin.sh add", "scripts/vscode.sh *)", "vscode.sh add"])
-def test_the_task_skill_asks_before_it_changes_the_setup_of_the_user(mode):
-    has_not(skill_header("task"), mode)
+@pytest.mark.parametrize("name", ["plugin.sh", "vscode.sh", "allow.sh"])
+@pytest.mark.parametrize("mode", ["scripts/{} *)", "{} add"])
+def test_the_task_skill_asks_before_it_changes_the_setup_of_the_user(name, mode):
+    has_not(skill_header("task"), mode.format(name))
 
 
 def test_resolve_reads_the_form_of_options(calc):
-    text = (PLUGIN / "skills/task/SKILL.md").read_text()
-    [form] = set(re.findall(r"^ *```text\n( *auto: true\n.*?)^ *```$", text, flags=re.MULTILINE | re.DOTALL))
+    text = task_text("settings")
+    [form] = set(re.findall(r"^ *```text\n( *spec: \w+ \w+\n.*?)^ *```$", text, flags=re.MULTILINE | re.DOTALL))
     form = textwrap.dedent(form)
     values = dict(line.split(": ") for line in form.splitlines())
     git(calc, "switch", "-q", "-c", "T-1")
@@ -151,10 +172,10 @@ def test_resolve_reads_the_form_of_options(calc):
 
     out = script("resolve.sh", calc).stdout
 
-    steps = ", ".join(f"{step} {values[step]}" for step in ("plan", "build", "review", "fix", "record"))
+    steps = ", ".join(f"{step} {values[step]}" for step in ("spec", "plan", "build", "review", "fix", "record"))
     decide = {"ask": "", "recommendation": ", decide recommendation"}[values["decide"]]
-    has_line(out, f"auto: on ({steps}, review rounds {values['review_rounds']}{decide})")
-    has_not(out, "auto: stop:")
+    has_line(out, f"settings: {steps}, review rounds {values['review_rounds']}{decide}")
+    has_not(out, "settings: ask")
 
 
 HEADINGS = ["steps/review", "steps/finish", "steps/proof", "steps/outside", "steps/comments", "live-check"]
@@ -171,6 +192,29 @@ def test_resolve_reads_the_round_heading_of_a_step(reviewed, name):
 
     has(out, "review: 1 finding(s) decided fix now")
     has_line(out, "next: fix")
+
+
+@pytest.mark.parametrize(
+    "name, text, form",
+    [
+        ("plan", "steps/plan", r'step\.sh done "<ctx>" plan "([^"]*)"'),
+        ("review", "live-check", r'step\.sh done "<ctx>" review "([^"]*)"'),
+        ("outside", "live-check", r'step\.sh done "<ctx>" outside "([^"]*)"'),
+        ("pr", "steps/pr", r"`(not created: [^`]*)`"),
+        ("pr", "steps/pr", r"`(not updated: [^`]*)`"),
+        ("review", "agent", r"the outcome say `(make:<name>: not run)`"),
+        ("comments", "agent", r"the outcome say `(make:<name>: not run)`"),
+    ],
+    ids=["plan", "review", "outside", "pr, not created", "pr, not updated", "review, a helper fails", "comments, a helper fails"],
+)
+def test_resolve_reads_the_outcome_of_a_run_that_did_no_work(reviewed, name, text, form):
+    [outcome] = set(re.findall(form, task_text(text)))
+    step(reviewed.workspace, "wish", name, "small parts")
+    step(reviewed.workspace, "started", name)
+
+    step(reviewed.workspace, "done", name, outcome.replace("<name>", "sweep"))
+
+    has(state(reviewed.workspace), f"wish: {name} — small parts")
 
 
 @pytest.mark.parametrize("name", ["review", "outside"])
@@ -209,7 +253,7 @@ def test_proofs_reads_the_summary_form_of_proof(tmp_path):
 
 @pytest.mark.parametrize("name", ["Light", "Normal", "Heavy"])
 def test_resolve_reads_the_values_of_a_set(built, name):
-    text = (PLUGIN / "skills/task/SKILL.md").read_text()
+    text = task_text("settings")
     names, values = (
         re.search(rf"^ *\| {first} \| (.*) \|$", text, flags=re.MULTILINE)[1].split(" | ") for first in ("Set", name)
     )
@@ -217,8 +261,9 @@ def test_resolve_reads_the_values_of_a_set(built, name):
 
     out = state(built)
 
-    has(out, f"auto: on ({', '.join(f'{key} {value}' for key, value in zip(names, values))}, review rounds 4)")
-    has_not(out, "auto: stop: options")
+    steps = ", ".join(f"{key} {value}" for key, value in zip(names, values))
+    has_line(out, f"settings: spec opus max, {steps}, review rounds 4")
+    has_not(out, "settings: ask")
 
 
 def test_resolve_reads_each_status_of_spec(built):
@@ -350,15 +395,15 @@ def test_history_reads_the_note_of_a_low_decision(built):
     write_rounds(ctx_of(built), {"round 1, full": [left], "round 2, full": [row(1)]})
     step(built, "note", form)
 
-    has_line(history(built, "r2", "1"), "  decided by auto mode: the unit")
+    has_line(history(built, "r2", "1"), "  decided with no question: the unit")
 
 
 @pytest.mark.parametrize("name", ["SKILL", "record"])
 def test_the_log_search_finds_each_decision_with_no_question(built, name):
-    skill = (PLUGIN / "skills/task/SKILL.md").read_text()
-    text = skill if name == "SKILL" else step_text(name)
+    main = task_text("SKILL") + task_text("showing")
+    text = main if name == "SKILL" else step_text(name)
     [searched] = set(re.findall(r"grep -F '([^']*)' \"<ctx>/log\.md\"", text))
-    notes = re.findall(r'step\.sh note "<ctx>" "(?!<[^<>]*>")([^"]+)"', skill + step_text("fix"))
+    notes = re.findall(r'step\.sh note "<ctx>" "(?!<[^<>]*>")([^"]+)"', main + task_text("agent") + step_text("fix"))
     for note in notes:
         step(built, "note", note)
 
@@ -476,10 +521,11 @@ def test_resolve_reads_a_pr_outcome_with_no_pr(built):
     has_not(state(built), "\npr: ")
 
 
-def test_describe_reads_the_title_of_the_squash_commit(calc):
-    [title] = set(re.findall(r"`(<task>: <[^`]*>)`", step_text("finish")))
+@pytest.mark.parametrize("number", [0, 1], ids=["the first squash", "a squash after a pushed commit"])
+def test_describe_reads_the_title_of_the_squash_commit(calc, number):
+    first, later = re.findall(r"`(<task>: <[^`]*>)`", step_text("finish"))
     begin(calc)
-    commit(calc, "level.go", "package calc\n", title.replace("<task>", "T-7"))
+    commit(calc, "level.go", "package calc\n", (first, later)[number].replace("<task>", "T-7"))
     git(calc, "switch", "-q", "main")
     git(calc, "merge", "-q", "--ff-only", "T-7")
     git(calc, "switch", "-q", "T-7")

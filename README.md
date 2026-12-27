@@ -1,8 +1,8 @@
 # make
 
-A plugin for Claude Code with three commands. `/make:show` draws a web page that explains a task's problem and solution, its open questions, or what you ask for, and the page can take your answers. `/make:task` takes one task, a feature or a bug, from its text to a reviewed change with its record and PR description. `/make:review` reviews the PR or MR of another developer with the reviewers of `/make:task` and writes the comments to leave.
+A plugin for Claude Code with three commands. `/make:show` draws a web page that explains a task's problem and solution, its open questions, or what you ask for, and the page can take your answers. `/make:task` leads one task, a feature or a bug, from its text to its pull request and the comments of the reviewers. `/make:review` reviews the PR or MR of another developer with the reviewers of `/make:task` and writes the comments to leave.
 
-You type no step name. Each call runs the next step, and you start each step in a session of its own, with the model you want for it. Every step works from files and ends in files, so a step that died goes on in a new session. After spec, auto mode can run plan to record in one session, with a model and an effort for each step.
+One session leads one task, and you type no step name. The session decides what runs, shows you the questions and the results, and opens the PR after your yes. An agent of its own does each other step, with the model and the effort that you choose. Every step works from files and ends in files. So you can close the session at any time, and `/make:task` in a new one goes on from there.
 
 ## Install
 
@@ -23,7 +23,7 @@ One option, set with `/plugin configure make@ai`: `worktree_root`, the folder th
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
-It needs `bash` and `git` 2.38 or newer. With an older `git`, each rebase or merge that takes in a new base in finish brings one more review of the whole change. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin, the questions as cards and the pages need `python3` 3.9 or newer. With no `python3`, a step asks its questions in the chat.
+`/make:task` needs Claude Code 2.1.292 or newer: an older version cannot set the effort of an agent. The plugin needs `bash` and `git` 2.38 or newer. With an older `git`, each rebase or merge that takes in a new base in finish brings one more review of the whole change. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin, the questions as cards and the pages need `python3` 3.9 or newer. With no `python3`, a step asks its questions in the chat.
 
 A page with questions opens by itself as a tab of VS Code 1.134 or newer. For that, the user settings of VS Code need two lines:
 
@@ -36,23 +36,35 @@ A page with questions opens by itself as a tab of VS Code 1.134 or newer. For th
 
 When a line is missing, `start` offers one time to add it. It changes nothing else in the file, and a no holds for this computer. Without the lines, or outside VS Code, you get a link to the page. The copy that draws a page needs Claude Code 2.1.302 or newer. In an older version, the session itself draws the page.
 
+In the permission modes `default` and `acceptEdits`, Claude Code asks before each script of make and before each read of its files. Two lines in `permissions.allow` of your `~/.claude/settings.json` end that, also after an update of make. `<home>` is the full path of your home folder:
+
+```json
+"Bash(<home>/.claude/plugins/cache/ai/make/*/scripts/*)",
+"Read(/<home>/.claude/plugins/cache/ai/make/**)"
+```
+
+The `Read` line has two slashes at its start, because `<home>` starts with one: this is the form of an absolute path. The first line also covers the scripts of make that install a plugin or change the settings of VS Code and of Claude Code: Claude Code then asks nothing before them, and only make itself asks you. When your settings say `default` or `acceptEdits`, `start` offers one time to add the lines. It changes nothing else in the file, and a no holds for this computer. After your yes, Claude Code itself asks one time more, because its own settings change. When a project or VS Code sets one of these modes, no offer comes: add the lines by hand. In the mode `auto`, Claude Code ignores such lines and does not need them.
+
 ## The flow
 
 | Step | What it does | Where it waits for you |
 |---|---|---|
-| `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work, or, with an earlier plan, redo or a new block |
-| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers |
-| `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | The first call after spec: auto mode or by hand, the set, the review round limit and who answers the questions of the steps |
+| `start` | Asks whether to work here or in a new worktree, sets that up, writes `task.md` | Where to work, and the model of `spec`; with an earlier plan, redo or a new block |
+| `spec` | Gathers the facts at the code, lays out the options and the questions; after your answers writes the decision and the requirements, and has an agent check it | Your answers; directly after them the settings of the next steps |
+| `plan` | Decides what changes where and splits it into phases of test-first tasks; an agent checks the plan against the code | A changed decision |
 | `build <N>` | One phase: failing test, code, checks, a wip commit | A deviation from the plan |
 | `review` | Fetches the base branch; reviewers read the whole change in each round, find and judge; no code changes | — |
 | `fix` | Your decision, after a later review and after `outside` one for the whole round; then all `low` findings and all simple `high` and `medium` ones in one session, or one other finding, for example one that changes the plan, and last all findings that need only a test in one session; for each: a failing test, the fix, a commit; in this last session: the test, a mutation that it fails for, a commit. After the fixes of the first review, one time: 3 to 5 steps to try by hand | Your decision; the result of the steps |
 | `outside` | One time, after the last review round: two commands of other plugins look for silent failures and bugs in the finished change; each finding is checked at the code and goes to `fix` | The result of the steps to try by hand, when no earlier step offered them |
-| `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build. The squash brings no new review; a conflict in a file that is not a test brings one | By hand: one question at its start |
+| `finish` | Squashes the wip commits, rebases onto the base or merges it in by one rule, resolves conflicts, runs the task's tests and the build. The squash brings no new review; a conflict in a file that is not a test brings one | — |
 | `record` | The outcome and the PR description, on the final history | — |
-| `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always asks |
-| `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start; in a later call, the yes to its pushes again |
+| `pr` | Opens the PR or MR with the description, or pushes the new commits and updates the open one | Always, unless you said it in the chat of this session before, for example "open the PR yourself" |
+| `pr-check` | Only when you ask: watches the CI of the PR, fixes what the PR breaks, notifies you | One question at its start; each push without a yes |
 | `proof` | Only when you ask, after a build phase: runs the change for real and keeps each run in `proofs/<date_time>/` | One question before a run |
 | `comments` | Fetches the review threads, checks each comment at the code, writes a report with options | — |
+| `change` | A change of the code that you asked for in words between the steps; a review comes after it | Words against spec.md or plan.md |
+
+`start` and `pr` are the work of the session itself. When you choose a new worktree, `start` ends with the folder to open. One session there leads the task to its end.
 
 `review` and `fix` alternate while findings are open or commits are not reviewed. Each review reads the whole change, and each change of the code brings a review, also a small one. The reviews end when no code changed after the last one.
 
@@ -62,11 +74,25 @@ The findings of the first review are all fixed, except those that you put off. A
 
 The step gives an advice. It is "fix" when a finding is `high`, or when a normal run of the user meets a `medium` one. Each such finding says in words which run meets it, or which rare case does. Else the advice is "stop". A defect that your change did not cause does not bring "fix", also when it is `high`. The advice and the question name each such `high` or `medium` one, and you can still choose to fix it.
 
-When a person sees the change, for example on a screen or in the output of a command, `spec` writes so into spec.md. After the findings of the first review are fixed, make then prepares an example and gives you 3 to 5 steps to try by hand: what to do, and what must come. When a step shows something else, write what you saw: it is fixed before the next review. The offer comes one time. When the first review leaves nothing to fix, the offer comes at the start of the next review or of `outside`. When the session answers the questions in auto mode, the run does not wait, and its report has the steps.
+When a person sees the change, for example on a screen or in the output of a command, `spec` writes so into spec.md. After the findings of the first review are fixed, make then prepares an example and gives you 3 to 5 steps to try by hand: what to do, and what must come. When a step shows something else, write what you saw: it is fixed before the next review. The offer comes one time. When the first review leaves nothing to fix, the offer comes at the start of the next review or of `outside`. When the session answers the questions by the recommendation, the run does not wait, and its report has the steps.
 
-What you write after the command is input for the step (`/make:task 1: A, 2: defaults`) or a change of course (`/make:task skip the review`, `/make:task the decision changes to B`).
+### What you can write
 
-`/make:task` with no words shows the state, the next step and whether that step needs your input. It also shows what the step will do, for example the tasks of a build phase or the rows that fix takes. Then it asks: Continue, or Not now. At `finish` and `pr`, when no step is interrupted, it runs the step at once, because the step asks its own question. In auto mode, finish is a step of the run.
+You can write at any time, also while an agent works:
+- **A question or a new fact** for the step: "explain question 2". The agent of the step gets your words unchanged, and you get its answer unchanged. A picture works too.
+- **A wish for a later step**: "say in the PR description that there is no migration". The log keeps it until that step is done, also for a new session.
+- **A stop**: "stop after plan", or "stop" for now. "Stop" ends the agent and the agents that it launched.
+- **A change of the code**: "correct the text of the button". An agent makes it when the step ends, and a review comes after it. When you stop the agent and take the change back, the session names what stays of it in the code, and asks whether to take it out. When the PR is already merged or closed, a change here gets no PR. So the session changes nothing, and asks if it is a new task.
+- **A setting**: "review on sonnet high".
+- **A different course**: "the decision changes to B", "skip the review", "comments", "check the CI". "Skip the review" stops a review that works at once, and the session names the commits that nobody reviewed. To keep that round, write "let this round end, then skip the reviews". When you name two steps while an agent works, only the last one comes. The session tells you which words it replaced.
+
+After the command, the same words work: `/make:task 1: A, 2: defaults`, `/make:task skip the review`.
+
+`/make:task` with no words goes on with the task. It goes on at once when a step waits for you. It also goes on at once when the next step is `spec` or `pr`, or needs a setting. Else it first shows what will run, for example each step with its model or the tasks of a build phase, and asks: Continue, or Not now. While an agent of this chat works, it says so and starts no second one.
+
+When a different chat started a step and the step has no end, `/make:task` first asks if that chat is closed. It cannot see if the agent there still works, and two agents would write into the same files. After "yes", the step goes on from its files. After "no", nothing starts. With `/make:task that chat is closed, go on`, no question comes.
+
+After the PR is open, the session waits for your words. "Comments" checks the threads of the reviewers. Then the run goes on with the fixes and a review, up to the question of `pr`.
 
 ### When a step asks you
 
@@ -79,9 +105,9 @@ One to three short questions come at once as cards. The last item is always "Wha
 
 On the page, you choose the answers and press the button. It says what goes: your answers, those by the recommendation, and the comment. The session that asked then goes on by itself. "Not clear?" gives you another explanation on the same page. The page takes answers only from this computer, and only while the session is open, for at most 24 hours after the page opens. Then run `/make:task`: the open page works again, and your choices are still there. The page never asks for a push, a PR, a deletion or an installation: the chat asks for it.
 
-You can end the session and answer later: `/make:task 1A, 2: only in the summer`. No step asks again for an answer that is saved. A yes to a push, a PR, a deletion or an installation is the exception: it counts only in the call in which you give it, because the branch can change before the next one. Before you go back to version 0.1.23 or older of the plugin, answer the questions that wait: these versions do not read the saved answers and the deadline.
+You can end the session and answer later: `/make:task 1A, 2: only in the summer`. No step asks again for an answer that is saved. A yes to a push, a PR, a deletion or an installation is the exception: it counts only in the call in which you give it, because the branch can change before the next one. The yes to the pushes of `pr-check` holds until that run ends. Only the session itself runs such a command, after your yes: no agent does. Before you go back to version 0.1.23 or older of the plugin, answer the questions that wait: these versions do not read the saved answers and the deadline. Versions 0.1.25 and older also do not read the wishes, the stops and the changes in words that still wait. Before you go back, wait until their steps are done, or write them again there.
 
-In the permission modes `default` and `acceptEdits`, an answer in words can bring a permission prompt for `ask.sh`, because a skill permits its commands only until your next message. The mode `auto` prevents it, and so does an allow rule with the full path, which has the version of the plugin in it: `Bash(<home>/.claude/plugins/cache/ai/make/<version>/scripts/ask.sh *)`.
+In the permission modes `default` and `acceptEdits`, an answer in words can bring a permission prompt for a script of make, because a skill permits its commands only until your next message. The mode `auto` prevents it, and so do the two lines of Install.
 
 When a change has a UI and the session has no screenshot tool, `proof` offers to install `playwright` or `chrome-devtools-mcp`.
 
@@ -97,27 +123,11 @@ The first command needs the plugin `pr-review-toolkit`. When it is not installed
 
 `/make:task without outside review` drops the step. `/make:task without review` drops the review rounds and this step. `/make:task run the outside review again` runs it again.
 
-Use the permission mode `auto` for this step. In `default` and `acceptEdits`, the commands ask for approval, and an auto run waits there.
+Use the permission mode `auto` for this step. In `default` and `acceptEdits`, the commands ask for approval, and the run waits there.
 
-## Auto mode
+## The settings
 
-When spec ends, it sends you to a new session, so that the run does not start in the context that spec filled. There, the first `/make:task` asks: auto mode or by hand, the set of values, the review round limit, and who answers the questions of the steps. On auto mode, that session runs plan, build, review, fix, outside, finish and record. On by hand, it runs plan. Each step runs as a subagent with its own model and effort. outside runs on the values of review. finish runs on the values of record. The session stops only when a step needs you: a question, a decision, or the approval of a tool call. A yes to auto mode approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit.
-
-In auto mode, fix takes the `low` (cosmetic) findings of the first review without a question:
-- it fixes the `patch` and `plan` findings;
-- it sets the `defer` findings to later;
-- it decides the `intent` findings itself.
-
-When a later review or the outside review has only `low` findings and missing tests, the run stops the reviews with no question: it writes the tests, puts the findings off and logs each one. Else it asks for the decision, fix or stop.
-
-It asks you about `medium` and `high` findings and about the PR's comments, as before. When a function already has two fixes of such findings, fix itself decides whether to rewrite it. It asks you before a rewrite that changes spec.md or plan.md, or the option that you chose for a comment. The report at the end lists each decision with no question.
-
-The fourth question is who answers the questions of the steps:
-- **Ask me** (the default): you, as in a step by hand.
-- **Ask me until a time**: you until that time, 08:00 when you name no other. Before it no card comes: you answer with your own words, or on the page. After it, the session answers what is still open, and also the later questions of this run.
-- **By recommendation**: the session, at once, the open findings included.
-
-The session takes the recommended answer when it keeps the decision and the requirements of the spec, else another answer of the list that keeps them. It never takes an answer that no step checked at the code. It logs each answer with its reason. It still asks you when no answer keeps the requirements, and before a push, a PR, a deletion or an installation. The card then offers "Only question 5": you answer that one, and the session answers the others. At the review round limit, the decision is also yours. The report at the end and record list what the session decided, each with a link to the kept questions.
+The session asks for the model of `spec` with the questions of `start`: `opus max` is the first option. Directly after your answers to `spec`, while its agent writes the decision, it asks for the rest: the models, the review round limit, and who answers the questions of the steps. After that you can leave. Your answer approves every wip commit of the run, also when the project's CLAUDE.md or AGENTS.md asks for an approval per commit. It also approves the two commands of the outside review.
 
 | Set | plan | build | review | fix | record |
 |---|---|---|---|---|---|
@@ -125,14 +135,28 @@ The session takes the recommended answer when it keeps the decision and the requ
 | Normal | opus high | opus high | opus xhigh | opus high | opus medium |
 | Heavy | opus high | opus high | opus xhigh | opus xhigh | opus medium |
 
-With "Edit each value", it asks one question per step, with the current value first.
+With "Edit each value", it asks one question per step, with the current value first. `outside` and `comments` run on the values of review, `finish` on those of record, and `change`, `proof` and `pr-check` on those of fix.
 
 The review line sets the model and the effort of the agent that runs the review step and its triage. All the reviewers run on opus. `make:edge-case-hunter`, `make:verification-gap`, `make:spec-coverage`, `make:rollout` and `make:sweep` run at their own effort, high.
 
-The values go to `context/<task>/options`, a file that you can read and edit. Here it has the Normal values:
+**Who answers** the questions of the steps from `plan` to `record`:
+- **Ask me** (the default): you.
+- **Ask me until a time**: you until that time, 08:00 when you name no other. Before it no card comes: you answer with your own words, or on the page. After it, the session answers what is still open, and also the later questions of this run.
+- **By recommendation**: the session, at once, the open findings included.
+
+You always answer the questions of `spec`, those of `change` and `proof`, and those of each step after `record`. For example, `change` asks when your words go against spec.md or plan.md. The session takes the recommended answer when it keeps the decision and the requirements of the spec, else another answer of the list that keeps them. It never takes an answer that no step checked at the code. It logs each answer with its reason. It still asks you when no answer keeps the requirements, and before a push, a PR, a deletion or an installation. The card then offers "Only question 5": you answer that one, and the session answers the others. The report at the end of `record` lists what the session decided, each with a link to the kept questions.
+
+`fix` takes the `low` (cosmetic) findings of the first review without a question:
+- it fixes the `patch` and `plan` findings;
+- it sets the `defer` findings to later;
+- it decides the `intent` findings itself.
+
+When a later review or the outside review has only `low` findings and missing tests, the run stops the reviews with no question: it writes the tests, puts the findings off and logs each one. Else it asks for the decision, fix or stop. It also asks about the `medium` and `high` findings and about the PR's comments. When a function already has two fixes of such findings, fix itself decides whether to rewrite it. It asks before a rewrite that changes spec.md or plan.md, or the option that you chose for a comment.
+
+The values are in `context/<task>/options`, a file that you can read and edit. Here it has the Normal values:
 
 ```text
-auto: true
+spec: opus max
 plan: opus high
 build: opus high
 review: opus xhigh
@@ -142,21 +166,20 @@ review_rounds: 4
 decide: ask
 ```
 
-The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round, also the first one. After the outside review, the count starts again from zero. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. A line `deadline: 2026-12-25 08:00` is the time of "Ask me until a time". With a different value, the call stops before the step and names the value.
+The models are `sonnet`, `opus`, `haiku` and `fable`. The efforts are `low`, `medium`, `high`, `xhigh` and `max`. `review_rounds` is a whole number from 0 to 99, 4 by default. It is the number of review rounds that run without a question; 0 asks before every round, also the first one. After the outside review, the count starts again from zero. `decide` is `ask` or `recommendation`; with no `decide` line, the steps ask you. A line `deadline: 2026-12-25 08:00` is the time of "Ask me until a time". When a value is missing or wrong, the session asks only for that one. A file of an earlier version with `auto: true` works as it is, and with `auto: false` the session asks for the values again.
 
 The run stops:
-- after record: auto mode turns off (`auto: false`), and you run `pr` by hand. It also turns off when you drop record;
-- at a step that auto mode does not run: spec, pr, pr-check, proof and comments run by hand;
+- at a question of a step, when you answer it;
 - at the `review_rounds` limit, also when the session answers the questions of the steps. It shows the findings of each round by verdict:
   - when a review has findings to fix, it asks before the fixes: fix and one more round, or stop. After "fix", that round needs no second question;
   - when the code changed with no such decision, for example by a conflict in finish, it asks before the round: one more round, no more review, or a stop of the run. No more review also drops the outside review, when it did not run yet;
-- when a step fails two times, when a review step leaves its round unfinished, when a fix step leaves as many open findings as before, or when no step is left.
+- at the question of `pr`, and after the PR is open or updated;
+- when a step fails two times, when a review step leaves its round unfinished, or when a fix step leaves as many open findings as before;
+- after the step that you named, or at once when you write "stop".
 
-To turn it on later, or off at any time, say it after the command: `/make:task auto mode on`, `/make:task auto mode off`. It starts only when the next step is plan, build, review, fix, outside, finish or record.
+The run has no pause between the steps. Review can run as many rounds as `review_rounds` allows, each with three to seven reviewers that read the whole change. After the outside review, the count starts again, so a run can have up to two times that number with no question.
 
-It costs more than the steps by hand may suggest. It runs the steps with no pause. Review can run as many rounds as `review_rounds` allows, each with three to seven reviewers that read the whole change. After the outside review, the count starts again, so a run can have up to two times that number with no question.
-
-This auto mode is not the `auto` permission mode of Claude Code. That mode is about the approval of tool calls. This one runs the next steps without a new session.
+The permission mode `auto` of Claude Code is about the approval of tool calls. It is no part of these settings.
 
 ## A task's files
 
@@ -172,6 +195,7 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 | `proofs/` | Each proof run: `summary.md` and `data/`, one folder per run |
 | `record.md`, `description.md` | The outcome; the PR description |
 | `questions.md`, `answers.md` | The questions of the last step that waited for you, and your answers |
+| `options` | The settings of the task |
 | `questions/` | A copy of each set of questions, `<time>-<step>.md`, the time in UTC |
 | `questions.html`, `explain.html` | The page of the questions, and the explanation that it is made from |
 | `state.md`, `log.md` | The state as a table; one line per step start and end |
@@ -208,7 +232,7 @@ A PR from a fork, and a PR whose target already holds its head, stop with a reas
 
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command and its step files, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the thirteen agents that the steps and `/make:show` launch, `scripts/` the shell and Python scripts behind them, `hooks/` the hooks that set the title of the session, ask how you want to answer and wait for the page.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command: `SKILL.md`, `settings.md` and `showing.md` for the session, `agent.md`, `asking.md` and `steps/` for the agent of a step, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the thirteen agents that the steps and `/make:show` launch, `scripts/` the shell and Python scripts behind them, `hooks/` the hooks that set the title of the session, ask how you want to answer and wait for the page.
 - `tests/`: the pytest tests. They run the scripts against throwaway git projects.
 
 ## Tests

@@ -287,9 +287,10 @@ def test_no_card_comes_before_the_deadline(folder, values, asks):
     assert ("additionalContext" in end_turn(folder)) == asks
 
 
-def test_a_deadline_of_the_run_holds_back_no_card_of_a_step_by_hand(folder):
+@pytest.mark.parametrize("name", ["spec", "proof", "comments", "change"])
+def test_a_deadline_holds_back_no_card_of_a_step_outside_the_run(folder, name):
     write_options(folder.parents[1], deadline="2099-01-01 08:00")
-    write_mark(folder, "step", "proof\n")
+    write_mark(folder, "step", f"{name}\n")
     ask("chat", folder)
 
     has(end_turn(folder), "additionalContext")

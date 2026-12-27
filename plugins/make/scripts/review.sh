@@ -4,6 +4,8 @@
 #   review.sh pending <workspace> <ctx> <base|-> <repo>...             what no finished round has reviewed (the State block)
 #   review.sh signs <workspace> <ctx> <base|-> <repo>...               the commits with a sign of a rollout that no finished
 #                                                                      round reviewed and that no ended finish reported
+#   review.sh unread <workspace> <ctx> <base|-> <repo>...              the code that no finished round reviewed, one line per
+#                                                                      commit or file; a started round does not count
 #   review.sh refresh <workspace> <ctx> <base|-> <repo>...             only <repo>.diff and .untracked, as the code is now
 #   review.sh outside <workspace> <ctx> <base|-> <repo>...             the exact change for the outside review, which starts
 #                                                                      or goes on; known findings
@@ -408,7 +410,7 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
         if (c[7] ~ /^(fixed|fix now)/ || (c[7] == "" && c[5] !~ /^(false|maybe-false)/ && c[6] ~ /^(patch|plan|intent|defer)/)) next
         printf "  reason: %s\n", c[8]
         if (c[7] !~ /^(later|leave)/) next
-        if (c[5] == "low" && (id in auto) && index(c[7], auto[id]) == 1) print "  decided by auto mode" (why[id] == "" ? "" : ": " why[id])
+        if (c[5] == "low" && (id in auto) && index(c[7], auto[id]) == 1) print "  decided with no question" (why[id] == "" ? "" : ": " why[id])
         else print "  put off or left by an answer: ask before a fix closes it"
       }
       END {
@@ -508,13 +510,16 @@ if [ "$mode" = rows ] || [ "$mode" = decide ] || [ "$mode" = fixcell ] || [ "$mo
 fi
 
 feature=${1%/} work=${2%/}
-# signs reads the repos as pending does: no fetch, no folder
-signs=
-[ "$mode" != signs ] || { mode=pending signs=1; }
+# signs and unread read the repos as pending does: no fetch, no folder
+signs= unread=
+case "$mode" in
+  signs) mode=pending signs=1 ;;
+  unread) mode=pending unread=1 ;;
+esac
 case "$mode" in
   round) want=$3 base=$4; [ "$#" -ge 4 ] && shift 4 ;;
   refresh|pending|outside|traces) want= base=$3; [ "$#" -ge 3 ] && shift 3 ;;
-  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|signs|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rollout <ctx> [ask] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | advice <ctx> | settle <ctx> <fix|stop> | low <ctx> | history <ctx> <place|-> r<round> <#>..."; exit 0 ;;
+  *) echo "usage: review.sh round <workspace> <ctx> <auto|full> <base|-> <repo>... | pending|signs|unread|refresh|outside|traces <workspace> <ctx> <base|-> <repo>... | done <ctx> [outside] | rollout <ctx> [ask] | rows <ctx> [r<round> <#>...] | decide <ctx> <decision> r<round> <#>... | fixcell <ctx> <fix> r<round> <#>... | advice <ctx> | settle <ctx> <fix|stop> | low <ctx> | history <ctx> <place|-> r<round> <#>..."; exit 0 ;;
 esac
 [ "$base" = - ] && base=
 [ -d "$feature" ] && [ -n "$work" ] && [ "$#" -gt 0 ] || { echo "review.sh: give the workspace, the task folder and the repos"; exit 0; }
@@ -849,7 +854,7 @@ if [ -n "$signs" ]; then
   since=$(awk '
     { event = $4 " " $5 }
     event == "skip: review" && $6 != "full" { dropped = 1 }
-    event == "review: done" { dropped = 0 }
+    event == "review: started" { dropped = 0 }
     event == "finish: done" && dropped { since = $2 " " $3 }
     END { print since }' "$work/log.md" 2>/dev/null)
   for rel in "$@"; do
@@ -865,6 +870,16 @@ if [ -n "$signs" ]; then
       found=$(rollout_signs "$tmp/commit.diff")
       [ -z "$found" ] || printf 'rollout: not checked: %s: %s %s: %s\n' "$name" "${id:0:10}" "$text" "$found"
     done < "$tmp/$name.units"
+  done
+  exit 0
+fi
+
+if [ -n "$unread" ]; then
+  for rel in "$@"; do
+    open_repo || continue
+    load_ledger
+    find_units
+    awk -F'\t' -v name="$name" '$4 == "code" { print name ": " ($1 == "u" ? $5 " (not committed)" : substr($2, 1, 10) " " $5) }' "$tmp/$name.units"
   done
   exit 0
 fi
