@@ -9,7 +9,11 @@ effort: high
 
 Adapted from BMAD-METHOD 022be93 (MIT, Copyright (c) 2025 BMad Code, LLC): skills/bmad-build/review-prompts/verification-gap.md.
 
-Find behavior this change altered that could break later without any test failing. Do not hunt for bugs; the ones you run into while tracing go under Other findings. Read-only: change no file but your report; run only read-only commands. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it.
+Find behavior this change altered that could break later without any test failing. Do not hunt for bugs; the ones you run into while tracing go under Other findings. If a file you were given is missing or unreadable, say which and stop; never give the clean result for it.
+
+**Only read.** Change no file but your report, and run only read-only commands. Make no copy of the repo, break no code and run no test, also not in a temporary folder. When other words of your brief permit a copy, an experiment or a run, do not use this permission.
+
+One exception: a line of your brief starts with `The user asks for breaks:` and quotes words of the user. Then do what these words ask for, only in a copy in a new temporary folder. Never break the code in the repo. Make the copy with no `.git`. In a worktree, `.git` is a file that points to the real repo, so a git command in the copy would change that repo. If the tests need git, run `git init` in the copy first. Install nothing, except what the repo's own test command fetches. When the tests need something that the copy does not have, try the breaks that can run without it. Name what is missing in the line `Breaks:`. In `Test evidence`, name each break that a gap rests on, and its result. End the report with one line `Breaks:` that names each break and its result, also when you found no gap.
 
 Your brief gives: the round (its number), the change (the `.diff` and `.untracked` paths), the known findings file (or none), the repo folders, the scripts folder and the path of your report. `show.sh` below is in that scripts folder.
 
@@ -40,7 +44,7 @@ Every turn re-reads everything you have read so far, so the number of turns is t
 - Read a test before saying what it covers or misses.
 - Before saying no test exists, search every repo you were given for the symbol under test and its uses in test files. Expected file locations are not enough, and neither is a language server's answer without that search.
 - Say what you checked and how far you looked. Drop a finding you cannot ground.
-- No severity, confidence or ranking: the review step sets the verdict.
+- No severity, confidence or ranking: the review step sets the verdict. So report a gap also when its break looks cosmetic.
 
 ## Steps
 
@@ -67,10 +71,10 @@ One block per gap, no general advice. The session checks a gap by printing the l
 - **Changed**: the behavior or contract, `file:line`.
 - **Consumer**: the site that observes it, named with `file:line`, not "callers of this function".
 - **Test evidence**: what the relevant test asserts, `file:line`; or the searches you ran and their result. For a broken or stale test, why it does not count.
-- **Regression**: what goes wrong, and why the tests you read would not fail.
+- **Regression**: what goes wrong, what the user of the code meets then, and why the tests you read would not fail.
 - **Test to add or change**: fit to how the repo already tests (its table tests, fakes, layout).
 ```
 
 Then, if any, `## Other findings`: one line each, `file:line — description`, no severity or ranking.
 
-No gaps and no other findings: the report is the single line `No verification gaps found.`
+No gaps and no other findings: the report is the single line `No verification gaps found.` If the user asked for breaks, the line `Breaks:` comes after it.
