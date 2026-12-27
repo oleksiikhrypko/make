@@ -9,7 +9,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve.sh *) Bash(${CLAUDE_PL
 
 One web page explains what the user picks. When an answer of the user waits, the page also takes the answer. You do not draw, and you do not read the guide: a copy of you does both, so that this conversation stays small.
 
-The user starts it with the slash command. A step starts it when the user chose the page. In a conversation, offer a page only in the three cases of the description, in one line, and start it after a yes.
+The user starts it with the slash command. A step starts it when the user chose the page, and `/make:research` for the page of its report. In a conversation, offer a page only in the three cases of the description, in one line, and start it after a yes.
 
 ## State
 
@@ -58,6 +58,7 @@ Run each command alone in its Bash call, with its full path in the first place. 
 - For the third row, `D` has no questions.md.
 - `<name>` is `<task>` for the task's problem and its solution. For all else, it is 2 to 4 lowercase ASCII words in English that name the subject, joined by `-`.
 - When `context/show/<name>` exists, ask whether to replace its page or to use another name. When it has a questions.md, or after a yes to your offer, take another name and do not ask. Delete nothing.
+- **When `/make:research` calls**, `<name>` is the name of the folder of the research. A page that is there gets replaced with no question. A typed `/make:show` about a report is no such call.
 
 The language of the page is that of `<ask>` for a set of questions. For a page that only explains, it is the `**Page language**` line of the task that it is about, else the language of the user's last message. Your messages and the page follow the Rules of `<language>`, also in another language. Read it before the first message.
 
@@ -90,6 +91,7 @@ The language of the page is that of `<ask>` for a set of questions. For a page t
    - With questions: run `<scripts>/ask.sh ready "D"`. Tell the user in one line what it says, in the page language, and end your turn. When it says that the page opens by itself, this occurs at the end of the turn. Else the line has the link. A hook waits for the answers, and the session wakes by itself.
    - With no questions, after a yes to your offer: run `<scripts>/ask.sh open "D"`, and give the path.
    - With no questions, after the slash command: give the path and ask whether to open the page. On a yes, run `<scripts>/ask.sh open "D"`. Never open it without a yes.
+   - With no questions, when `/make:research` called: run `<scripts>/ask.sh open "D"` with no question, and give the path.
 7. **The copy or the reader fails.** The user waits for the page, so never end in silence.
    - The copy stops with an error, or its reply has no `Page:` line: launch it once more, with the same prompt, and say in one line that the page takes about five minutes more. When only its correction of item 5 fails, the page is there already: go on with item 6.
    - The second copy fails too: tell the user in one line that no page comes, with the reason in plain words. With questions, no card comes now. So the line also says that the user can write the answers or "wizard". Run `<scripts>/ask.sh chat "D"` before you write the line, and end the turn with the text of `chat` under it.

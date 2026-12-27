@@ -1,6 +1,6 @@
 # make
 
-A plugin for Claude Code with three commands. `/make:show` draws a web page that explains a task's problem and solution, its open questions, or what you ask for, and the page can take your answers. `/make:task` leads one task, a feature or a bug, from its text to its pull request and the comments of the reviewers. `/make:review` reviews the PR or MR of another developer with the reviewers of `/make:task` and writes the comments to leave.
+A plugin for Claude Code with four commands. `/make:show` draws a web page that explains a task's problem and solution, its open questions, or what you ask for, and the page can take your answers. `/make:task` leads one task, a feature or a bug, from its text to its pull request and the comments of the reviewers. `/make:review` reviews the PR or MR of another developer with the reviewers of `/make:task` and writes the comments to leave. `/make:research` finds the cause of a bug or explains how a flow works, and changes no code.
 
 One session leads one task, and you type no step name. The session decides what runs, shows you the questions and the results, and opens the PR after your yes. An agent of its own does each other step, with the model and the effort that you choose. Every step works from files and ends in files. So you can close the session at any time, and `/make:task` in a new one goes on from there.
 
@@ -23,7 +23,7 @@ One option, set with `/plugin configure make@ai`: `worktree_root`, the folder th
 
 To try it from a clone without installing: `claude --plugin-dir ./plugins/make`.
 
-`/make:task` needs Claude Code 2.1.292 or newer: an older version cannot set the effort of an agent. The plugin needs `bash` and `git` 2.38 or newer. With an older `git`, each rebase or merge that takes in a new base in finish brings one more review of the whole change. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin, the questions as cards and the pages need `python3` 3.9 or newer. With no `python3`, a step asks its questions in the chat.
+`/make:task` and `/make:research` need Claude Code 2.1.292 or newer: an older version cannot set the effort of an agent. The plugin needs `bash` and `git` 2.38 or newer. With an older `git`, each rebase or merge that takes in a new base in finish brings one more review of the whole change. The `pr`, `pr-check` and `comments` steps and `/make:review` need `gh` (GitHub) or `glab` (GitLab), and `comments` and `/make:review` need `jq`. The offer of a plugin, the questions as cards and the pages need `python3` 3.9 or newer. With no `python3`, a step asks its questions in the chat, and a research has no page.
 
 A page with questions opens by itself as a tab of VS Code 1.134 or newer. For that, the user settings of VS Code need two lines:
 
@@ -207,17 +207,18 @@ Everything is in one folder, `context/<task>/`, next to the task's repos:
 ## /make:show
 
 It draws one web page that explains what you pick to a person who does not know the system: a short intro, a simple scheme, one real example. There are two kinds:
-- **The page only explains.** It is in `context/show/<name>/index.html`. It opens only with your yes.
+- **The page only explains.** It is in `context/show/<name>/index.html`. It opens only with your yes. The page of `/make:research` is the exception: it opens by itself.
 - **The page explains and takes your answer**, when a step or the conversation waits for one. For a step, it is `questions.html` in the task's folder. For a question in a conversation, it is in `context/show/<name>/`. One set of questions has one page.
 
-It starts in three ways:
+It starts in four ways:
 - You type it: `/make:show how the booking works`, or `/make:show the open questions of <task>`. A session where `/make:task` did not run saves your answers to these questions, and `/make:task` goes on with them. With no input it asks what to show, and offers what the task's files hold.
 - A step starts it when you choose the page.
+- `/make:research` starts it for the page of its report, with no question.
 - In a conversation, the agent offers a page in one line when you say that something is not clear, ask for detail, or have a hard choice. It draws after your yes. After a no, it does not offer a page again on that topic.
 
 A copy of the agent draws the page. It knows the whole conversation, and the conversation stays small. The copy follows `skills/show/guide.md`, the rules of how to explain. Then a fresh reader, an agent that sees only the page, says what is not clear, and the copy corrects it. A script makes the page from the explanation and the questions, so the questions on the page are the same as in the chat.
 
-A page needs no network. The one exception is a mermaid diagram, which loads its library from a CDN. The command asks before it replaces a page.
+A page needs no network. The one exception is a mermaid diagram, which loads its library from a CDN. The command asks before it replaces a page. Only the page of a research that goes on is replaced with no question.
 
 ## /make:review
 
@@ -232,9 +233,37 @@ A page needs no network. The one exception is a mermaid diagram, which loads its
 
 A PR from a fork, and a PR whose target already holds its head, stop with a reason. Only the typed command starts it.
 
+## /make:research
+
+`/make:research <a text, a link or a file>` answers one question: why does this occur, or how does this flow work. For example: `/make:research ABC-123 the customer sees a wrong order total`. For the report of a customer, the first line of the answer says one of four things:
+- a bug;
+- the expected behavior;
+- not the code: a setting, the data or a different system;
+- not settled.
+
+How a research works:
+- An agent of its own works in the background, on opus max. The words of the call can name another model: "on sonnet high". The chat stays free: you can add a fact or ask a question at any time.
+- The agent reads the notes in the memory of the project first, then the rows of the reported record, then the code. For a customer, it reads the newest code of the default branch, or the version that you name. Your checkout stays as it is.
+- A second agent tries to refute the cause before you get the answer.
+- It reads with no question. When only a run can prove the cause, the chat shows the commands and waits for your yes. The run works in a copy of the code.
+- It changes no code and no data, and it posts nothing.
+- The answer comes in the chat, then a page opens by itself. The memory of the project gets a short note, when the answer is settled.
+- For a bug, the chat names the next command: `/make:task <the path of report.md>`.
+
+Each research has a folder, `context/research/<ticket or words>-<date>_<time>/`:
+
+| File | Holds |
+|---|---|
+| `request.md` | Your words as they came. Only this file can hold personal data: the others name each record by its id |
+| `report.md` | The answer, its proofs, the other causes, since when and who else, what the customer can do now, facts for a reply |
+| `facts.md`, `check.md` | The facts, each with its place or its command; the problems that the second agent found |
+| `differs/` | For each repo, the files that differ between your folder and the code that the agent read |
+
+`/make:research` with no words offers to go on with a research that has no checked report. When Claude Code ends during a run, a `copy/` folder can stay there. A call that goes on with this research deletes it. Else delete it yourself. Only the typed command starts a research.
+
 ## What is in the repository
 
-- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command: `SKILL.md`, `settings.md` and `showing.md` for the session, `agent.md`, `asking.md` and `steps/` for the agent of a step, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the thirteen agents that the steps and `/make:show` launch, `scripts/` the shell and Python scripts behind them, `hooks/` the hooks that set the title of the session, ask how you want to answer and wait for the page.
+- `plugins/make/`: the plugin. `skills/task/` is the `/make:task` command: `SKILL.md`, `settings.md` and `showing.md` for the session, `agent.md`, `asking.md` and `steps/` for the agent of a step, `skills/show/` the `/make:show` command, `skills/review/` the `/make:review` command, `skills/research/` the `/make:research` command, `skills/apply_coding_rules/` the coding rules every code change follows, `skills/apply_language_rules/` the language rules for all output (ASD-STE100 Simplified Technical English), `agents/` the fifteen agents that the steps, `/make:show` and `/make:research` launch, `scripts/` the shell and Python scripts behind them, `hooks/` the hooks that set the title of the session, ask how you want to answer and wait for the page.
 - `tests/`: the pytest tests. They run the scripts against throwaway git projects.
 
 ## Tests

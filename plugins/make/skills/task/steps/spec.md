@@ -35,6 +35,12 @@ From stage 3 on the note of the call is the user's answers, or a new fact. A run
 
    Both kinds, in the group it fits: the rule the code already states about the behavior in question (a test that asserts it, a validation and its message, a doc or a comment), quoted. Where the task does not say what the product means to do, this is the evidence.
 
+   A `report.md` with a `**Research**:` line, as the task or as a file that it links, is a report of /make:research. Its facts are in the `facts.md` that it links. Then:
+   - Group A starts with this task, for the facts agent itself and not for an explorer: "Check each fact of <the path of the linked facts.md> again: at its lines in the repo folders as they are now, or with its own command, and no wider one. Its paths are relative to the workspace of the research: make them fit this workspace. Write each fact into the new facts.md with a new number. A fact that holds stays as it is. When only its line changed, correct the line. When it is wrong, write what the lines say now, and that the report says something else."
+   - The cause that the report names is a claim, and no fact. Group A also asks whether the code of now shows this cause, and what speaks against it.
+   - The other questions ask only what the report and its facts leave open. Before you write a question, look for its answer in both files. Leave out each part that they answer, also a quote of a doc or a test. A group with no open question gets the questions on the fix: the callers, the consumers and the tests.
+   - The page of the report (`index.html`) repeats the report. Do not read it, and end the questions of the brief with: "Do not read <the path of index.html>, also not with a command on the whole folder: it repeats the report."
+
    Launch one `make:facts` agent and wait for its report, with this brief, each `<...>` filled in, paths absolute:
 
    > Task file: <path>; it links: <images, files, saved pages, the files of its Related line, or nothing>. Kind: <feature or bug>. Workspace: <...>. Repo folders: <...>. Project folder: <... or none>. Go module cache: <... or none>. Staleness: <the staleness.sh lines>. Memory: <the memory.sh lines, or none>. Scripts: <scripts>. Write the facts to <ctx>/facts.md. Questions, group A: <...>. Questions, group B: <...>.

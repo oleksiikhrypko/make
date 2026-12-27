@@ -21,7 +21,6 @@ mode=$1
 [ "$#" -gt 0 ] && shift
 
 usage() { echo "usage: ext.sh plan <workspace> <number|url> | open <workspace> <repo> <head branch> <base branch> <number> <head oid> | state <ctx> | mark <ctx> facts | link <ctx> <repo>/<path>:<line>..."; exit 1; }
-first_line() { printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | head -n 1; }
 # place <workspace> <repo> <head branch>: sets ctx and wt, the worktree; stops when <ctx> already uses the name of wt,
 # in any letter case, because a case-insensitive file system takes Runs for runs
 place() {
@@ -52,14 +51,10 @@ print_run() {
   [ "$run" -lt 2 ] || echo "previous_head=$(head_of_run "$ctx" $((run - 1)))"
 }
 
-# an explicit refspec, because a clone with a narrow fetch refspec does not update origin/<branch> from
-# "git fetch origin <branch>"; the user's ssh command first, because GIT_SSH_COMMAND overrides core.sshCommand
-fetch_branch() {
-  local err ssh
-  ssh=${GIT_SSH_COMMAND:-$(git -C "$1" config core.sshCommand || echo ssh)}
-  err=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh -o BatchMode=yes -o ConnectTimeout=5" \
-    git -C "$1" fetch -q --no-recurse-submodules origin "+refs/heads/$2:refs/remotes/origin/$2" 2>&1) && return 0
-  echo "STOP: FETCH FAILED: origin $2: $(first_line "$err")"
+fetch_or_stop() {
+  local err
+  err=$(fetch_branch "$1" "$2") && return 0
+  echo "STOP: FETCH FAILED: origin $2: $err"
   return 1
 }
 
@@ -79,7 +74,7 @@ plan)
   printf 'ctx=%s\nworktree=%s\n' "$ctx" "$wt"
   state=$(value state)
   [ "$state" = open ] || echo "ASK: CLOSED: the PR is $state"
-  if top=$(git -C "$ws" rev-parse --show-toplevel 2>/dev/null) && ! git -C "$ws" check-ignore -q "$ctxname/ext_reviews/x"; then
+  if top=$(not_ignored "$ws" ext_reviews/x); then
     echo "ASK: NOT IGNORED: git does not ignore $ctxname/ in $top; the worktree there shows in git status"
   fi
   ;;
@@ -101,7 +96,7 @@ open)
       exit 0
     fi
   fi
-  fetch_branch "$r" "$head" && fetch_branch "$r" "$base" || exit 0
+  fetch_or_stop "$r" "$head" && fetch_or_stop "$r" "$base" || exit 0
   fetched=$(git -C "$r" rev-parse "refs/remotes/origin/$head")
   if [ "$fetched" != "$oid" ]; then
     echo "STOP: OTHER HEAD: origin $head is at ${fetched:0:7}, not at ${oid:0:7}, the PR head; a PR from a fork is out of scope, and so is a closed PR whose head branch moved on; after a new push to an open PR, call again"

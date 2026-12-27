@@ -12,7 +12,8 @@
 #                                             skills/show/guide.md has its form; prints the path of the page
 #   ask.sh choose <folder>                    the user chose the page: no card comes for this set
 #   ask.sh ready <folder>                     the page is finished: it opens at the end of the turn, or the reason why not
-#   ask.sh open <folder>                      opens a page that only explains, after a yes of the user
+#   ask.sh open <folder>                      opens a page that only explains, after a yes of the user, or
+#                                             for the page of a research
 #   ask.sh hook card|wait                     the plugin's Stop hooks: wait.py says what each one does
 # --only names the questions that only the user can answer. A failure, and a problem that check names, end with
 # a code that is not 0.
