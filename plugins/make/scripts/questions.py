@@ -46,8 +46,9 @@ DEADLINE = re.compile(r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-
 CLOCK = "%Y-%m-%d %H:%M:%S"
 STEP_OF_THE_RUN = re.compile(r"plan|build \d+|review|fix|outside|finish|record")
 TELL = (
-    "Start the next message that ends a turn with the lines below, in the page language, also when an agent still works "
-    "in the background. A step agent of auto mode puts them under `For the user:`, right above its status line."
+    "The main session: start the next message that ends a turn with the lines below, in the page language, also when an "
+    "agent still works in the background. A step agent: the main session told these answers already, so do not tell them "
+    "again. Say under `For the user:` only how you understood own words and the comment."
 )
 TELL_COMMENT = "The comment: say in one line how you understood it, and where it stands now."
 NEW_FORM = "Write questions.md in the new form: no question in it has a heading `## 1. ...` with options `### A. ...`."
@@ -428,15 +429,15 @@ def chat_text(asked, questions, words, saved):
 
 
 def deadline_of(folder):
-    """The time until which only the user answers a step of the auto run, or None: the agent never answers a step by
-    hand. resolve.sh reads the options in the same way."""
+    """The time until which only the user answers a step of the run, or None: in each other step only the user
+    answers. resolve.sh reads the options in the same way."""
     if not STEP_OF_THE_RUN.fullmatch(mark_text(folder, "step")):
         return None
     path = folder / "options"
     lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
     options = {name: value.strip() for name, _, value in (line.partition(":") for line in reversed(lines))}
     deadline = options.get("deadline", "")
-    if options.get("auto") != "true" or options.get("decide") == "recommendation" or not DEADLINE.fullmatch(deadline):
+    if options.get("auto") == "false" or options.get("decide") == "recommendation" or not DEADLINE.fullmatch(deadline):
         return None
     return deadline
 
@@ -544,7 +545,7 @@ def chat(asked, folder, only):
         todo = f"The user did not understand, explain it again: {one_line(request.read_text(encoding='utf-8'))}"
     elif for_page and mark_text(folder, "page") == "chosen":
         # the copy that draws it stops when the user closes the conversation, and no script sees that
-        todo = f"The user chose the page, and it is not ready: do what item 3 of asking.md says about it. {end}"
+        todo = f"The user chose the page, and it is not ready: do what `Show it` in showing.md says about it. {end}"
     elif not waits and (len(questions) == 1 or (asked.scheme is None and len(questions) <= 3)):
         named = f" --only {','.join(map(str, only))}" if only else ""
         return f'Ask the cards at once, with no text before them: ask.sh cards "{folder}"{named}'

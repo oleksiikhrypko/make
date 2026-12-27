@@ -1,18 +1,20 @@
 # spec
 
-Changes no code. Agents gather the facts and check them at the code; this session reasons on them; the user answers before the decision is worked out. Writes `<ctx>/facts.md` and `<ctx>/spec.md`: the specification the plan is built from.
+Changes no code. Helpers gather the facts and check them at the code; you reason on them; the user answers before the decision is worked out. Writes `<ctx>/facts.md` and `<ctx>/spec.md`: the specification the plan is built from.
 
 Five stages, each closed by a file (rule 12). The State block's `spec:` line names the last closed stage; with no such line and no `has:` line for facts.md, start at stage 1.
 
 | Stage | Who | Closed by |
 |---|---|---|
-| 1 task | this session | the questions for the facts agent |
+| 1 task | you | the questions for the facts agent |
 | 2 facts | one facts agent (opus) with two explorers (sonnet) | `facts.md` |
-| 3 options | this session | spec.md with `**Status**: options` |
-| 4 decision | this session, with the user's answers | `**Status**: decided, not checked` |
+| 3 options | you | spec.md with `**Status**: options` |
+| 4 decision | you, with the user's answers | `**Status**: decided, not checked` |
 | 5 check | one check agent (opus) | `**Status**: checked <date>` |
 
-From stage 3 on the note of the call is the user's answers. A session that starts at stage 3 or later reads the task, facts.md and spec.md first: it has nothing but the files.
+From stage 3 on the note of the call is the user's answers, or a new fact. A run that starts at stage 3 or later reads the task, facts.md and spec.md first: it has nothing but the files.
+
+**Words of the user in this step** (a new fact, a picture, a wish for the solution) are material for the spec, at each stage. Write a fact into facts.md as the next `F` item, marked `the user, <date>`, and a requirement into Requirements, or into Open questions before the decision. With no facts.md yet, write it into the Task section of task.md, as `- The user on <date>: <the words>`. When the words change an open question or its options, write the question again. When they change the decision, do stage 4 again, then stage 5.
 
 1. **Task.** The State block shows the task's text when spec has not started; otherwise read the `task file:`. Read the images and files it links and the files of its `**Related**` line; a linked page you read that no file holds: save its text in `<ctx>/links/`. No real example of what the user sees (bug: the wrong result and the expected one; feature: what cannot be done today): ask for it before anything else; any other gap becomes a question in stage 3. Kind: the State block's `kind:`.
 
@@ -43,7 +45,7 @@ From stage 3 on the note of the call is the user's answers. A session that start
    A fact you still miss, to tell two options apart or to settle the root cause:
    - Before you write the options, send each `unverified` fact that an option, a requirement or a question rests on back to the facts agent, with the sources to try. The sources are the memory notes and the CLAUDE.md lines that name a way to get the data. Send them as the last item of this list says: it is one of its two rounds. Only a fact that stays `unverified` after that round reaches spec.md.
    - at most five line ranges: read them yourself in one `<scripts>/show.sh` call, and add each one you rely on to facts.md as the next `F` item, marked `verified (session)`;
-   - anything bigger: new questions for the facts agent. Continue it with SendMessage; if it is gone, launch it again with the brief above, the new questions in place of the groups, and "round 2: add to the existing facts.md and keep its numbers". At most two more rounds.
+   - anything bigger: new questions for the facts agent. Continue it with SendMessage, and wait for its reply in the foreground, as `<skill>/agent.md` says (The wait for a helper). If it is gone, launch it again with the brief above, the new questions in place of the groups, and "round 2: add to the existing facts.md and keep its numbers". At most two more rounds.
 
    Write `<ctx>/spec.md`, at most about 11 KB when finished. Stage 3 writes the header, the Overview without its After diagram and its Live check line, Problem, Findings and Open questions; stage 4 adds the rest.
 
@@ -108,12 +110,15 @@ From stage 3 on the note of the call is the user's answers. A session that start
    The report stands before the text of the set, in at most ten lines:
    - the change site or the root cause as file:line, and what stays `unverified`;
    - which option you would take on the defaults and why, in two lines;
-   - that spec.md's markdown preview (⇧⌘V) shows the Before diagram and the options.
+   - that spec.md's markdown preview (⇧⌘V) shows the Before diagram and the options;
+   - that after the answers come the questions on the settings of the next steps, while you write the decision. This line comes only when the State block has a `settings: ask before the run:` line.
+
+   Put these lines under `For the user:`, in the page language.
 
    The decision is not written before the user answers.
-4. **Decision**, once the user has answered: the answers of `<ctx>/answers.md`, the note of this call, or their reply in this session; `defaults` takes every default. While a question has no answer, ask it as `<ask>` says; stop. With `**Status**: options` and no set of this step in `<ctx>/questions.md`, the file is from an earlier version: write the set from Open questions first. A note that changes an answer or picks another option after the stage is closed (even after the check): do this stage again with it, then stage 5. A question of stage 4 or 5 that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
+4. **Decision**, once the user has answered: the message with the answers, `<ctx>/answers.md`, or the note; `defaults` takes every default. While a question has no answer, ask it as `<ask>` says, and stop. With `**Status**: options` and no set of this step in `<ctx>/questions.md`, the file is from an earlier version: write the set from Open questions first. A note that changes an answer or picks another option after the stage is closed (even after the check): do this stage again with it, then stage 5. A question of stage 4 or 5 that this step waits on goes to `<ctx>/questions.md`, with an `asks` line in the log (rule 16).
    - Match each numbered answer to an option of its question. The user's own words under a number are the answer to that question, also when they match no option. Ask again only when you cannot tell what they decide. The comment is no answer to a question: `<ask>` says what to do with it (After the answers).
-   - Write each answer into Open questions: `Decided on <date> by the user: <answer>`. Then run `<scripts>/ask.sh used "<ctx>"`. The lines that it prints also start the message of a turn that ends while the agent of stage 5 works. An answer that contradicts a fact: quote the fact with its path:line and ask before going on. An answer that needs a fact facts.md lacks: stage 3's rule for a missing fact. An answer that names an option the table lacks: add its row, with what it assumes.
+   - Write each answer into Open questions: `Decided on <date> by the user: <answer>`. Then run `<scripts>/ask.sh used "<ctx>"`. With own words or a comment in the answers, send how you understood them to the user at once, with SendMessage to `main` under the line `For the user:`: stage 5 takes some minutes. An answer that contradicts a fact: quote the fact with its path:line and ask before going on. An answer that needs a fact facts.md lacks: stage 3's rule for a missing fact. An answer that names an option the table lacks: add its row, with what it assumes.
    - Finish spec.md with Edit on its lines, not a rewrite: the ✔ in the Options table, the Overview's What we change and Still open, the After diagram, Decision, Requirements, Risks, Tests to write first. Set `**Status**: decided, not checked`.
    - Write the line `- **Live check**: ` of the Overview: does a person see the change? After the first review, make then offers the user 3 to 5 steps to try by hand. The scripts read this line, so keep its form.
      - `yes: <where>` when a person can see a requirement with own eyes: on a screen, in the output of a command, in a file or a message that a person reads. `<where>` is a few plain words, for example `yes: the booking screen of the app`.
@@ -128,6 +133,6 @@ From stage 3 on the note of the call is the user's answers. A session that start
    Read the report. Check its problems yourself, all of them in one `<scripts>/show.sh` call, then fix spec.md with Edit on the affected lines only: correct what is wrong, mark unsupported claims "unverified" or remove them, and correct a wrong fact in facts.md too. Recheck Decision, Requirements, Risks and the Overview against the corrections. A correction that overturns the decision: put it first in the report and ask; never switch options silently. Append `## Outcome` to the report file: the date, how many fixed, how many marked unverified, and each problem you did not confirm with the path:line or output that refutes it. Set `**Status**: checked <date>`. When this stage asks a question, keep `**Status**: decided, not checked` until the answer, so that the `spec:` line holds back the later steps (rule 2). On `asks: spec` after a question of this stage, the note is its answer: an answer that keeps the decision goes on as the last two sentences of stage 6 say, with no check again; an answer that changes it does stage 4 again, then this stage with the check.
 6. The outcome names the decision and the check's counts. Report in at most 25 lines: the Overview's five lines, the change site or the root cause with file:line, the decision with what it assumes and who backed each assumption, the requirements in a line each, the main risks, the questions still open with their defaults, and the check's result (fixed, marked unverified, not confirmed); then that spec.md's markdown preview (⇧⌘V) shows the Before and After diagrams.
 
-   When stage 5 asked no question, make no offer of auto mode. End as rule 3 says, with the last line `Next: in a new session (or after /clear), /make:task`. Above it, say that the next call asks: auto mode or by hand, the set and the round limit.
+   When stage 5 asked no question, end as rule 3 says.
 
    When stage 5 asked a question, wait for the answer as a step that waits (rule 16). Do not run `step.sh done`: the answer can change the decision. An answer that changes the decision does stage 4 again, then stage 5. An answer that keeps the decision goes into Open questions, and stage 6 ends as the paragraph "When stage 5 asked no question" says. Before that end, set `**Status**: checked <date>`, and do not run the check again.

@@ -18,7 +18,7 @@ The user starts it with the slash command. A step starts it when the user chose 
 If the block above has none of `task=`, `NO TASK`, `SEVERAL TASKS` and `NO SUCH TASK`, run `<scripts>/resolve.sh "<the session's folder>"` yourself.
 
 - `<workspace>` is the State block's `workspace=`, or the session's folder with no such line. `<task>` is its `task=`, and `<ctx>` is `<workspace>/` plus its `ctx=` line.
-- `<scripts>` is `${CLAUDE_PLUGIN_ROOT}/scripts`, `<guide>` is `${CLAUDE_PLUGIN_ROOT}/skills/show/guide.md`, `<ask>` is `${CLAUDE_PLUGIN_ROOT}/skills/task/asking.md`, `<language>` is `${CLAUDE_PLUGIN_ROOT}/skills/apply_language_rules/SKILL.md`, `<agents>` is `${CLAUDE_PLUGIN_ROOT}/agents`.
+- `<scripts>` is `${CLAUDE_PLUGIN_ROOT}/scripts`, `<guide>` is `${CLAUDE_PLUGIN_ROOT}/skills/show/guide.md`, `<ask>` is `${CLAUDE_PLUGIN_ROOT}/skills/task/asking.md` (how to write a set and use its answers), `<showing>` is `${CLAUDE_PLUGIN_ROOT}/skills/task/showing.md` (how to show it and take the answers), `<language>` is `${CLAUDE_PLUGIN_ROOT}/skills/apply_language_rules/SKILL.md`, `<agents>` is `${CLAUDE_PLUGIN_ROOT}/agents`.
 - `NO REPO ON BRANCH` and `NO REPOS` do not matter here: the lines after them still hold.
 
 Run each command alone in its Bash call, with its full path in the first place. The permission for the commands ends with a later message. So when you go on in a later turn, for example after the report of the copy, first call the Skill tool with `make:show` again, with the same words. It says that the skill is there already: go on from your step.
@@ -110,13 +110,19 @@ A page that only explains has no such file. Send the user's words to the copy, a
 
 ## The answers
 
-They come from the page or in the chat. `<ask>` says how to save them and what to do then: "An answer", "When the answers come" and "After the answers". With no step, this conversation goes on with the answers. With the questions of a step, and no `/make:task` here, it does not go on: "When the answers come" of `<ask>` says what to tell the user, also for answers in the chat.
+They come from the page or in the chat. `<showing>` says how to save them and what to do then: "An answer" and "When the answers come". With no step, do also "After the answers" of `<ask>`: this conversation goes on with the answers. With the questions of a step, and no `/make:task` here, it does not go on: "When the answers come" of `<showing>` says what to tell the user, also for answers in the chat.
 
 The page or another explanation can still be on its way when no question of the page is open any more. The last answer comes in the chat, by the button of the page, or from you after a deadline. Then stop the copy or the reader that still works with TaskStop. Do not run `ready`, launch nothing again, and say no more about the page and the explanation. With a part of the answers, the page goes on: it marks them by itself.
 
-## In a step agent of auto mode
+## In a step agent
 
-The main session shows the questions, opens the page and takes the answers. You draw, with a copy of yourself, because you asked the questions. Do items 1, 2, 4, 5 and 7, and run `ready` of item 6. Run no `chat`, and write no line for the user on the way. Between the items, wait for the copy and the reader. When the answers come before the page or another explanation is ready, stop both with TaskStop, and go on with the answers.
+You are an agent that `/make:task` launched for one step. The main session shows the questions, opens the page and takes the answers. You draw, with a copy of yourself, because you asked the questions.
+
+Do items 1, 2, 4, 5 and 7, and run `ready` of item 6. Run no `chat`, write no line for the user on the way, and do not end your turn between the items:
+- The launch of the copy and of the reader gives you their report.
+- A copy that you continue with SendMessage (item 5, and "Explain again") works in the background, and its reply is lost when you end your turn. So wait for it in a foreground command, as `${CLAUDE_PLUGIN_ROOT}/skills/task/agent.md` says (The wait for a helper).
+
+When the answers come before the page or another explanation is ready, stop both with TaskStop, and go on with the answers.
 
 Then end with `STEP ASKS`. Above it, under `For the user:`, stands one line in the page language. It says what `ready` printed, or that no page comes, as item 7 says. When no other explanation comes (item 4 of "Explain again"), it says this too, with the reason.
 

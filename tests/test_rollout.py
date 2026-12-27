@@ -667,15 +667,15 @@ def test_a_started_round_with_no_triage_keeps_the_job(dropped, job):
     has_line(state(dropped), job)
 
 
-def test_a_job_does_not_stop_auto_mode(dropped, job):
+def test_a_job_asks_for_no_setting_and_no_limit(dropped, job):
     write_options(dropped)
 
     out = state(dropped)
 
     has_line(out, job)
-    has(out, "auto: on")
-    has_not(out, "auto: stop:")
-    has_not(out, "auto: ask:")
+    has(out, "settings: spec")
+    has_not(out, "settings: ask")
+    has_not(out, "limit:")
 
 
 @pytest.fixture
@@ -716,7 +716,7 @@ def test_a_commit_that_only_removes_a_setting_is_named(signs):
     "steps_before",
     [
         [],
-        [f"skip: review — {NO_MORE_REVIEW}", "review: done — round 7, delta"],
+        [f"skip: review — {NO_MORE_REVIEW}", "review: started", "review: done — round 7, delta"],
         ["skip: review full — the user: no closing pass"],
     ],
     ids=["no skip", "a review after the skip", "only the closing pass was dropped"],
@@ -728,6 +728,20 @@ def test_a_finish_that_ended_with_a_review_named_no_job(noted, job, steps_before
     step(noted, "skip", "review", NO_MORE_REVIEW)
 
     has_line(state(noted), job)
+
+
+@pytest.mark.parametrize("asks", [False, True], ids=["it ends", "it asks and ends"])
+def test_a_review_that_ends_after_its_drop_names_the_job_until_finish_ends(noted, job, asks):
+    step(noted, "started", "review")
+    step(noted, "skip", "review", NO_MORE_REVIEW)
+    if asks:
+        old_log(ctx_of(noted), "review: started, to ask")
+    step(noted, "done", "review", "round 7")
+    has_line(state(noted), job)
+
+    step(noted, "done", "finish", "squashed")
+
+    has_not(state(noted), "rollout: not checked")
 
 
 def test_a_job_is_named_until_finish_ends(dropped, job):

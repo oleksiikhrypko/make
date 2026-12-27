@@ -178,26 +178,36 @@ def test_a_step_can_wait_again(recorded, words):
 
 
 @pytest.mark.parametrize("name", STEPS_OF_THE_RUN)
-def test_auto_mode_runs_a_waiting_step(recorded, name):
-    write_options(recorded)
+def test_the_recommendation_answers_a_waiting_step_of_the_run(recorded, name):
+    write_options(recorded, decide="recommendation")
     step(recorded, "asks", name)
 
     out = state(recorded)
 
     has_line(out, f"next: {name}")
-    has(out, "auto: on (")
-    has_not(out, "auto: stop:")
+    has_line(out, "who answers: recommendation")
 
 
 @pytest.mark.parametrize("name", STEPS_BY_HAND)
-def test_auto_mode_does_not_run_a_waiting_step_by_hand(recorded, name):
-    write_options(recorded)
+def test_the_user_answers_a_waiting_step_outside_the_run(recorded, name):
+    write_options(recorded, decide="recommendation")
     step(recorded, "asks", name)
 
     out = state(recorded)
 
     has_line(out, f"next: {name}")
-    has(out, f"auto: stop: {name} runs by hand; auto mode runs plan, build, review, fix, outside, finish and record")
+    has_line(out, "who answers: the user")
+
+
+def test_who_answers_names_the_waiting_step_and_not_the_next_one(recorded):
+    write_options(recorded, decide="recommendation")
+    step(recorded, "asks", "spec")
+    step(recorded, "next", "review", "the user: a review now")
+
+    out = state(recorded)
+
+    has_line(out, "next: review")
+    has_line(out, "who answers: the user")
 
 
 def test_a_checked_spec_that_waits_is_next(tmp_path):
@@ -348,10 +358,12 @@ def test_a_waiting_proof_is_next_until_its_end(published):
     has_line(state(published), "next: comments")
 
 
-def test_the_preview_of_a_proof_is_its_row_of_the_step_table(published):
-    step(published, "asks", "proof")
+@pytest.mark.parametrize("name", ["proof", "pr-check"])
+def test_the_preview_of_a_step_on_the_words_of_the_user_is_its_row_of_the_step_table(published, name):
+    write_options(published)
+    step(published, "asks", name)
 
-    has_row(preview(published), "proof")
+    has_row(preview(published), name)
 
 
 # a failed check is a row under a heading that is no review round
@@ -779,11 +791,15 @@ def test_the_page_of_an_earlier_set_goes_after_asks_that_stopped(asked, tmp_path
     [
         ([("started", "build 2")], False),
         ([("started", "build 2"), ("note", "review: started"), ("next", "plan", "again")], False),
+        (
+            [("started", "build 2"), ("wish", "record", "x"), ("stop", "review", "x"), ("agent", "build 2", "a1b2")],
+            False,
+        ),
         ([("started", "build 2"), ("asks", "build 2")], True),
         ([("started", "build 20")], True),
         ([], True),
     ],
-    ids=["it started", "a line of no step after it", "it asked before", "another step", "with no start"],
+    ids=["it started", "a line of no step after it", "a wish, a stop and an agent after it", "it asked before", "another step", "with no start"],
 )
 def test_a_step_that_asks_has_a_start_before_its_wait_in_the_log(recorded, events, starts):
     write_set(recorded, *NOW)

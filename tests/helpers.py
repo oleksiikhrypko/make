@@ -30,7 +30,7 @@ TABLE = """
 ROLLOUT_DUE = "rollout: due, reads the whole change: no finished round had this reviewer"
 NO_CODE = "rollout: not needed: only documents, tests, images or generated files changed"
 OPTIONS = {
-    "auto": "true",
+    "spec": "opus max",
     "plan": "opus high",
     "build": "sonnet high",
     "review": "opus high",
@@ -336,7 +336,7 @@ def has_row(out, name, label=None):
 
 
 def write_options(app, **values):
-    """The options of auto mode with these values; a value None leaves out its line."""
+    """The settings of the task with these values; a value None leaves out its line."""
     lines = {**OPTIONS, **values}
     text = "".join(f"{key}: {value}\n" for key, value in lines.items() if value is not None)
     (ctx_of(app) / "options").write_text(text)
@@ -453,7 +453,7 @@ def write_answers(folder, session="s1", **answers):
 
 
 STEPS_OF_THE_RUN = ["plan", "build 2", "review", "fix", "outside", "finish", "record"]
-STEPS_BY_HAND = ["start", "spec", "proof", "pr", "pr-check", "comments"]
+STEPS_BY_HAND = ["start", "spec", "change", "proof", "pr", "pr-check", "comments"]
 
 
 def write_mark(folder, name, text=""):

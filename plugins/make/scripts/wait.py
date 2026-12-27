@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
-RULE = HERE.parent / "skills/task/asking.md"
+RULE = HERE.parent / "skills/task/showing.md"
 sys.path.insert(0, str(HERE))
 
 import questions  # noqa: E402

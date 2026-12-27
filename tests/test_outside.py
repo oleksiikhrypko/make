@@ -69,15 +69,16 @@ def test_the_outside_review_comes_after_a_clean_round(clean):
 
 
 @pytest.mark.parametrize("limit", ["4", "0"])
-def test_auto_mode_runs_the_outside_review_at_each_limit(clean, limit):
+def test_the_outside_review_is_next_at_each_limit(clean, limit):
     write_options(clean, review_rounds=limit)
 
     out = state(clean)
 
     has_line(out, "next: outside")
+    has(out, "settings: spec")
     has(out, f"review rounds {limit}")
-    has_not(out, "auto: stop:")
-    has_not(out, "auto: ask:")
+    has_not(out, "settings: ask")
+    has_not(out, "limit:")
 
 
 def test_the_preview_of_a_run_starts_at_the_outside_review(clean):
@@ -212,7 +213,12 @@ def test_an_interrupted_outside_review_goes_before_the_kept_step(after_plan):
 @pytest.mark.parametrize(
     "words",
     [
-        [("started", "outside"), ("next", "outside", "the user: go on"), ("done", "outside", "0 findings")],
+        [
+            ("started", "outside"),
+            ("next", "outside", "the user: go on"),
+            ("started", "outside"),
+            ("done", "outside", "0 findings"),
+        ],
         [("skip", "outside", "the user: no")],
         [("skip", "review", "the user: no")],
     ],

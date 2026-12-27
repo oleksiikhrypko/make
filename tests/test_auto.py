@@ -23,6 +23,9 @@ from helpers import (
 )
 
 STEPS = "plan opus high, build sonnet high, review opus high, fix opus high, record opus medium"
+SETTINGS = f"settings: spec opus max, {STEPS}, review rounds 4"
+NO_VALUES = "plan none, build none, review none, fix none, record none, review_rounds none"
+DEADLINE = "2099-01-01 08:00"
 FOUR_ROUNDS = ("full", "delta", "delta", "delta")
 # the round of the comments is not a review round
 SIX_ROUNDS = (*FOUR_ROUNDS, "pr 12", "delta", "delta")
@@ -42,10 +45,6 @@ def write_high_rounds(app, *kinds, decision="leave"):
     reviewed_rounds(app, *kinds, row=rows)
 
 
-def has_no_auto_line(out):
-    has_not(out, "\nauto:")
-
-
 @pytest.fixture
 def planned(tmp_path):
     """The task T-7 with a plan of one open phase, in a workspace with no repo."""
@@ -55,26 +54,28 @@ def planned(tmp_path):
 
 @pytest.fixture
 def finished(built):
-    """The task T-7 after its outside review and finish, with auto mode on."""
-    write_high_rounds(built, *FOUR_ROUNDS, "full", "outside")
+    """The task T-7 after its outside review and finish, with its settings."""
+    at_record(built)
     write_options(built)
-    step(built, "done", "finish", "squashed, nothing to rebase")
     return built
 
 
-def test_auto_false_gives_the_state_block_of_a_task_with_no_options(planned):
-    by_hand = state(planned)
-    write_options(planned, auto="false")
+def test_auto_false_asks_again_and_shows_the_old_values(built):
+    write_high_rounds(built, *FOUR_ROUNDS)
+    write_options(built, auto="false", decide="recommendation")
 
-    has_line(by_hand, "next: build 1")
-    has_no_auto_line(by_hand)
-    assert state(planned) == by_hand
+    out = state(built)
+
+    has_line(out, f"{SETTINGS}, decide recommendation")
+    has_line(out, f"settings: ask before the run: {STEPS}, review_rounds 4")
+    has_line(out, "who answers: the user")
+    has_not(out, "limit:")
 
 
 @pytest.mark.parametrize(
     "values, line",
     [
-        ({}, f"auto: on ({STEPS}, review rounds 4)"),
+        ({}, SETTINGS),
         (
             {
                 "plan": "haiku low",
@@ -83,29 +84,25 @@ def test_auto_false_gives_the_state_block_of_a_task_with_no_options(planned):
                 "fix": "sonnet medium",
                 "record": "opus high",
             },
-            "auto: on (plan haiku low, build fable xhigh, review opus max, fix sonnet medium, record opus high, "
-            "review rounds 4)",
+            "settings: spec opus max, plan haiku low, build fable xhigh, review opus max, fix sonnet medium, "
+            "record opus high, review rounds 4",
         ),
         (
             {"build": "opus high", "review": "opus xhigh", "fix": "opus xhigh"},
-            "auto: on (plan opus high, build opus high, review opus xhigh, fix opus xhigh, record opus medium, "
-            "review rounds 4)",
+            "settings: spec opus max, plan opus high, build opus high, review opus xhigh, fix opus xhigh, "
+            "record opus medium, review rounds 4",
         ),
-        ({"decide": "recommendation"}, f"auto: on ({STEPS}, review rounds 4, decide recommendation)"),
-        ({"decide": "ask"}, f"auto: on ({STEPS}, review rounds 4)"),
-        (
-            {"decide": "ask", "deadline": "2099-01-01 08:00"},
-            f"auto: on ({STEPS}, review rounds 4, deadline 2099-01-01 08:00)",
-        ),
+        ({"decide": "recommendation"}, f"{SETTINGS}, decide recommendation"),
+        ({"decide": "ask"}, SETTINGS),
+        ({"decide": "ask", "deadline": "2099-01-01 08:00"}, f"{SETTINGS}, deadline 2099-01-01 08:00"),
         (
             {"decide": "ask", "deadline": "2020-01-01 08:00"},
-            f"auto: on ({STEPS}, review rounds 4, decide recommendation, the deadline 2020-01-01 08:00 is over)",
+            f"{SETTINGS}, decide recommendation, the deadline 2020-01-01 08:00 is over",
         ),
-        ({"deadline": "2099-01-01 08:00:30"}, f"auto: on ({STEPS}, review rounds 4, deadline 2099-01-01 08:00:30)"),
-        (
-            {"decide": "recommendation", "deadline": "2099-01-01 08:00"},
-            f"auto: on ({STEPS}, review rounds 4, decide recommendation)",
-        ),
+        ({"deadline": "2099-01-01 08:00:30"}, f"{SETTINGS}, deadline 2099-01-01 08:00:30"),
+        ({"decide": "recommendation", "deadline": "2099-01-01 08:00"}, f"{SETTINGS}, decide recommendation"),
+        ({"auto": "true"}, SETTINGS),
+        ({"spec": None}, f"settings: spec none, {STEPS}, review rounds 4"),
     ],
     ids=[
         "light set",
@@ -117,16 +114,18 @@ def test_auto_false_gives_the_state_block_of_a_task_with_no_options(planned):
         "a deadline that is over",
         "a deadline with seconds",
         "decide recommendation and a deadline",
+        "a file of an earlier version",
+        "no value of spec",
     ],
 )
-def test_the_auto_line_shows_the_valid_options(planned, values, line):
+def test_the_settings_line_shows_the_values(planned, values, line):
     write_options(planned, **values)
 
     out = state(planned)
 
     has_line(out, line)
     has_line(out, "next: build 1")
-    has_not(out, "auto: stop:")
+    has_not(out, "settings: ask")
 
 
 @pytest.mark.parametrize("zone", ["Asia/Tokyo", "America/Los_Angeles"])
@@ -146,26 +145,87 @@ def test_a_deadline_of_today_is_over_by_the_clock_of_the_user(planned, zone, min
 
     out = state(planned, env={"TZ": zone})
 
-    has_line(out, f"auto: on ({STEPS}, review rounds 4, {flag.format(deadline=deadline)})")
+    has_line(out, f"{SETTINGS}, {flag.format(deadline=deadline)}")
 
 
 @pytest.mark.parametrize(
-    "values, stop",
+    "values, asked",
     [
-        ({"plan": "gpt high"}, "auto: stop: options has a bad value: plan model gpt"),
-        ({"build": "sonnet huge"}, "auto: stop: options has a bad value: build effort huge"),
-        ({"fix": None}, "auto: stop: options has a bad value: fix model none"),
-        ({"decide": "maybe"}, "auto: stop: options has a bad value: decide maybe"),
-        ({"deadline": "25:00"}, "auto: stop: options has a bad value: deadline 25:00"),
-        ({"deadline": "2026-13-01 08:00"}, "auto: stop: options has a bad value: deadline 2026-13-01 08:00"),
-        ({"deadline": "08:00"}, "auto: stop: options has a bad value: deadline 08:00"),
+        ({"plan": "gpt high"}, "plan gpt high"),
+        ({"build": "sonnet huge"}, "build sonnet huge"),
+        ({"review": "opus maximum"}, "review opus maximum"),
+        ({"fix": None}, "fix none"),
+        ({"decide": "maybe"}, "decide maybe"),
+        ({"deadline": "25:00"}, "deadline 25:00"),
+        ({"deadline": "2026-13-01 08:00"}, "deadline 2026-13-01 08:00"),
+        ({"deadline": "08:00"}, "deadline 08:00"),
+        (
+            {"review": "opus", "record": "haiku max high", "decide": "maybe"},
+            "review opus, record haiku max high, decide maybe",
+        ),
+        (dict.fromkeys(["plan", "build", "review", "fix", "record", "review_rounds"]), NO_VALUES),
+        (None, NO_VALUES),
     ],
-    ids=["model", "effort", "missing step", "decide", "deadline hour", "deadline month", "deadline with no date"],
+    ids=[
+        "model",
+        "effort",
+        "a word that is almost an effort",
+        "missing step",
+        "decide",
+        "deadline hour",
+        "deadline month",
+        "deadline with no date",
+        "three values",
+        "only the line of spec",
+        "no options",
+    ],
 )
-def test_a_bad_value_stops_auto_mode(planned, values, stop):
-    write_options(planned, **values)
+def test_a_missing_or_bad_value_is_asked(planned, values, asked):
+    if values is not None:
+        write_options(planned, **values)
 
-    has(state(planned), stop)
+    out = state(planned)
+
+    has_line(out, f"settings: ask before the run: {asked}")
+    has_not(out, "settings: ask before spec")
+
+
+@pytest.fixture
+def unspecified(tmp_path):
+    """The task T-7 with no spec.md."""
+    write_task(ctx_of(tmp_path))
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "values, asked",
+    [({"spec": None}, "none"), ({"spec": "opus maximum"}, "opus maximum"), (None, "none")],
+    ids=["no line of spec", "bad", "no options"],
+)
+def test_the_value_of_spec_is_asked_before_spec(unspecified, values, asked):
+    if values is not None:
+        write_options(unspecified, **values)
+
+    out = state(unspecified)
+
+    has_line(out, f"settings: ask before spec: spec {asked}")
+    assert ("settings: spec" in out) == ("who answers:" in out) == (values is not None)
+
+
+def test_a_value_of_spec_is_not_asked_before_spec(unspecified):
+    write_options(unspecified)
+
+    out = state(unspecified)
+
+    has_line(out, "next: spec")
+    has_not(out, "settings: ask")
+
+
+def test_the_value_of_spec_is_asked_before_spec_runs_again(planned):
+    write_options(planned, spec=None)
+    step(planned, "next", "spec", "the user: a new decision")
+
+    has_line(state(planned), "settings: ask before spec: spec none")
 
 
 @pytest.mark.parametrize("ahead", [timedelta(minutes=-1), timedelta(hours=2)], ids=["a minute ago", "in two hours"])
@@ -182,6 +242,35 @@ def test_the_deadline_is_the_next_time_of_the_clock(planned, ahead):
     assert f"{when:%H:%M}" == clock
     assert now < when <= now + timedelta(days=1, minutes=1)
     assert options_of(planned) == before.replace("deadline: 2020-01-01 08:00", deadline)
+
+
+def test_a_deadline_gives_the_questions_to_the_user_until_that_time(built):
+    at_build(built)
+    write_options(built, **RECOMMENDATION)
+    has_line(state(built), "who answers: recommendation")
+
+    step(built, "deadline", f"{datetime.now() + timedelta(hours=2):%H:%M}")
+
+    [deadline] = [line for line in options_of(built).splitlines() if line.startswith("deadline: ")]
+    has_line(state(built), f"who answers: the user until {deadline.removeprefix('deadline: ')}, then recommendation")
+
+
+@pytest.mark.parametrize(
+    "last",
+    ["decide: ask", "decide: recommendation", "review_rounds: 4", "deadline: 2020-01-01 08:00"],
+    ids=["ask", "recommendation", "a different value", "an old deadline"],
+)
+def test_a_deadline_counts_when_the_last_line_of_the_options_has_no_newline(built, last):
+    at_build(built)
+    write_options(built)
+    path = ctx_of(built) / "options"
+    path.write_text(options_of(built).replace(f"{last}\n", "") + last)
+
+    step(built, "deadline", f"{datetime.now() + timedelta(hours=2):%H:%M}")
+
+    [deadline] = [line for line in options_of(built).splitlines() if line.startswith("deadline: ")]
+    has_line(state(built), f"who answers: the user until {deadline.removeprefix('deadline: ')}, then recommendation")
+    has_not(state(built), "settings: ask")
 
 
 def no_python(folder):
@@ -220,86 +309,112 @@ def test_a_deadline_with_no_options_makes_no_file(planned):
     [("abc", "abc"), ("-1", "-1"), ("100", "100"), ("", "none"), (None, "none")],
     ids=["word", "negative", "100", "empty", "missing"],
 )
-def test_a_bad_limit_stops_auto_mode_and_does_not_ask(built, limit, shown):
+def test_a_bad_limit_is_asked_and_is_no_limit(built, limit, shown):
     write_high_rounds(built, *FOUR_ROUNDS)
     write_options(built, review_rounds=limit)
 
     # a variable of the user's shell must not make the limit valid
     out = state(built, env={"valid": "1"})
 
-    stop = "auto: stop: options has a bad value: review_rounds"
-    has_line(out, f"{stop} {shown}; review_rounds is a whole number from 0 to 99")
-    has_line(out, f"auto: on ({STEPS}, review rounds {shown})")
-    has_not(out, "auto: ask:")
+    has_line(out, f"settings: ask before the run: review_rounds {shown}")
+    has_line(out, f"settings: spec opus max, {STEPS}, review rounds {shown}")
+    has_not(out, "limit:")
 
 
-def test_auto_mode_runs_plan(planned):
-    (ctx_of(planned) / "plan.md").unlink()
-    write_options(planned)
-
-    out = state(planned)
-
-    has_line(out, f"auto: on ({STEPS}, review rounds 4)")
-    has_line(out, "next: plan")
-    has_not(out, "auto: stop:")
+def at_spec(app):
+    (ctx_of(app) / "spec.md").write_text("# Spec: x\n**Status**: options: waiting for the user's answers\n")
 
 
-def test_auto_mode_does_not_run_spec(planned):
-    (ctx_of(planned) / "spec.md").write_text("# Spec: x\n**Status**: options: waiting for the user's answers\n")
-    write_options(planned)
-
-    has(state(planned), "auto: stop: spec runs by hand")
+def at_plan(app):
+    (ctx_of(app) / "plan.md").unlink()
 
 
-def test_auto_mode_runs_fix(built):
-    write_high_rounds(built, "full", "delta", "delta", decision="fix now")
-    write_options(built)
+def at_build(app):
+    append(ctx_of(app) / "tasks.md", "\n## Phase 2: R2 x\n\n- [ ] T002 [R2] test\n")
+
+
+def at_review(app):
+    """The review is next in a task with each phase done."""
+
+
+def at_fix(app):
+    write_high_rounds(app, "full", "delta", "delta", decision="fix now")
+
+
+def at_outside(app):
+    write_high_rounds(app, "full")
+
+
+def at_finish(app):
+    write_high_rounds(app, *FOUR_ROUNDS, "full", "outside")
+
+
+def at_record(app):
+    at_finish(app)
+    step(app, "done", "finish", "squashed, nothing to rebase")
+
+
+def at_pr(app):
+    at_record(app)
+    step(app, "skip", "record", "the user: no record")
+
+
+def at_comments(app):
+    at_pr(app)
+    step(app, "done", "pr", "created #12 https://example.com/pull/12")
+
+
+def at_merged(app):
+    at_pr(app)
+    step(app, "done", "pr", "merged #12")
+
+
+def redirected(name):
+    def at_step(app):
+        step(app, "next", name, "the user: now")
+
+    return at_step
+
+
+RECOMMENDATION = {"decide": "recommendation"}
+AHEAD = {"deadline": DEADLINE}
+
+
+@pytest.mark.parametrize(
+    "place, following, values, who",
+    [
+        (at_plan, "plan", RECOMMENDATION, "recommendation"),
+        (at_build, "build 2", RECOMMENDATION, "recommendation"),
+        (at_review, "review", RECOMMENDATION, "recommendation"),
+        (at_fix, "fix", RECOMMENDATION, "recommendation"),
+        (at_outside, "outside", RECOMMENDATION, "recommendation"),
+        (at_finish, "finish", RECOMMENDATION, "recommendation"),
+        (at_record, "record", RECOMMENDATION, "recommendation"),
+        (at_spec, "spec", RECOMMENDATION, "the user"),
+        (at_pr, "pr", RECOMMENDATION, "the user"),
+        (at_comments, "comments", RECOMMENDATION, "the user"),
+        (at_merged, "none: the PR is merged", RECOMMENDATION, "the user"),
+        (redirected("proof"), "proof", RECOMMENDATION, "the user"),
+        (redirected("pr-check"), "pr-check", RECOMMENDATION, "the user"),
+        (redirected("start"), "start", RECOMMENDATION, "the user"),
+        (redirected("change"), "change", RECOMMENDATION, "the user"),
+        (at_build, "build 2", {}, "the user"),
+        (at_build, "build 2", AHEAD, "the user until 2099-01-01 08:00, then recommendation"),
+        (at_build, "build 2", {"deadline": "2020-01-01 08:00"}, "recommendation"),
+        (at_spec, "spec", AHEAD, "the user"),
+        (at_build, "build 2", {**RECOMMENDATION, "review": "opus maximum"}, "the user"),
+        (at_build, "build 2", {**AHEAD, "fix": None}, "the user"),
+    ],
+)
+def test_who_answers_a_step(built, place, following, values, who):
+    place(built)
+    write_options(built, **values)
 
     out = state(built)
 
-    has_line(out, "next: fix")
-    has_line(out, f"auto: on ({STEPS}, review rounds 4)")
-    has_not(out, "auto: stop:")
-
-
-def test_auto_mode_runs_finish_and_does_not_ask(built):
-    write_high_rounds(built, *FOUR_ROUNDS, "full", "outside")
-    write_options(built)
-
-    out = state(built)
-
-    has_line(out, "next: finish")
-    has_line(out, f"auto: on ({STEPS}, review rounds 4)")
-    has_not(out, "auto: stop:")
-    has_not(out, "auto: ask:")
-
-
-def test_auto_mode_runs_record_and_does_not_ask(finished):
-    out = state(finished)
-
-    has_line(out, "next: record")
-    has_line(out, f"auto: on ({STEPS}, review rounds 4)")
-    has_not(out, "auto: stop:")
-    has_not(out, "auto: ask:")
-
-
-def test_auto_mode_does_not_run_pr(finished):
-    step(finished, "skip", "record", "the user: no record")
-    write_options(finished)
-
-    has(state(finished), "auto: stop: pr runs by hand")
-
-
-def test_a_merged_pr_does_not_stop_auto_mode(finished):
-    step(finished, "skip", "record", "the user: no record")
-    step(finished, "done", "pr", "merged #12")
-    write_options(finished)
-
-    out = state(finished)
-
-    has_line(out, "next: none: the PR is merged")
-    has_line(out, f"auto: on ({STEPS}, review rounds 4)")
-    has_not(out, "auto: stop:")
+    has_line(out, f"next: {following}")
+    has_line(out, f"who answers: {who}")
+    has_not(out, "limit:")
 
 
 def test_a_limit_of_0_asks_before_the_first_round(built):
@@ -308,32 +423,32 @@ def test_a_limit_of_0_asks_before_the_first_round(built):
     out = state(built)
 
     has_line(out, "next: review")
-    has(out, "auto: ask: 0 review rounds ran, and auto mode runs 0 without a question")
+    has(out, "limit: 0 review rounds ran, and the settings allow 0 without a question")
 
 
 @pytest.mark.parametrize("limit, rounds", [("4", 3), ("6", 4), ("6", 5), ("07", 4), ("09", 8), ("99", 4)])
-def test_auto_mode_does_not_ask_below_the_limit(built, limit, rounds):
+def test_no_question_comes_below_the_limit(built, limit, rounds):
     write_high_rounds(built, "full", *["delta"] * (rounds - 1))
     write_options(built, review_rounds=limit)
 
     out = state(built)
 
     has_line(out, "next: review")
-    has_line(out, f"auto: on ({STEPS}, review rounds {limit})")
-    has_not(out, "auto: stop:")
-    has_not(out, "auto: ask:")
+    has_line(out, f"settings: spec opus max, {STEPS}, review rounds {limit}")
+    has_not(out, "settings: ask")
+    has_not(out, "limit:")
 
 
 @pytest.mark.parametrize(
     "limit, rounds, ask",
     [
-        ("3", 3, "auto: ask: 3 review rounds ran, and auto mode runs 3 without a question"),
-        ("4", 4, "auto: ask: 4 review rounds ran, and auto mode runs 4 without a question"),
-        ("6", 7, "auto: ask: 7 review rounds ran, and auto mode runs 6 without a question"),
-        ("08", 8, "auto: ask: 8 review rounds ran, and auto mode runs 08 without a question"),
+        ("3", 3, "limit: 3 review rounds ran, and the settings allow 3 without a question"),
+        ("4", 4, "limit: 4 review rounds ran, and the settings allow 4 without a question"),
+        ("6", 7, "limit: 7 review rounds ran, and the settings allow 6 without a question"),
+        ("08", 8, "limit: 8 review rounds ran, and the settings allow 08 without a question"),
     ],
 )
-def test_auto_mode_asks_from_the_limit_on(built, limit, rounds, ask):
+def test_a_question_comes_from_the_limit_on(built, limit, rounds, ask):
     write_high_rounds(built, "full", *["delta"] * (rounds - 1))
     write_options(built, review_rounds=limit)
 
@@ -341,6 +456,20 @@ def test_auto_mode_asks_from_the_limit_on(built, limit, rounds, ask):
 
     has_line(out, "next: review")
     has(out, ask)
+
+
+def test_the_limit_asks_also_after_record(reviewed):
+    app = reviewed.workspace
+    write_rounds(reviewed.ctx, {"round 1, full": [], "round 2, full": []})
+    (reviewed.ctx / "record.md").write_text("# T-7: record\n")
+    write_options(app, review_rounds="2")
+    step(app, "done", "record", "record written")
+    commit(reviewed.app, "calc.go", "// a change after record\n", "T-7: more")
+
+    out = state(app)
+
+    has_line(out, "next: review")
+    has(out, "limit: 2 review rounds ran, and the settings allow 2 without a question; ask the user before one more")
 
 
 NORMAL = row(1, run="normal: a ride at noon")
@@ -353,23 +482,23 @@ BEFORE_THE_FIXES = "ask the user before the fixes: fix and one more round, or st
 @pytest.mark.parametrize(
     "limit, rounds, ran",
     [
-        ("2", {"round 1, full": [], "round 2, full": [NORMAL]}, "2 review rounds ran, and auto mode runs 2"),
+        ("2", {"round 1, full": [], "round 2, full": [NORMAL]}, "2 review rounds ran, and the settings allow 2"),
         (
             "0",
             {"round 1, full": [], "round 2, outside": [NORMAL]},
-            "0 review rounds ran after the outside review, and auto mode runs 0",
+            "0 review rounds ran after the outside review, and the settings allow 0",
         ),
     ],
     ids=["review", "outside"],
 )
-def test_auto_mode_asks_before_the_fixes_at_the_limit(built, limit, rounds, ran, decide):
+def test_the_limit_asks_before_the_fixes(built, limit, rounds, ran, decide):
     write_rounds(ctx_of(built), rounds)
     write_options(built, review_rounds=limit, decide=decide)
 
     out = state(built)
 
     has_line(out, "next: fix")
-    has_line(out, f"auto: ask: {ran} without a question; {BEFORE_THE_FIXES}")
+    has_line(out, f"limit: {ran} without a question; {BEFORE_THE_FIXES}")
     has_line(out, f"  {list(rounds)[1]}: high 0, medium 1, low 0")
 
 
@@ -384,7 +513,7 @@ def test_auto_mode_asks_before_the_fixes_at_the_limit(built, limit, rounds, ran,
     ],
     ids=["the advice is stop", "an old defect", "below the limit", "decided", "the first review"],
 )
-def test_auto_mode_does_not_ask_before_the_fixes(built, limit, rounds, decision):
+def test_no_question_comes_before_the_fixes(built, limit, rounds, decision):
     write_rounds(ctx_of(built), rounds)
     write_options(built, review_rounds=limit)
     if decision:
@@ -393,7 +522,20 @@ def test_auto_mode_does_not_ask_before_the_fixes(built, limit, rounds, decision)
     out = state(built)
 
     has_line(out, "next: fix")
-    has_not(out, "auto: ask:")
+    has_not(out, "limit:")
+
+
+def test_the_limit_asks_for_no_round_after_a_dropped_review(built):
+    write_rounds(ctx_of(built), {"round 1, full": [], "round 2, full": [NORMAL]})
+    write_options(built, review_rounds="2")
+    has(state(built), BEFORE_THE_FIXES)
+
+    step(built, "skip", "review", "the user: no more review")
+
+    out = state(built)
+    has_line(out, "next: fix")
+    has(out, "advice: fix: ")
+    has_not(out, "limit:")
 
 
 @pytest.mark.parametrize(
@@ -417,9 +559,9 @@ def test_a_decision_to_fix_needs_no_second_question(reviewed, limit, kind, decis
 
     has_line(out, "next: review")
     if asks:
-        has(out, "auto: ask: 2 review rounds ran, and auto mode runs 2 without a question; ask the user before one more")
+        has(out, "limit: 2 review rounds ran, and the settings allow 2 without a question; ask the user before one more")
     else:
-        has_not(out, "auto: ask:")
+        has_not(out, "limit:")
 
 
 def test_a_decision_to_fix_covers_one_round(reviewed):
@@ -434,7 +576,7 @@ def test_a_decision_to_fix_covers_one_round(reviewed):
     out = state(app)
 
     has_line(out, "next: review")
-    has(out, "auto: ask: 3 review rounds ran, and auto mode runs 2 without a question; ask the user before one more")
+    has(out, "limit: 3 review rounds ran, and the settings allow 2 without a question; ask the user before one more")
 
 
 def test_the_question_lists_the_review_rounds_and_not_the_comments(built):
@@ -443,14 +585,14 @@ def test_the_question_lists_the_review_rounds_and_not_the_comments(built):
 
     out = state(built)
 
-    has(out, "auto: ask: 6 review rounds ran, and auto mode runs 6 without a question")
+    has(out, "limit: 6 review rounds ran, and the settings allow 6 without a question")
     has_line(out, "  round 1, full: high 1, medium 1, low 0")
     has_line(out, "  round 4, delta: high 0, medium 0, low 0")
     has_line(out, "  round 7, delta: high 0, medium 0, low 0")
     has_not(out, "round 5, pr 12")
 
 
-def test_auto_mode_asks_before_a_review_with_no_diff(built):
+def test_the_limit_asks_before_a_review_with_no_diff(built):
     write_high_rounds(built, *FOUR_ROUNDS)
     (ctx_of(built) / "review/ROOT.diff").unlink()
     write_options(built)
@@ -458,8 +600,8 @@ def test_auto_mode_asks_before_a_review_with_no_diff(built):
     out = state(built)
 
     has_line(out, "next: review")
-    has(out, "auto: ask: 4 review rounds ran")
-    has_not(out, "auto: stop:")
+    has(out, "limit: 4 review rounds ran")
+    has_not(out, "settings: ask")
 
 
 @pytest.mark.parametrize("limit, kinds", [("4", FOUR_ROUNDS), ("0", FOUR_ROUNDS), ("6", SIX_ROUNDS)])
@@ -471,8 +613,8 @@ def test_a_started_round_does_not_ask(built, limit, kinds):
     out = state(built)
 
     has_line(out, "next: review")
-    has_line(out, f"auto: on ({STEPS}, review rounds {limit})")
-    has_not(out, "auto: ask:")
+    has_line(out, f"settings: spec opus max, {STEPS}, review rounds {limit}")
+    has_not(out, "limit:")
 
 
 @pytest.mark.parametrize("later_rounds", [0, 3])
@@ -484,8 +626,8 @@ def test_the_count_starts_again_after_the_outside_review(built, later_rounds):
     out = state(built)
 
     has_line(out, "next: review")
-    has_line(out, f"auto: on ({STEPS}, review rounds 4)")
-    has_not(out, "auto: ask:")
+    has_line(out, SETTINGS)
+    has_not(out, "limit:")
 
 
 @pytest.mark.parametrize(
@@ -494,16 +636,16 @@ def test_the_count_starts_again_after_the_outside_review(built, later_rounds):
         (
             "0",
             0,
-            "auto: ask: 0 review rounds ran after the outside review, and auto mode runs 0 without a question",
+            "limit: 0 review rounds ran after the outside review, and the settings allow 0 without a question",
         ),
         (
             "4",
             4,
-            "auto: ask: 4 review rounds ran after the outside review, and auto mode runs 4 without a question",
+            "limit: 4 review rounds ran after the outside review, and the settings allow 4 without a question",
         ),
     ],
 )
-def test_auto_mode_asks_at_the_limit_after_the_outside_review(built, limit, later_rounds, ask):
+def test_the_limit_asks_after_the_outside_review(built, limit, later_rounds, ask):
     write_high_rounds(built, *OUTSIDE, *["delta"] * later_rounds)
     (ctx_of(built) / "review/ROOT.diff").unlink()
     write_options(built, review_rounds=limit)
@@ -522,7 +664,7 @@ def test_auto_false_does_not_ask_at_the_limit(built, limit):
     out = state(built)
 
     has_line(out, "next: review")
-    has_no_auto_line(out)
+    has_not(out, "limit:")
 
 
 @pytest.mark.parametrize(
@@ -531,54 +673,220 @@ def test_auto_false_does_not_ask_at_the_limit(built, limit):
         ("done", "build 1", "phase 1 built"),
         ("next", "record", "the user: record now"),
         ("skip", "review", "the user: no more review"),
+        ("started", "record"),
     ],
     ids=lambda words: " ".join(words[:2]),
 )
-def test_a_step_before_the_end_of_record_keeps_auto_mode_on(built, words):
-    write_options(built)
+def test_a_step_before_the_end_of_record_keeps_who_answers(built, words):
+    write_options(built, decide="recommendation", deadline=DEADLINE)
     before = options_of(built)
 
     step(built, *words)
 
-    has((ctx_of(built) / "log.md").read_text(), words[2])
+    has((ctx_of(built) / "log.md").read_text(), words[-1])
     assert options_of(built) == before
 
 
-def test_the_end_of_record_turns_auto_mode_off_and_keeps_the_other_options(built):
-    write_options(built, review_rounds="6")
-    before = options_of(built)
+def end_record(app):
+    """The end of record, which wrote its file."""
+    (ctx_of(app) / "record.md").write_text("# Record\n")
+    step(app, "done", "record", "record written")
 
-    step(built, "done", "record", "record written")
 
-    assert options_of(built) == before.replace("auto: true", "auto: false")
-    out = state(built)
+def answered_by_the_user(options):
+    """The options with each value kept, but the user answers and no deadline and no old auto: true stays."""
+    lines = [line for line in options.splitlines(keepends=True) if not line.startswith(("deadline:", "auto:"))]
+    return "".join(lines).replace("decide: recommendation", "decide: ask")
+
+
+@pytest.mark.parametrize("auto", [None, "true"], ids=["no line auto", "a file of an earlier version"])
+def test_the_end_of_record_gives_the_questions_to_the_user_and_keeps_the_other_options(finished, auto):
+    write_options(finished, auto=auto, review_rounds="6", decide="recommendation", deadline=DEADLINE)
+    before = options_of(finished)
+
+    end_record(finished)
+
+    has(options_of(finished), "decide: ask\n")
+    assert options_of(finished) == answered_by_the_user(before)
+    out = state(finished)
     has(out, "record: done — record written")
-    has_no_auto_line(out)
+    has_line(out, f"settings: spec opus max, {STEPS}, review rounds 6")
 
 
-def test_a_skip_of_record_turns_auto_mode_off(finished):
+@pytest.mark.parametrize(
+    "words, after, outcome",
+    [
+        (("wish", "change", "rename the flag"), "change", "left as it is"),
+        (("next", "review", "review the change again"), "review", "clean"),
+    ],
+    ids=["a change in words", "a review again"],
+)
+def test_a_step_that_the_user_asks_for_during_record_keeps_who_answers_to_its_end(finished, words, after, outcome):
+    write_options(finished, decide="recommendation", deadline=DEADLINE)
+    before = options_of(finished)
+
+    step(finished, "started", "record")
+    step(finished, *words)
+    end_record(finished)
+    has_line(state(finished), f"next: {after}")
+    assert options_of(finished) == before
+
+    step(finished, "started", after)
+    step(finished, "done", after, outcome)
+    has_line(state(finished), "next: pr")
+    assert options_of(finished) == answered_by_the_user(before)
+
+
+CREATED = ("done", "pr", "created #12 https://example.test/pr/12")
+
+
+@pytest.mark.parametrize(
+    "earlier, after",
+    [
+        ([], "pr"),
+        ([CREATED], "comments"),
+        ([CREATED, ("skip", "comments", "the user: no comments")], "none: the PR is open"),
+        ([("skip", "pr", "the user: no PR")], "none: the PR is the user's to open (pr was skipped)"),
+    ],
+    ids=["pr", "comments", "none, the PR is open", "none, no PR"],
+)
+def test_a_skip_of_record_as_the_last_step_gives_the_questions_to_the_user(finished, earlier, after):
+    for words in earlier:
+        step(finished, *words)
+    has_line(state(finished), "next: record")
+    write_options(finished, auto="true", decide="recommendation", deadline=DEADLINE)
     before = options_of(finished)
 
     step(finished, "skip", "record", "the user: no record")
 
-    assert options_of(finished) == before.replace("auto: true", "auto: false")
-    out = state(finished)
-    has_line(out, "next: pr")
-    has_no_auto_line(out)
+    has(options_of(finished), "decide: ask\n")
+    assert options_of(finished) == answered_by_the_user(before)
+    has_line(state(finished), f"next: {after}")
 
 
-def test_the_end_of_record_changes_no_options_of_auto_false(built):
-    write_options(built, auto="false")
-    before = options_of(built)
+@pytest.mark.parametrize(
+    "words, after",
+    [
+        (None, "pr"),
+        (("skip", "pr", "the user: no PR"), "none: the PR is the user's to open (pr was skipped)"),
+        (("done", "pr", "created #12 https://example.test/pr/12"), "comments"),
+    ],
+    ids=["pr", "none", "comments"],
+)
+@pytest.mark.parametrize(
+    "last",
+    [("done", "finish", "squashed, nothing to rebase"), ("skip", "finish", "the user: no squash")],
+    ids=["finish ends", "finish is dropped"],
+)
+def test_an_early_skip_of_record_keeps_the_options_to_the_end_of_the_run(planned, words, after, last):
+    write_options(planned, auto="true", decide="recommendation")
+    before = options_of(planned)
 
-    step(built, "done", "record", "record written")
+    step(planned, "skip", "record", "the user: no record")
+    has_line(state(planned), "next: build 1")
+    assert options_of(planned) == before
 
-    has(state(built), "record: done — record written")
-    assert options_of(built) == before
+    tasks = ctx_of(planned) / "tasks.md"
+    tasks.write_text(tasks.read_text().replace("- [ ]", "- [X]"))
+    step(planned, "done", "build 1", "phase 1 built")
+    step(planned, "skip", "review", "the user: no review")
+    if words:
+        step(planned, *words)
+    has_line(state(planned), "next: finish")
+    assert options_of(planned) == before
+
+    step(planned, *last)
+    has_line(state(planned), f"next: {after}")
+    assert options_of(planned) == answered_by_the_user(before)
+
+
+def test_a_step_after_the_end_of_record_keeps_the_new_words_of_the_user(finished):
+    end_record(finished)
+    write_options(finished, decide="recommendation")
+    before = options_of(finished)
+
+    step(finished, "done", "pr", "created #12 https://example.test/pr/12")
+
+    has_line(state(finished), "next: comments")
+    assert options_of(finished) == before
+
+
+def test_a_start_after_a_dropped_record_keeps_the_new_words_of_the_user(finished):
+    step(finished, "skip", "record", "the user: no record")
+    write_options(finished, decide="recommendation")
+    before = options_of(finished)
+
+    step(finished, "started", "pr")
+
+    has_line(state(finished), "next: pr")
+    assert options_of(finished) == before
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [("done", "pr", "created #12 https://example.test/pr/12")],
+        [("skip", "pr", "the user: no PR")],
+        [("done", "change", "nothing to change")],
+        [("started", "finish"), ("done", "finish", "squashed, nothing to rebase")],
+    ],
+    ids=["done pr", "skip pr", "done change", "a second finish"],
+)
+def test_a_dropped_record_gives_the_questions_to_the_user_only_one_time(finished, steps):
+    write_options(finished, decide="recommendation")
+    step(finished, "skip", "record", "the user: no record")
+    has(options_of(finished), "decide: ask\n")
+    write_options(finished, decide="recommendation", deadline=DEADLINE)
+    before = options_of(finished)
+
+    for words in steps:
+        step(finished, *words)
+
+    has((ctx_of(finished) / "log.md").read_text(), words[-1])
+    assert options_of(finished) == before
+
+
+def test_a_record_that_ends_after_its_drop_gives_the_questions_to_the_user_only_one_time(finished):
+    step(finished, "started", "record")
+    step(finished, "skip", "record", "the user: no record")
+    end_record(finished)
+    has_line(state(finished), "next: pr")
+    write_options(finished, decide="recommendation")
+    before = options_of(finished)
+
+    step(finished, "done", "pr", "created #12 https://example.test/pr/12")
+
+    assert options_of(finished) == before
+
+
+def test_a_new_drop_of_record_gives_the_questions_to_the_user_again(finished):
+    step(finished, "skip", "record", "the user: no record")
+    write_options(finished, decide="recommendation")
+    end_record(finished)
+    has(options_of(finished), "decide: ask\n")
+    write_options(finished, decide="recommendation", deadline=DEADLINE)
+    before = options_of(finished)
+
+    step(finished, "skip", "record", "the user: no record")
+
+    has_line(state(finished), "next: pr")
+    assert options_of(finished) == answered_by_the_user(before)
+
+
+def test_the_end_of_record_changes_no_options_of_auto_false(finished):
+    write_options(finished, auto="false")
+    before = options_of(finished)
+
+    end_record(finished)
+
+    has_line(state(finished), "next: pr")
+    assert options_of(finished) == before
 
 
 def test_the_end_of_record_makes_no_options_file(built):
-    step(built, "done", "record", "record written")
+    at_record(built)
 
-    has(state(built), "record: done — record written")
+    end_record(built)
+
+    has_line(state(built), "next: pr")
     assert not (ctx_of(built) / "options").exists()

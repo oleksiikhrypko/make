@@ -21,9 +21,9 @@ Write all output in ASD-STE100 Simplified Technical English (STE):
 - the commit messages, the PR and MR descriptions and the replies to review comments;
 - the comments and the user-facing text in the code that you change.
 
-Write in English, also when the user writes in a different language. If the user asks for a different language, use it in the chat until the user asks again. If the user asks for a different language for one output (a page, a file, a description), write that output in that language. All other output stays in English. The questions that a step of make:task asks the user, with their page and their cards, and the report of an auto run use the page language of the task. In a different language, the STE rules for sentences, instructions and paragraphs continue to apply.
+Write in English, also when the user writes in a different language. If the user asks for a different language, use it in the chat until the user asks again. If the user asks for a different language for one output (a page, a file, a description), write that output in that language. All other output stays in English. The questions that a step of make:task asks the user, with their page and their cards, and the messages of its main session use the page language of the task. In a different language, the STE rules for sentences, instructions and paragraphs continue to apply. When a language has a familiar and a polite form of address, use the polite form, for example «вы» in Russian, with a small letter in the middle of a sentence. Write about yourself with no gender: for example «понято так» or «правка внесена», and not «понял» or «я поправила».
 
-Do not change these items: names from the code, commands, paths, log lines, error text and words that you quote.
+Do not change these items: names from the code, commands, paths, log lines, error text and words that you quote. A label for the reader, or words that the reader can write, are no such items: in a different language, translate them, also when an instruction gives them in English. Examples are `Not checked:`, `(Recommended)` and "comments".
 
 The STE rules:
 - Use one word for one meaning. Use the same term for the same thing in all the text.

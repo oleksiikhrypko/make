@@ -41,7 +41,24 @@ PR = "https://example.test/pr"
 MR = "https://example.test/mr"
 NO_COMMIT = "no commit with code waits for review"
 SAME_DEFECT = "fix can add the rows that the same defect caused"
+PR_LINE = "pr: this session, it asks you before the push and the PR"
 ASKS_FIRST = "fix asks first which rows to fix now, later or leave"
+RUN_TO_RECORD = """plan: opus high
+build: sonnet high
+review: opus high
+fix: opus high
+outside: opus high (the values of review)
+finish: opus medium (the values of record)
+record: opus medium"""
+RUN_OF_COMMENTS = f"""comments: opus high (the values of review)
+fix: opus high
+review: opus high
+finish: opus medium (the values of record)
+record: opus medium
+{PR_LINE}
+review rounds without a question: 4
+the questions of comments: you answer them; of the steps after it: you answer them
+"""
 
 
 def write_tasks(app, open_tasks):
@@ -192,59 +209,100 @@ def test_a_run_shows_each_step_from_the_next_one(building):
     has_line(out, "outside: opus xhigh (the values of review)")
     has_line(out, "finish: opus medium (the values of record)")
     has_line(out, "record: opus medium")
+    has_line(out, PR_LINE)
     has_line(out, "review rounds without a question: 4")
     has_not(out, "plan: ")
     has_not(out, "T005")
 
 
 @pytest.mark.parametrize(
-    "values, line",
+    "words, run",
     [
-        ({}, "the questions of the steps: you answer them"),
         (
+            [("next", "spec", "the test")],
+            f"spec: opus max\n{RUN_TO_RECORD}\n{PR_LINE}\nreview rounds without a question: 4\n"
+            "the questions of spec: you answer them; of the steps after it: you answer them\n",
+        ),
+        ([("next", "pr", "the test")], f"{PR_LINE}\n"),
+        ([("next", "comments", "the test")], RUN_OF_COMMENTS),
+        ([("started", "build 2"), ("next", "comments", "the test")], RUN_OF_COMMENTS),
+    ],
+    ids=["spec", "pr", "comments", "comments after an interrupted build"],
+)
+def test_a_run_starts_also_at_spec_pr_and_comments(building, words, run):
+    for line in words:
+        step(building, *line)
+    write_options(building)
+
+    assert preview(building) == run
+
+
+@pytest.mark.parametrize("values", [{}, {"plan": "gpt high"}], ids=["all settings", "a bad value"])
+def test_the_preview_of_a_change_in_words_is_its_row_of_the_step_table(building, values):
+    write_options(building, **values)
+    step(building, "wish", "change", "a shorter text")
+
+    out = preview(building)
+
+    has_row(out, "change")
+    has_not(out, "review rounds without a question")
+
+
+def test_only_the_line_of_spec_gives_the_row_of_spec(building):
+    step(building, "next", "spec", "the test")
+    (ctx_of(building) / "options").write_text("spec: opus max\n")
+
+    out = preview(building)
+
+    has_row(out, "spec")
+    has_not(out, "spec: opus max")
+    has_not(out, "review rounds without a question")
+
+
+@pytest.mark.parametrize(
+    "first, values, line",
+    [
+        ("build 2", {}, "the questions of the steps: you answer them"),
+        (
+            "build 2",
             {"decide": "recommendation"},
-            "the questions of the steps: the main session answers them by recommendation",
+            "the questions of the steps: the answers come by the recommendation",
         ),
         (
+            "build 2",
             {"decide": "ask", "deadline": "2099-01-01 08:00"},
-            "the questions of the steps: you answer them until 2099-01-01 08:00, then the main session by recommendation",
+            "the questions of the steps: you answer them until 2099-01-01 08:00, then the answers come by the "
+            "recommendation",
         ),
         (
+            "build 2",
             {"decide": "ask", "deadline": "2020-01-01 08:00"},
-            "the questions of the steps: the main session answers them by recommendation",
+            "the questions of the steps: the answers come by the recommendation",
+        ),
+        (
+            "spec",
+            {"decide": "recommendation"},
+            "the questions of spec: you answer them; of the steps after it: the answers come by the recommendation",
         ),
     ],
-    ids=["no decide line", "recommendation", "before the deadline", "after the deadline"],
+    ids=["no decide line", "recommendation", "before the deadline", "after the deadline", "from spec"],
 )
-def test_a_run_says_who_answers_the_questions(building, values, line):
+def test_a_run_says_who_answers_the_questions(building, first, values, line):
+    step(building, "next", first, "the test")
     write_options(building, **values)
 
     has_line(preview(building), line)
 
 
-def test_a_bad_value_in_options_gives_no_preview(building):
-    write_options(building, plan="gpt high")
-    has(state(building), "auto: stop: options has a bad value: plan model gpt")
+@pytest.mark.parametrize("auto", [None, "true", "false"])
+def test_a_bad_value_shows_the_next_step(building, auto):
+    """An options file of an earlier version has the line auto."""
+    write_options(building, plan="gpt high", auto=auto)
 
     out = preview(building)
 
-    has_line(out, "no preview: options has a bad value")
-    has_not(out, "T005")
-    has_not(out, "review rounds without a question")
-
-
-@pytest.mark.parametrize("interrupted", [True, False], ids=["interrupted build", "no interrupted step"])
-def test_auto_mode_does_not_run_the_comments(building, interrupted):
-    if interrupted:
-        step(building, "started", "build 2")
-    step(building, "next", "comments", "the test")
-    write_options(building)
-    has(state(building), "auto: stop: comments runs by hand")
-
-    out = preview(building)
-
-    has_row(out, "comments")
-    has_not(out, "build 2: ")
+    has(out, "T005")
+    has_not(out, "build: ")
     has_not(out, "review rounds without a question")
 
 
@@ -648,13 +706,15 @@ def test_a_spec_is_its_row(building):
 
 def test_a_line_of_task_md_is_no_line_of_the_state(tmp_path):
     write_task(ctx_of(tmp_path))
-    append(ctx_of(tmp_path) / "task.md", "auto: stop: options has a bad value: plan model gpt\n")
+    append(ctx_of(tmp_path) / "task.md", "settings: ask before spec: spec none\n")
+    write_options(tmp_path)
     has(state(tmp_path), "--- end of task.md ---")
 
     out = preview(tmp_path)
 
-    has_row(out, "spec")
-    has_not(out, "no preview")
+    has_line(out, "spec: opus max")
+    has_line(out, PR_LINE)
+    has_not(out, "stops for you:")
 
 
 @pytest.mark.parametrize(

@@ -39,7 +39,7 @@ from helpers import (
     write_options,
 )
 
-RULE = "skills/task/asking.md"
+RULE = "skills/task/showing.md"
 CLOCK = "%Y-%m-%d %H:%M:%S"
 # the form of the deadline that step.sh writes
 MINUTE = "%Y-%m-%d %H:%M"
